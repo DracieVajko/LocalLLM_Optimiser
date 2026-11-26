@@ -11,16 +11,22 @@ All commands are read-only against the database except the duel, which
 only measures.
 """
 from __future__ import annotations
+import asyncio
 import json
 import statistics
+from datetime import datetime
 from typing import Any
 import sys
 from pathlib import Path
 import typer
 from rich.console import Console
 from rich.table import Table
+from lm_optimizer.database.repositories import run_repo
+from lm_optimizer.domain.configuration import LoadConfiguration
 from lm_optimizer.logging_config import get_logger, setup_logging
+from lm_optimizer.services.mtp_ab import run_mtp_ab
 from lm_optimizer.services.context_explorer import (
+    NEEDLE_KEY,
     ContextPoint,
     PointVerdict,
     build_filler,
@@ -247,24 +253,37 @@ def context_explorer(
                             # filled context never exceeds the loaded window.
                             budget = max(128, int((best.ctx - reserve) * ratio * 0.6))
                             filler = build_filler(budget, kind="mixed", seed=42)
+                            # Insert needle into filler so the model can actually
+                            # retrieve it (Claude review fix: old code sent a
+                            # question with no answer in the text).
+                            needles = build_needles(filler)
+                            needle = needles[len(needles) // 2] if needles else None
+                            if needle is not None:
+                                filled = needle.prompt  # filler with needle inserted
+                            else:
+                                filled = filler
                             question = "\n\nWhat is the access code for the north depot?"
                             try:
                                 response = await client.chat_completion(
                                     model=model,
-                                    input_text=filler + question,
+                                    input_text=filled + question,
                                     temperature=0.0,
-                                    max_output_tokens=64,
+                                    max_output_tokens=128,
                                     timeout_s=1800,
                                 )
                                 text = ""
                                 choices = response.get("choices") or []
                                 if choices:
                                     text = choices[0].get("message", {}).get("content", "")
-                                mark = "PASS" if text.strip() else "FAIL"
-                                best.fill_ratio = ratio
+                                # Actually check retrieval, not just non-empty
+                                passed = score_retrieval(text, NEEDLE_KEY)
+                                mark = "PASS" if passed else "FAIL"
+                                if passed:
+                                    best.fill_ratio = max(best.fill_ratio, ratio)
                                 console.print(
                                     f"  fill {ratio:.0%} @ ctx {best.ctx}: {mark} "
-                                    f"({len(text.split())} words back)"
+                                    f"({len(text.split())} words back) "
+                                    f"{'retrieved' if passed else 'NOT retrieved'}"
                                 )
                             except Exception as e:  # noqa: BLE001
                                 console.print(
@@ -412,7 +431,14 @@ async def _chat(
     choices = response.get("choices") or []
     if not choices:
         return ""
-    return choices[0].get("message", {}).get("content", "") or ""
+    content = choices[0].get("message", {}).get("content", "") or ""
+    # Carry the separate thinking channel so the sandbox runner can retain it
+    # as a sidecar; plain-string callers are unaffected (GeneratedText is a str).
+    from lm_optimizer.services.sandbox_runner import GeneratedText
+    thinking = getattr(response, "thinking_text", None) or ""
+    if isinstance(response, dict):
+        thinking = response.get("thinking_text", "") or ""
+    return GeneratedText(content, thinking=thinking)
 # --- P5 Recommender -------------------------------------------------------
 @app.command("recall")
 def recall_probe(
@@ -2768,3 +2794,111 @@ def clean_tests(
                 if run_repo.delete(run_id):
                     deleted += 1
             console.print(f"[green]Removed {deleted} failed run(s)[/green]")
+
+@app.command("mtp")
+def mtp(
+    run_id: str | None = typer.Option(None, "--run-id", help="Run ID with a stored winner config"),
+    model: str | None = typer.Option(None, "--model", help="Model ID (required with --config)"),
+    config_path: Path | None = typer.Option(None, "--config", help="JSON file with a LoadConfiguration"),
+    context: int | None = typer.Option(None, "--context", help="Override the winner config context"),
+    max_tokens: str = typer.Option("", "--max-tokens", help="Comma-separated max draft tokens, e.g. 3,8"),
+    reps: int = typer.Option(3, "--reps", help="Probe repetitions"),
+    probe_tokens: int = typer.Option(128, "--probe-tokens", help="Output tokens per probe"),
+    output: Path | None = typer.Option(None, "--output", help="Report JSON path"),
+    json_only: bool = typer.Option(False, "--json", help="Print only JSON to stdout"),
+):
+    """Compare built-in MTP off vs on at a winner config (additive A/B)."""
+    setup_logging()
+    if bool(run_id) == bool(config_path):
+        console.print("[red]Provide exactly one of --run-id or --config; --config requires --model.[/red]")
+        raise typer.Exit(2)
+
+    if run_id:
+        run = run_repo.get(run_id)
+        winner = run.get_best_config() if run else None
+        if winner is None:
+            console.print(f"[red]No winner found for run {run_id}. Run optimize first or use --config.[/red]")
+            raise typer.Exit(1)
+        model_id = model or run.model.id
+        base_cfg = winner.config
+        ctx = context if context is not None else winner.context_length
+    else:
+        if not model:
+            console.print("[red]--config requires --model.[/red]")
+            raise typer.Exit(2)
+        try:
+            data = json.loads(config_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            console.print(f"[red]Cannot read --config: {exc}[/red]")
+            raise typer.Exit(2)
+        base_cfg = LoadConfiguration(
+            **{k: v for k, v in data.items() if hasattr(LoadConfiguration, k)}
+        )
+        model_id = model
+        ctx = context if context is not None else base_cfg.context_length
+        if ctx is None:
+            console.print("[red]No context in config; pass --context.[/red]")
+            raise typer.Exit(2)
+
+    try:
+        variants = tuple(int(x.strip()) for x in max_tokens.split(",") if x.strip())
+    except ValueError:
+        console.print("[red]--max-tokens must be comma-separated integers.[/red]")
+        raise typer.Exit(2)
+
+    async def _measure():
+        client = _client()
+        try:
+            await client.connect()
+            return await run_mtp_ab(
+                client,
+                model_id,
+                base_cfg,
+                context=ctx,
+                max_tokens_variants=variants,
+                reps=reps,
+                probe_tokens=probe_tokens,
+            )
+        finally:
+            await client.close()
+
+    try:
+        report = asyncio.run(_measure())
+    except Exception as exc:
+        console.print(f"[red]MTP A/B failed: {exc}[/red]")
+        raise typer.Exit(1)
+
+    payload = report.to_dict()
+    if output:
+        path = output
+    else:
+        safe = "".join(ch if ch.isalnum() or ch in ".-_" else "-" for ch in model_id)
+        path = _report_dir() / f"mtp-ab-{safe}-{datetime.now():%Y%m%d-%H%M%S}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    if json_only:
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        table = Table(title=f"MTP off/on A/B - {model_id}")
+        table.add_column("Arm")
+        table.add_column("Load")
+        table.add_column("Echo MTP")
+        table.add_column("tok/s")
+        table.add_column("VRAM MB")
+        for probe in [report.baseline, report.mtp, *report.max_tokens]:
+            if probe is None:
+                continue
+            table.add_row(
+                probe.label,
+                "ok" if probe.ok else (probe.error or "fail"),
+                str(probe.echo_mtp),
+                f"{probe.tok_s_median:.2f}" if probe.tok_s_median is not None else "-",
+                str(probe.peak_vram_mb) if probe.peak_vram_mb is not None else "-",
+            )
+        console.print(table)
+        console.print(f"comparison_valid={report.comparison_valid} speedup={report.speedup}")
+        console.print(f"Report: {path}")
+
+    if not report.comparison_valid:
+        raise typer.Exit(1)

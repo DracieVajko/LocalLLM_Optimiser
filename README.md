@@ -228,7 +228,7 @@ Core set (used for model comparisons):
 
 Extended tasks (`calendar_event`, `web_fetch_brief`, `web_search`,
 `deep_research_online`, `deep_research_agent`, `research_synthesis`,
-`creative_3d_voxel_island`, ...) are available for targeted questions; see
+...) are available for targeted questions; see
 [`docs/BENCHMARK_TESTS_DETAIL.md`](docs/BENCHMARK_TESTS_DETAIL.md).
 
 ```bash

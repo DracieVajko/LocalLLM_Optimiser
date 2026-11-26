@@ -4,6 +4,52 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added — built-in MTP A/B (additive post-winner test)
+- `lm_optimizer/services/mtp_ab.py`: compares MTP off vs on at the validated
+  winner config with no separate draft model. Records median tok/s, TTFT,
+  VRAM and the applied echo; a comparison is valid only when the baseline echo
+  proves MTP was off and the MTP arm proves it was on.
+- `optimize --mtp-ab`: additive tail after final validation/sandbox/artifact.
+  Stores the report in `benchmark_params["mtp_ab"]` and
+  `results/mtp-ab-<model>-<run>.json`; never changes the winner or run status.
+- `lm_optimizer lab mtp`: standalone A/B from a run winner (`--run-id`) or a
+  user config (`--config` + `--model`), with `--context`, `--max-tokens`,
+  `--reps`, `--probe-tokens`, `--output` and `--json`.
+- CLI load channel now carries MTP/parallel flags (`lms_cli.cli_load` +
+  `control_adapter`), so winners with CLI-only `gpu_ratio` can be measured too.
+- Docs: `docs/cli/mtp-ab.md`. Tests: `test_mtp_ab.py`, `test_cli_load_mtp.py`,
+  `test_optimizer_mtp_tail.py`, `test_cli_lab_mtp.py`.
+
+### Added — bonsai 2.5 defaults + overnight re-run orchestrator
+- `set_threads()` in `lmstudio_defaults.py` writes `llm.load.llama.cpuThreadPoolSize`
+  to a model's LM Studio defaults (GUI-only setting, backed up like the KV setter).
+- Ternary Bonsai 2.5 defaults set to KV cache `q4_0` and 8 CPU threads, verified
+  via `read_load_defaults`.
+- `tools/overnight_rerun.py`: sequential, resume-safe re-run of failed/unfinished
+  ladders, sandbox tasks and optimize jobs, with Prism/GPU idle guards and a
+  checkpoint state file. Includes the newly downloaded Inkling and Bonsai 2.5.
+
+### Added — model thinking logs + full raw text in sandbox
+- The sandbox runner now retains model text that was previously discarded: every
+  reply is appended to `model_output.txt` in the run workdir (including the
+  reasoning preamble that `extract_payload` strips before writing the artefact),
+  and the model's separate thinking/reasoning channel is appended to
+  `thinking.log`. Both are per-attempt with `===== attempt N =====` markers.
+- `GeneratedText` (a `str` subclass carrying `.thinking`) lets the CLI and API
+  generate callbacks pass the thinking channel to the runner without changing
+  scoring; plain-string callers keep working. Sidecars are never scored and are
+  not added to `task.artifacts`.
+
+### Fixed — Claude WebUI review (round 6) + sandbox UI
+- **N8**: `Request` is imported in `api/routes.py`; the web app starts again.
+- **N9**: `GET /api/blender/detect` became `POST` so a cross-site GET cannot trigger a third-party add-on install; the Settings card sends a POST.
+- **N10**: the Blender card now shows the honest "Direct TCP — no config file needed" note instead of "config written to undefined"; `apply_config` returns a `path: None` field.
+- **Ladder fill probe**: the fill question now has its answer (a needle) in the filled text and the result is a real retrieval check (`score_retrieval` on the needle key), not "reply was non-empty". `max_output_tokens` raised to 128 so reasoning models can answer.
+- **Ladder fill levels**: `FILL_RATIOS_FAST` expanded to `(0.0, 0.1, 0.25, 0.5, 0.75, 0.9)` so one run finds the retrieval threshold; `--detailed` still adds `0.98`.
+- **Sandbox history**: pass/fail columns and totals (excluding `not_measured` rows), a per-model pass-rate bar chart, and Vision tasks grouped as one "Vision" test with a per-image card grid that opens each image's run separately.
+- **Sandbox previews**: image artifacts (PNG/JPG/GIF/WEBP) render as thumbnails via the new `GET /api/sandbox/image` endpoint (traversal-safe, raw bytes) instead of a bare filename list; run detail can open in a full-screen popup (Esc/backdrop to close).
+- **Frontier/API runs**: the pass-rate chart and image thumbnails also apply to frontier models, so a screenshot-heavy run shows pictures instead of a list.
+
 ### Fixed — context ladder robustness
 - **Load fallback**: the context ladder now retries a failed load with a lower GPU ratio and batch size (4 candidates, not 24), logs every attempt, and stops immediately when the same guardrail/engine failure repeats.
 - **Long-prompt timeout**: `chat_completion(timeout_s=...)` lets context fill/retrieval probes wait up to 30 minutes for a very large prefill instead of the 300 s output-derived default.

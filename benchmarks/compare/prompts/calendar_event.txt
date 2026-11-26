@@ -1,0 +1,1 @@
+Create one calendar event for a 45-minute project kickoff on 2026-11-10 starting at 10:00 Europe/Bratislava. Return ONLY a JSON object with title, start, end, attendees (alice@example.com and bob@example.com), and location 'Meet'. Use ISO 8601 datetimes.

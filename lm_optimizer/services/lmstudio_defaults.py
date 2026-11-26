@@ -865,6 +865,47 @@ def set_kv_cache_quant(
     )
 
 
+def set_threads(
+    model_id: str,
+    threads: int,
+    *,
+    home: Path | None = None,
+    dry_run: bool = False,
+    backup: bool = True,
+) -> DefaultsSaveResult:
+    """Set the CPU thread-pool size in LM Studio's per-model defaults.
+
+    Threads are a GUI-only load setting (REST rejects them). This writes
+    ``llm.load.llama.cpuThreadPoolSize`` so the next load uses ``threads``.
+    The previous file is backed up before overwriting.
+    """
+    if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
+        raise ValueError("threads must be a positive integer")
+    home = home or default_home()
+    path = resolve_defaults_path(model_id, home=home)
+    document, existed = _read_document(path)
+    _merge(document, {"llm.load.llama.cpuThreadPoolSize": threads})
+
+    if dry_run:
+        return DefaultsSaveResult(
+            model_id=model_id,
+            path=path,
+            fields={"threads": threads},
+            created=not existed,
+            backup_path=None,
+        )
+
+    backup_path = create_backup(path) if (backup and existed) else None
+    _atomic_write(path, document)
+    return DefaultsSaveResult(
+        model_id=model_id,
+        path=path,
+        fields={"threads": threads},
+        created=not existed,
+        backup_path=backup_path,
+    )
+
+
 def _normalize_backup_fields(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         return {}

@@ -1362,6 +1362,7 @@ def _preflight_optimize(
     quality_only: bool = False,
     context: int | None = None,
     mtp_test: bool = False,
+    mtp_ab: bool = False,
     reasoning_sweep: bool = False,
     quality_lab: bool = False,
     # Speed floor (spec §3)
@@ -1636,6 +1637,7 @@ def _preflight_optimize(
         "quality_only": quality_only,
         "speed_context": context,
         "mtp_test": mtp_test,
+        "mtp_ab": bool(mtp_ab),
         "reasoning_sweep": reasoning_sweep,
         "quality_lab": quality_lab,
         "test_names": list(test or []),
@@ -1859,6 +1861,11 @@ def optimize(
         None,
         "--enable-speculative/--no-enable-speculative",
         help="Experimental tail opt-in: speculative probes after the FINAL winner (default OFF)",
+    ),
+    mtp_ab: bool = typer.Option(
+        False,
+        "--mtp-ab",
+        help="Post-winner built-in MTP off/on A/B (additive; not part of the search)",
     ),
     yes: bool = typer.Option(
         False,
@@ -2110,6 +2117,7 @@ def optimize(
         quality_only=quality_only,
         context=context,
         mtp_test=mtp_test,
+        mtp_ab=mtp_ab,
         reasoning_sweep=reasoning_sweep,
         quality_lab=quality_lab,
         min_generation_tok_s=min_generation_tok_s,
@@ -2275,6 +2283,7 @@ def optimize(
             advanced["quality_only"] = bool(quality_only)
 
             advanced["mtp_test"] = bool(mtp_test)
+            advanced["mtp_ab"] = bool(mtp_ab)
 
             advanced["reasoning_sweep"] = bool(reasoning_sweep)
 

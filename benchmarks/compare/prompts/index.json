@@ -19,10 +19,15 @@
     "prompt_file": "company_website.txt",
     "title": "Company marketing website"
   },
-  "deep_research_report": {
-    "artifact": "index.html",
-    "prompt_file": "deep_research_report.txt",
-    "title": "Deep research HTML report (RACE/FACT simplified)"
+  "research_synthesis": {
+    "artifact": null,
+    "prompt_file": "research_synthesis.txt",
+    "title": "Source-grounded research synthesis"
+  },
+  "calendar_event": {
+    "artifact": "calendar.json",
+    "prompt_file": "calendar_event.txt",
+    "title": "Create a calendar event JSON"
   },
   "blender_city": {
     "artifact": "build_scene.py",

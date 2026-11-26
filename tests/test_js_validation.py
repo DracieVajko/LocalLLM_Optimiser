@@ -124,9 +124,9 @@ def test_sandbox_js_check_fails_when_the_validator_is_unavailable(monkeypatch):
     from lm_optimizer.services import sandbox_lab
 
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    task = sandbox_lab.SANDBOX_TASKS["creative_3d_voxel_island"]
+    task = sandbox_lab.SANDBOX_TASKS["company_website"]
     score, failing, critical = sandbox_lab.score_attempt(
-        task, {"scene.js": VALID_MODULE}
+        task, {"index.html": "<html><body><script>" + VALID_MODULE + "</script></body></html>"}
     )
     assert score == 0.0
     critical_names = [check.name for check in critical]
@@ -138,9 +138,9 @@ def test_sandbox_js_check_reports_the_syntax_error(monkeypatch):
     from lm_optimizer.services import sandbox_lab
 
     monkeypatch.setattr(shutil, "which", lambda name: "node")
-    task = sandbox_lab.SANDBOX_TASKS["creative_3d_voxel_island"]
+    task = sandbox_lab.SANDBOX_TASKS["company_website"]
     score, failing, critical = sandbox_lab.score_attempt(
-        task, {"scene.js": BROKEN_MODULE}
+        task, {"index.html": "<html><body><script>" + BROKEN_MODULE + "</script></body></html>"}
     )
     assert score == 0.0
     assert "js_parses" in [check.name for check in critical]

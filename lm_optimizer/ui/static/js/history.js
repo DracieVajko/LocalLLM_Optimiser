@@ -653,9 +653,21 @@ const HistoryPage = {
             const crit = (x.critical_failures || []).length ? '<ul class="text-xs text-red-600 mt-1">'
                 + (x.critical_failures || []).map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('')
                 + '</ul>' : '';
-            const artifacts = (x.artifacts || []).length ? '<ul class="text-xs text-gray-600 mt-1">'
-                + (x.artifacts || []).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('')
-                + '</ul>' : '';
+            const rel = (x.workdir || '').replace(/^results[\\/](sandbox|bakeoff)[\\/]/, '');
+            const artifacts = (x.artifacts || []).length
+                ? (x.artifacts || []).map(function (a) {
+                    const safeRel = (rel ? rel + '/' : '') + String(a).replace(/\\/g, '/');
+                    if (/[.](png|jpg|jpeg|gif|webp)$/i.test(a)) {
+                        return '<figure class="inline-block align-top mr-2 mb-2 border rounded p-1">'
+                            + '<a href="/api/sandbox/image?file_path=' + encodeURIComponent(safeRel) + '" target="_blank" rel="noopener">'
+                            + '<img src="/api/sandbox/image?file_path=' + encodeURIComponent(safeRel) + '" alt="'
+                            + esc(a) + '" loading="lazy" style="max-height:120px;max-width:180px;display:block"></a>'
+                            + '<figcaption class="text-xs text-gray-500 mt-1 truncate" style="max-width:180px">'
+                            + esc(a) + '</figcaption></figure>';
+                    }
+                    return '<div class="text-xs text-gray-600 font-mono">' + esc(a) + '</div>';
+                }).join('')
+                : '';
             const detailHtml = `
                 <div class="card mt-4"><div class="card-body p-4">
                     <div class="flex items-center justify-between mb-3">

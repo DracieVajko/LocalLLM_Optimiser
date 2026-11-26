@@ -111,6 +111,30 @@ from lm_optimizer.services.sandbox_lab import (
 )
 
 
+#: Sidecar files that hold model text not written into the artefact itself.
+#: ``thinking.log`` is the model's reasoning channel; ``model_output.txt`` is
+#: the complete raw reply, including any reasoning preamble that
+#: :func:`extract_payload` strips before the artefact is written. Neither is
+#: ever scored - they are retained so a human can audit what the model said.
+THINKING_SIDECAR = "thinking.log"
+RAW_OUTPUT_SIDECAR = "model_output.txt"
+
+
+class GeneratedText(str):
+    """A model reply plus its separate thinking/reasoning channel.
+
+    Subclasses :class:`str` so existing ``generate`` callers that return a
+    plain string keep working unchanged. When a caller wants the thinking
+    trace retained it returns ``GeneratedText(content, thinking=...)``; the
+    runner writes both to sidecar files inside the work directory.
+    """
+
+    def __new__(cls, content: str, thinking: str = "") -> "GeneratedText":
+        obj = str.__new__(cls, content or "")
+        obj.thinking = thinking or ""
+        return obj
+
+
 @dataclass
 class ExecutionResult:
     """Outcome of one command execution."""
@@ -499,6 +523,9 @@ class SandboxRunner:
                 output_chars=len(produced or ""),
             )
 
+            # Retain every piece of model text not written into the artefact.
+            self._write_text_sidecars(produced, attempt)
+
             if not (produced or "").strip():
                 # A model that returns nothing (crashed engine, empty completion)
                 # was never actually measured. Scoring the empty artifact would
@@ -853,6 +880,39 @@ class SandboxRunner:
             except OSError as exc:
                 log_best_effort("best-effort operation failed", exc)
         return result
+
+    def _write_text_sidecars(self, produced: "GeneratedText | str", attempt: int) -> None:
+        """Retain model text that is not part of the generated artefact.
+
+        Two files are written into the work directory (one set per attempt):
+
+        * ``model_output.txt`` - the complete raw reply, including any reasoning
+          preamble or prose that :func:`extract_payload` strips before writing
+          the artefact.
+        * ``thinking.log`` - the model's separate thinking/reasoning channel,
+          when the backend exposes one via ``GeneratedText.thinking``.
+
+        Attempts are numbered so a repair loop keeps a full trail. These files
+        are deliberately not part of ``task.artifacts`` and are never scored.
+        """
+        if not self.debug and not getattr(produced, "thinking", ""):
+            # Still keep raw output even without debug, but skip when there is
+            # genuinely nothing to record.
+            if not (produced or "").strip():
+                return
+        try:
+            self.workdir.mkdir(parents=True, exist_ok=True)
+            raw = str(produced or "")
+            if raw.strip():
+                # Append so a repair loop accumulates the full trail.
+                with (self.workdir / RAW_OUTPUT_SIDECAR).open("a", encoding="utf-8") as fh:
+                    fh.write(f"===== attempt {attempt} =====\n{raw}\n")
+            thinking = getattr(produced, "thinking", "") or ""
+            if thinking.strip():
+                with (self.workdir / THINKING_SIDECAR).open("a", encoding="utf-8") as fh:
+                    fh.write(f"===== attempt {attempt} =====\n{thinking}\n")
+        except OSError as exc:
+            log_best_effort("could not write text sidecars", exc)
 
     def _materialise(self, produced: str) -> None:
         """Write the model output into the isolated workdir.

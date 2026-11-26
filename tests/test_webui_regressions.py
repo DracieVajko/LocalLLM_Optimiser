@@ -79,3 +79,30 @@ def test_brewery_hosts_the_experiment_builder():
     assert "ex-mode" in html
     js = _read("static/js/experiments.js")
     assert "embed=1" in js
+
+
+def test_sandbox_history_has_pass_fail_summary_and_chart():
+    js = _read("static/js/sandbox.js")
+    assert "Pass / Fail" in js
+    assert "renderPassRateChart" in js
+    assert "function passFail" in js
+    # not_measured rows must be excluded from pass/fail tallies
+    assert "not_measured" in js
+
+
+def test_sandbox_history_groups_vision_into_one_test():
+    js = _read("static/js/sandbox.js")
+    assert "function isVisionTask" in js
+    assert "renderVisionGroup" in js
+    assert "subTasks" in js
+    assert "fromVision" in js
+
+
+def test_sandbox_preview_renders_images_and_offers_popup():
+    js = _read("static/js/sandbox.js")
+    assert "/api/sandbox/image?file_path=" in js
+    assert "openDetailPopup" in js
+    assert "sb-detail-modal" in js
+    # history detail must also render image thumbnails
+    hj = _read("static/js/history.js")
+    assert "/api/sandbox/image?file_path=" in hj

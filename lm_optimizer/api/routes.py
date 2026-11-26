@@ -11,9 +11,9 @@ import statistics
 from uuid import UUID
 
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 
 from lm_optimizer.api.schemas import (
@@ -428,7 +428,7 @@ def _convert_preset(p: dict) -> PresetSchema:
 # ============================================================
 
 
-@router.get("/blender/detect")
+@router.post("/blender/detect")
 async def blender_detect(apply: bool = False) -> dict:
     """Detect Blender + MCP-Link + LM Studio for seamless 3D setup.
 
@@ -2303,6 +2303,35 @@ def clear_failed_sandbox_task_runs() -> dict[str, Any]:
     return clear_failed_sandbox_runs()
 
 
+@router.get("/sandbox/image")
+def get_sandbox_image(file_path: str) -> Response:
+    """Serve an image artifact (PNG/JPG/GIF/WEBP) as raw bytes.
+
+    Query param ``file_path`` is relative to ``results/sandbox/`` or
+    ``results/bakeoff/``; traversal escapes are rejected. This lets the
+    sandbox preview render screenshots instead of a bare list of filenames.
+    """
+    from pathlib import Path
+
+    bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
+    normalized = file_path.replace("\\", "/")
+    allowed = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".gif": "image/gif", ".webp": "image/webp"}
+    for base in bases:
+        resolved_base = base.resolve()
+        candidate = (resolved_base / normalized).resolve()
+        try:
+            candidate.relative_to(resolved_base)
+        except ValueError:
+            raise HTTPException(status_code=403, detail="Forbidden path")
+        if candidate.is_file() and candidate.suffix.lower() in allowed:
+            return Response(
+                content=candidate.read_bytes(),
+                media_type=allowed[candidate.suffix.lower()],
+            )
+    raise HTTPException(status_code=404, detail="Sandbox image not found")
+
+
 @router.get("/sandbox/files")
 def get_sandbox_file(file_path: str) -> dict[str, Any]:
     """Serve a file produced by a sandbox task (HTML, JSON, TXT, PY, etc.).
@@ -2317,7 +2346,7 @@ def get_sandbox_file(file_path: str) -> dict[str, Any]:
 
     from pathlib import Path
 
-    bases = [Path("results/sandbox"), Path("results/bakeoff")]
+    bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
 
     # Normalize backslashes (Windows) to forward slashes before joining.
 
@@ -2373,6 +2402,35 @@ def get_sandbox_file(file_path: str) -> dict[str, Any]:
         f"<pre>{_html.escape(body)}</pre>"
     )
     return PlainTextResponse(page, media_type="text/html")
+
+
+@router.get("/sandbox/workdir-files")
+def get_sandbox_workdir_files(workdir: str) -> dict[str, Any]:
+    """List files that actually exist in a recorded sandbox run workdir.
+
+    Paths are returned relative to results/sandbox/ or results/bakeoff/ so
+    they can be passed straight to /api/sandbox/files. The UI uses this to
+    display only real on-disk outputs and never invents an artifact.
+    """
+    from pathlib import Path
+
+    normalized = workdir.replace("\\", "/").strip("/")
+    for base in (Path("results/sandbox"), Path("results/bakeoff")):
+        resolved_base = base.resolve()
+        candidate = (resolved_base / normalized).resolve()
+        try:
+            candidate.relative_to(resolved_base)
+        except ValueError:
+            raise HTTPException(status_code=403, detail="Forbidden path")
+        if not candidate.is_dir():
+            continue
+        files = sorted(
+            p.relative_to(resolved_base).as_posix()
+            for p in candidate.rglob("*")
+            if p.is_file()
+        )
+        return {"workdir": normalized, "files": files}
+    raise HTTPException(status_code=404, detail="Sandbox workdir not found")
 
 
 @router.get("/sandbox/{job_id}", response_model=SandboxResponse)
@@ -3159,7 +3217,16 @@ async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
             if not choices:
                 return ""
 
-            return choices[0].get("message", {}).get("content", "") or ""
+            content = choices[0].get("message", {}).get("content", "") or ""
+            # Retain the separate thinking channel as a sidecar (GeneratedText
+            # is a str subclass, so scoring is unchanged).
+            from lm_optimizer.services.sandbox_runner import GeneratedText
+            thinking = ""
+            if isinstance(response, dict):
+                thinking = response.get("thinking_text", "") or ""
+            else:
+                thinking = getattr(response, "thinking_text", "") or ""
+            return GeneratedText(content, thinking=thinking)
 
         started = time.perf_counter()
         # run() wraps asyncio.run and cannot be called from this running loop.

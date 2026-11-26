@@ -29,7 +29,8 @@ TASKS = (
     "language_puzzle",
     "minecraft_world",
     "company_website",
-    "deep_research_report",
+    "research_synthesis",
+    "calendar_event",
     "blender_city",
 )
 
@@ -52,7 +53,11 @@ def export_prompts() -> list[str]:
         json.dumps(
             {
                 task_id: {
-                    "artifact": SANDBOX_TASKS[task_id].artifacts[0],
+                    "artifact": (
+                        SANDBOX_TASKS[task_id].artifacts[0]
+                        if SANDBOX_TASKS[task_id].artifacts
+                        else None
+                    ),
                     "prompt_file": f"{task_id}.txt",
                     "title": SANDBOX_TASKS[task_id].title,
                 }

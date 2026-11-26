@@ -160,7 +160,7 @@ def refine_boundary(
 # --- 8.4 Fill ratios ------------------------------------------------------
 
 #: Fast mode: allocation + one deep fill + one near-limit fill.
-FILL_RATIOS_FAST: tuple[float, ...] = (0.0, 0.5, 0.9)
+FILL_RATIOS_FAST: tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 0.75, 0.9)
 #: Detailed mode: full sweep of the context budget.
 FILL_RATIOS_DETAILED: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 0.9, 0.98)
 

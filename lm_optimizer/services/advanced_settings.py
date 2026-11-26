@@ -142,6 +142,10 @@ class AdvancedSettings(dict[str, Any]):
         return bool(self.get("mtp_test", False))
 
     @property
+    def mtp_ab(self) -> bool:
+        return bool(self.get("mtp_ab", False))
+
+    @property
     def reasoning_sweep(self) -> bool:
         return bool(self.get("reasoning_sweep", False))
 

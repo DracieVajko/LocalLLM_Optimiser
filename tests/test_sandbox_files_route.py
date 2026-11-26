@@ -97,3 +97,36 @@ def test_html_artifact_stays_raw(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert '<div class="bar">' not in response.text  # the browser renders it
+
+
+def test_image_artifact_is_served_as_png_bytes(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "results" / "sandbox" / "vision" / "run" / "frames" / "frame_0001.png"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"\x89PNG\r\n\x1a\nFAKE")
+    response = TestClient(app).get(
+        "/api/sandbox/image", params={"file_path": "vision/run/frames/frame_0001.png"}
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/png")
+    assert response.content == b"\x89PNG\r\n\x1a\nFAKE"
+
+
+def test_image_endpoint_rejects_non_images(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "results" / "sandbox" / "task" / "run" / "secret.txt"
+    target.parent.mkdir(parents=True)
+    target.write_text("secret", encoding="utf-8")
+    response = TestClient(app).get(
+        "/api/sandbox/image", params={"file_path": "task/run/secret.txt"}
+    )
+    assert response.status_code == 404
+
+
+def test_image_endpoint_rejects_traversal(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "results" / "sandbox").mkdir(parents=True)
+    response = TestClient(app).get(
+        "/api/sandbox/image", params={"file_path": "../secret.png"}
+    )
+    assert response.status_code == 403

@@ -141,7 +141,13 @@ async def _run_cli_load(
     model_id: str, load_config: LoadConfiguration, gpu_arg: str
 ) -> tuple[str | None, str]:
     """Blocking lms call off the event loop (subprocess adapter)."""
-    return await asyncio.to_thread(lms_cli.cli_load, model_id, gpu_arg, load_config.context_length)
+    return await asyncio.to_thread(
+        lms_cli.cli_load,
+        model_id,
+        gpu_arg,
+        load_config.context_length,
+        load_config=load_config,
+    )
 
 
 async def _verify_cli_instance(client, model_id: str, identifier: str | None) -> bool:

@@ -69,3 +69,20 @@ def test_disabled_quantization_is_not_reported(tmp_path):
 
 def test_missing_model_returns_empty(tmp_path):
     assert defaults.read_load_defaults("nope", home=tmp_path / "empty") == {}
+
+
+def test_set_threads_writes_defaults(tmp_path):
+    home = _home_with(tmp_path, "model", [])
+    result = defaults.set_threads("model", 8, home=home)
+    assert result.fields == {"threads": 8}
+    assert defaults.read_load_defaults("model", home=home)["threads"] == 8
+
+
+def test_set_threads_rejects_invalid(tmp_path):
+    home = _home_with(tmp_path, "model", [])
+    for bad in (0, -1, "8", True, 1.5):
+        try:
+            defaults.set_threads("model", bad, home=home)
+        except (ValueError, TypeError):
+            continue
+        raise AssertionError(f"set_threads accepted {bad!r}")

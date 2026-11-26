@@ -94,8 +94,12 @@ def test_borderline_points_are_repeated():
 # --- 8.4 fill ratios ---
 
 def test_fill_ratios_fast_and_detailed():
-    assert fill_ratios(detailed=False) == (0.0, 0.5, 0.9)
+    assert fill_ratios(detailed=False) == (0.0, 0.1, 0.25, 0.5, 0.75, 0.9)
     assert fill_ratios(detailed=True) == (0.0, 0.25, 0.5, 0.75, 0.9, 0.98)
+    # Fast mode now covers intermediate fill levels so a single run can find
+    # the retrieval threshold (Claude review: 0/50/90 was too coarse).
+    assert 0.25 in fill_ratios(detailed=False)
+    assert 0.75 in fill_ratios(detailed=False)
 
 
 # --- 8.5 deterministic filler ---

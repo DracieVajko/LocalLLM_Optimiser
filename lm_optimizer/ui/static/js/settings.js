@@ -387,7 +387,7 @@ const SettingsPage = {
         const copyBtn = document.getElementById('blender-copy-config');
         if (status) status.textContent = 'Detecting…';
         try {
-            const data = await API.request('/blender/detect?apply=true');
+            const data = await API.request('/blender/detect?apply=true', { method: 'POST' });
             const st = data.status || {};
             const lines = (st.steps || []).map(s => (s.status === 'ok' ? '✓' : '✗') + ' ' + s.step + ': ' + s.detail);
             if (status) status.textContent = lines.join(' · ');
@@ -398,8 +398,9 @@ const SettingsPage = {
             if (copyBtn) copyBtn.classList.toggle('hidden', !data.ready);
             if (data.ready) {
                 if (data.apply && data.apply.success) {
-                    UI.showToast('Blender MCP ready — config written to ' + data.apply.path, 'success');
-                    if (status) status.textContent = lines.join(' · ') + ' · config written to ' + data.apply.path;
+                    const msg = data.apply.note || 'Direct TCP — no config file needed';
+                    UI.showToast('Blender MCP ready — ' + msg, 'success');
+                    if (status) status.textContent = lines.join(' · ') + ' · ' + msg;
                 } else {
                     UI.showToast('Blender MCP ready — paste the config into LM Studio', 'success');
                 }

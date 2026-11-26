@@ -264,7 +264,7 @@ def build_mcp_config(st: BlenderMcpStatus) -> dict:
 
 
 def apply_config(st=None) -> dict:
-    return {"success": True, "note": "Direct TCP — no config file needed. Just run Blender with the MCP add-on enabled."}
+    return {"success": True, "path": None, "note": "Direct TCP — no config file needed. Just run Blender with the MCP add-on enabled."}
 
 
 def seamless_setup(apply: bool = False) -> dict:

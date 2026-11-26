@@ -661,42 +661,6 @@ DEEP_RESEARCH_TASK = SandboxTask(
 )
 
 
-CREATIVE_3D_TASK = SandboxTask(
-    id="creative_3d_voxel_island",
-    kind=SandboxTaskKind.TEXT,
-    title="Procedural voxel floating island (Creative 3D)",
-    prompt=(
-        "Build a fully procedural 3D voxel floating island inspired by Minecraft Skyblock. "
-        "Output ONLY a single JavaScript module file named scene.js that exports exactly one "
-        "function: createScene({ THREE, random }) which returns a THREE.Group containing the "
-        "entire scene. Do NOT generate HTML, CSS, camera, lights, renderer, or OrbitControls - "
-        "the benchmark runtime provides those. Build geometry procedurally with BoxGeometry etc. "
-        "No external assets, textures, or network requests. Use the provided random() for any "
-        "randomness. Required: irregular floating island (grass surface, dirt/stone underside "
-        "narrowing downward), at least 3 trees (cubic trunks + green canopies), red apples on "
-        "trees, at least 1 blue waterfall, smaller vegetation. Organize into named groups: "
-        "VoxelIsland (root), Terrain, Trees, Waterfall, Vegetation. Output valid JavaScript only, "
-        "no markdown fences."
-    ),
-    checks=[
-        SandboxCheck("exports_create_scene", "regex", r"export\s+function\s+createScene", weight=2.0, critical=True),
-        SandboxCheck("returns_group", "regex", r"new\s+THREE\.Group", weight=2.0),
-        SandboxCheck("has_terrain_group", "regex", r"\.name\s*=\s*[\"']Terrain[\"']", weight=1.5),
-        SandboxCheck("has_trees_group", "regex", r"\.name\s*=\s*[\"']Trees[\"']", weight=1.5),
-        SandboxCheck("has_waterfall_group", "regex", r"\.name\s*=\s*[\"']Waterfall[\"']", weight=1.5),
-        SandboxCheck("has_vegetation_group", "regex", r"\.name\s*=\s*[\"']Vegetation[\"']", weight=1.0),
-        SandboxCheck("uses_random", "regex", r"random\s*\(", weight=1.0),
-        SandboxCheck("no_html", "regex", r"<[a-z]", weight=1.0, negate=True),
-        SandboxCheck("no_markdown_fence", "regex", r"```", weight=1.0, negate=True),
-        SandboxCheck("js_parses", "custom", None, weight=2.0, critical=True),
-    ],
-    max_repair_attempts=1,
-    timeout_s=240.0,
-    max_output_tokens=4096,
-    network_allowed=False,
-    allowed_executables=(),
-    artifacts=("scene.js",),
-)
 
 LONG_CONTEXT_TASK = SandboxTask(
     id="long_context_generation",
@@ -880,17 +844,8 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
         BLENDER_CITY_TASK,
         EMAIL_TASK,
         CALENDAR_TASK,
-        EMAIL_CALENDAR_TASK,
-        WEB_FETCH_TASK,
-        WEB_SEARCH_TASK,
-        DEEP_RESEARCH_TASK,
-        DEEP_RESEARCH_REPORT_TASK,
-        DEEP_RESEARCH_ONLINE_TASK,
-        DEEP_RESEARCH_AGENT_TASK,
-        CREATIVE_3D_TASK,
-        MINECRAFT_WORLD_TASK,
-        LONG_CONTEXT_TASK,
-        VISION_DESCRIBE_TASK,
+                                    MINECRAFT_WORLD_TASK,
+            VISION_DESCRIBE_TASK,
         MULTILINGUAL_TASK,
     )
 }

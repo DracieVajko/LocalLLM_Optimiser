@@ -1,8 +1,6 @@
-You are a deep research agent. Write a single self-contained HTML report answering the question: 'What are the real limits of running a 70B MoE model on consumer hardware with 24 GB VRAM, and how should conflicting Q3/Q4 speed claims be resolved?'
+Using ONLY the provided source documents below, answer: which load parameters does the LM Studio REST API v1 accept, what is the measured effect of MTP speculative decoding on a dense 27B, and how should the conflicting Q3/Q4 speed claim be resolved? Cite every claim by source name. If the sources do not answer something, say so explicitly.
 
-Use ONLY the sources below. Cite every factual claim with the source name in square brackets, e.g. [primary_official]. Do not invent sources. If the sources do not answer something, say so explicitly. Include: a title, an executive summary, at least four sections with headings, a 'Conflicting claims' section, a 'Limitations and uncertainty' section, and a References section. Render as a clean print-ready HTML page (inline CSS, no external assets).
-
-SOURCES:
+SOURCE DOCUMENTS:
 --- primary_official ---
 The LM Studio REST API v1 exposes POST /api/v1/models/load with the parameters context_length, flash_attention, offload_kv_cache_to_gpu, eval_batch_size, physical_batch_size, parallel, context_checkpoints, num_experts and speculative_draft_max_tokens. Unknown keys are rejected with HTTP 400 unrecognized_keys before the model is loaded.
 

@@ -55,6 +55,10 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Local-only automation: one-off benchmark/retake/watch scripts and scratch
+# files used on this machine only. Never shipped to other users.
+.local-tools/
+
 # Linked git worktrees (local checkouts, never commit)
 .worktrees/
 

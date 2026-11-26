@@ -1310,6 +1310,7 @@ class AdaptiveOptimizer:
                 "optimize_context": bool(advanced_settings.get("optimize_context", False)),
                 "min_context_speed": float(advanced_settings.get("min_context_speed") or 1.0),
                 "skip_phases": final_skips,
+                "mtp_ab": bool(advanced_settings.get("mtp_ab", False)),
                 # Preset metadata
                 "run_preset": preset,
                 "resolved_preset": resolved_preset,
@@ -6066,6 +6067,10 @@ class AdaptiveOptimizer:
         if self.state.best_config and self.state.run.artifact_test_id:
             await self._run_artifact_test(self.state.best_config)
 
+        # Additive post-winner MTP A/B (opt-in, after all other tail steps).
+        if self.state.best_config and (self.state.run.benchmark_params or {}).get("mtp_ab") is True:
+            await self._run_mtp_ab(self.state.best_config)
+
     def pause(self) -> None:
         """Pause optimization."""
 
@@ -7386,6 +7391,57 @@ class AdaptiveOptimizer:
         }
 
         return LoadConfiguration(**valid_fields)
+
+    # ============================================================
+
+    # Post-winner MTP A/B (additive, never changes the winner)
+
+    # ============================================================
+
+    async def _run_mtp_ab(
+        self, winner: ConfigurationResult, *, results_dir: Path | None = None
+    ) -> None:
+        """Compare built-in MTP off vs on at the validated winner config.
+
+        Additive: stores the report and an artifact, but never changes status,
+        score, or the winner. Any failure is contained and recorded.
+        """
+        from lm_optimizer.services.mtp_ab import run_mtp_ab
+
+        try:
+            report = await run_mtp_ab(
+                self.client,
+                self.state.run.model.id,
+                winner.config,
+                context=winner.context_length,
+            )
+            payload = report.to_dict()
+        except Exception as exc:  # noqa: BLE001 - tail is additive
+            logger.warning("MTP A/B failed", error=str(exc))
+            payload = {"error": str(exc)}
+
+        params = dict(self.state.run.benchmark_params or {})
+        params["mtp_ab"] = payload
+        self.state.run.benchmark_params = params
+        run_repo.save(self.state.run)
+
+        out_dir = results_dir or Path("results")
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            model_id = self.state.run.model.id
+            safe = "".join(
+                ch if ch.isalnum() or ch in ".-_" else "-" for ch in model_id
+            )
+            path = out_dir / f"mtp-ab-{safe}-{self.state.run.id}.json"
+            path.write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+        except Exception as exc:  # noqa: BLE001 - artifact is best effort
+            logger.warning("MTP A/B artifact write failed", error=str(exc))
+        self._log_event(
+            "MTP_AB",
+            f"valid={payload.get('comparison_valid')} speedup={payload.get('speedup')}",
+        )
 
     # ============================================================
 

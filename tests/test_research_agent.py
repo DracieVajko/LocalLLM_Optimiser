@@ -123,9 +123,11 @@ async def test_agent_without_sources_returns_no_report() -> None:
 
 
 def test_tools_used_check_requires_real_calls() -> None:
-    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, score_attempt
+    from lm_optimizer.services.sandbox_lab import DEEP_RESEARCH_AGENT_TASK, score_attempt
 
-    task = SANDBOX_TASKS["deep_research_agent"]
+    # This scoring helper is still exercised even though the task was dropped
+    # from the active registry during research-task consolidation.
+    task = DEEP_RESEARCH_AGENT_TASK
     html = (
         "<!DOCTYPE html><html><body>"
         + ("<h2>Section</h2><p>" + ("word " * 200) + "[S1][S2][S3]</p>") * 3

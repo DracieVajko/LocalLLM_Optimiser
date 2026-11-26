@@ -10,6 +10,9 @@ from lm_optimizer.services.sandbox_lab import (
     SandboxTaskKind,
 )
 from lm_optimizer.services.sandbox_runner import (
+    RAW_OUTPUT_SIDECAR,
+    THINKING_SIDECAR,
+    GeneratedText,
     SandboxRunner,
     looks_like_blend,
     read_workdir_files,
@@ -127,6 +130,30 @@ def test_runner_reports_failure_after_budget(tmp_path):
     assert result.final_success is False
     assert len(result.attempts) == 2  # first try + one repair
     assert result.repair_count == 1
+
+
+def test_runner_retains_raw_output_and_thinking(tmp_path):
+    """Model text not in the artefact is saved as sidecars, not scored."""
+    task = _task(checks=[SandboxCheck("has_html", "regex", r"<html", weight=1.0)])
+    workdir = tmp_path / "wd"
+    policy = SandboxPolicy(workdir=workdir)
+    runner = SandboxRunner(task=task, policy=policy, workdir=workdir)
+
+    reply = GeneratedText("We need a page.\n<html>done</html>", thinking="Plan: make a page")
+    result = runner.run(lambda feedback: reply)
+
+    assert result.final_success is True
+    # The artefact is the clean payload only.
+    assert (workdir / "index.html").read_text(encoding="utf-8") == "<html>done</html>"
+    # The reasoning preamble and the separate thinking channel are retained.
+    raw = (workdir / RAW_OUTPUT_SIDECAR).read_text(encoding="utf-8")
+    assert "We need a page" in raw
+    assert "attempt 0" in raw
+    think = (workdir / THINKING_SIDECAR).read_text(encoding="utf-8")
+    assert "Plan: make a page" in think
+    # Sidecars must never enter the scored artefact list.
+    assert "index.html" in result.artifacts
+    assert RAW_OUTPUT_SIDECAR not in task.artifacts
 
 
 def test_runner_materialises_into_workdir(tmp_path):

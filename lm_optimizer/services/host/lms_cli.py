@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 
+from lm_optimizer.domain.configuration import LoadConfiguration
 from lm_optimizer.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -154,11 +155,16 @@ def estimate_for(model_id: str, context: int | None = None, gpu: float | str | N
 
 
 def cli_load(
-    model_id: str, gpu_ratio: float | str | None = None, context: int | None = None
+    model_id: str,
+    gpu_ratio: float | str | None = None,
+    context: int | None = None,
+    load_config: LoadConfiguration | None = None,
 ) -> tuple[str | None, str]:
     """Load via CLI (for gpu_ratio REST cannot set). Returns (identifier, error).
 
     Identifier defaults to the model key. Caller unloads via REST instance_id.
+    ``load_config`` adds the CLI-settable speculative/MTP and parallel flags;
+    REST-only fields (flash attention, batch sizes) are not sent here.
     """
     if not lms_available():
         return None, "lms CLI not found"
@@ -167,6 +173,26 @@ def cli_load(
         args += ["--context-length", str(context)]
     if gpu_ratio is not None:
         args += ["--gpu", str(gpu_ratio)]
+    if load_config is not None:
+        if load_config.parallel is not None:
+            args += ["--parallel", str(load_config.parallel)]
+        if load_config.speculative_draft_mtp is True:
+            args += ["--speculative-draft-mtp"]
+        elif load_config.speculative_draft_mtp is False:
+            args += ["--no-speculative-draft-mtp"]
+        if load_config.speculative_draft_simple is True:
+            args += ["--speculative-draft-simple"]
+        if load_config.speculative_draft_model:
+            args += ["--speculative-draft-model", str(load_config.speculative_draft_model)]
+        if load_config.speculative_draft_max_tokens is not None:
+            args += ["--speculative-draft-max-tokens", str(load_config.speculative_draft_max_tokens)]
+        if load_config.speculative_draft_min_tokens is not None:
+            args += ["--speculative-draft-min-tokens", str(load_config.speculative_draft_min_tokens)]
+        if load_config.speculative_draft_min_continue_probability is not None:
+            args += [
+                "--speculative-draft-min-continue-probability",
+                str(load_config.speculative_draft_min_continue_probability),
+            ]
     code, text = run_lms(*args)
     if code != 0 or "Model loaded successfully" not in text:
         return None, f"lms load failed (rc={code}): {text.strip()[-300:]}"

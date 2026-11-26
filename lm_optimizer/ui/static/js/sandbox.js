@@ -9,6 +9,55 @@
         });
     }
 
+    // Exact sandbox registry. Artifacts are only ever read from disk for a
+    // recorded run; the UI never creates or synthesises an output.
+    var TASK_REGISTRY = [
+        { id: 'company_website', kind: 'web', artifacts: ['index.html'] },
+        { id: 'research_synthesis', kind: 'research', artifacts: [] },
+        { id: 'blender_city', kind: 'blender', artifacts: ['build_scene.py', 'scene.blend'] },
+        { id: 'email_write', kind: 'text', artifacts: ['email.txt'] },
+        { id: 'calendar_event', kind: 'text', artifacts: ['calendar.json'] },
+        { id: 'minecraft_world', kind: 'web', artifacts: ['index.html'] },
+        { id: 'language_puzzle', kind: 'text', artifacts: ['language.txt'] },
+        { id: 'vision_describe', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_counting_coins', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_data_budget_chart', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_logic_penrose_triangle', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_ocr_prescription', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_objects_living_room', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_dense_market_street', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_dense_city_traffic', kind: 'vision', artifacts: ['description.txt'] },
+        { id: 'vision_ui_confluence_page', kind: 'vision', artifacts: ['description.txt'] }
+    ];
+
+    // Reference-only frontier outputs. These live under benchmarks/ and are
+    // served read-only; they are not sandbox runs on this hardware.
+    var FRONTIER_REFS = [
+        { provider: 'chatgpt', task: 'minecraft_world', path: 'compare/chatgpt/minecraft_world/index.html' },
+        { provider: 'chatgpt', task: 'company_website', path: 'compare/chatgpt/company_website/index.html' },
+        { provider: 'deepseek', task: 'minecraft_world', path: 'compare/deepseek/minecraft_world/index.html' },
+        { provider: 'deepseek', task: 'company_website', path: 'compare/deepseek/company_website/index.html' },
+        { provider: 'deepseek', task: 'deep_research_report', path: 'compare/deepseek/deep_research_report/index.html' },
+        { provider: 'gemini', task: 'minecraft_world', path: 'compare/gemini/minecraft_world/index.html' },
+        { provider: 'gemini', task: 'company_website', path: 'compare/gemini/company_website/index.html' },
+        { provider: 'deepseek_agent', task: 'minecraft_world', path: 'deepseek_agent/minecraft_world/index.html' },
+        { provider: 'deepseek_agent', task: 'web_dashboard', path: 'deepseek_agent/web_dashboard/index.html' },
+        { provider: 'deepseek_agent', task: 'company_website', path: 'deepseek_agent/company_website/index.html' },
+        { provider: 'deepseek_agent', task: 'deep_research_report', path: 'deepseek_agent/deep_research_report/index.html' },
+        { provider: 'deepseek_agent', task: 'blender_skyblock', path: 'deepseek_agent/blender_skyblock/build_scene.py' },
+        { provider: 'deepseek_agent', task: 'blender_city', path: 'deepseek_agent/blender_city/build_scene.py' }
+    ];
+
+    function fileUrl(p) { return '/api/sandbox/files?file_path=' + encodeURIComponent(String(p).replace(/\\/g, '/')); }
+    function runRel(workdir, name) {
+        var base = String(workdir || '').replace(/\\/g, '/').replace(/^results[\\/](sandbox|bakeoff)[\\/]/, '');
+        return base ? base.replace(/\/$/, '') + '/' + name : name;
+    }
+    function registryFor(task) {
+        for (var i = 0; i < TASK_REGISTRY.length; i++) if (TASK_REGISTRY[i].id === task) return TASK_REGISTRY[i];
+        return null;
+    }
+
     document.querySelectorAll('.sb-kind').forEach(function (b) {
         b.addEventListener('click', function () {
             kind = b.dataset.kind;
@@ -202,6 +251,7 @@
     var openTask = null;
     var selectedRun = null;
     var expandIds = {};
+    var fromVision = false;   // a single image was opened from the Vision group
 
     function badge(ok, text) {
         return '<span class="badge ' + (ok ? 'badge-success' : 'badge-error') + '">' + text + '</span>';
@@ -216,6 +266,17 @@
 
     function scoreText(x) {
         return x.final_score == null ? '-' : Number(x.final_score).toFixed(2);
+    }
+
+    // Count a run only when it was actually measured; not_measured rows must
+    // not drag a model's pass rate down (Claude review, data integrity).
+    function passFail(runs) {
+        var pass = 0, fail = 0, skip = 0;
+        runs.forEach(function (x) {
+            if ((x.status || 'measured') === 'not_measured') { skip++; return; }
+            if (x.final_success) pass++; else fail++;
+        });
+        return { pass: pass, fail: fail, skip: skip };
     }
 
     function groupRuns(runs) {
@@ -238,6 +299,39 @@
         });
     }
 
+    // Lightweight, dependency-free pass-rate bar chart (pure HTML/CSS).
+    function renderPassRateChart(runs) {
+        var groups = groupRuns(runs);
+        if (!groups.length) return '';
+        var max = 1;
+        var rows = groups.map(function (g) {
+            var pf = passFail(g.runs.map(function (r) { return r.run; }));
+            return { model: g.model, pf: pf };
+        });
+        rows.forEach(function (r) { max = Math.max(max, r.pf.pass + r.pf.fail); });
+        return '<div class="card-body border-b">'
+            + '<h3 class="text-sm font-semibold mb-2">Pass rate by model</h3>'
+            + '<div class="space-y-1">'
+            + rows.map(function (r) {
+                var total = r.pf.pass + r.pf.fail;
+                var pct = total ? Math.round(100 * r.pf.pass / total) : 0;
+                var width = total ? Math.round(100 * total / max) : 0;
+                return '<div class="flex items-center gap-2">'
+                    + '<div class="font-mono text-xs truncate" style="width:38%" title="' + esc(r.model) + '">'
+                    + esc(r.model) + '</div>'
+                    + '<div style="flex:1;background:#eef1f5;border-radius:4px;height:14px;overflow:hidden;display:flex">'
+                    + '<div title="' + r.pf.pass + ' passed" style="width:' + (width * pct / 100) + '%;background:#16a34a;height:100%"></div>'
+                    + '<div title="' + r.pf.fail + ' failed" style="width:' + (width * (100 - pct) / 100) + '%;background:#dc2626;height:100%"></div>'
+                    + '</div>'
+                    + '<div class="font-mono text-xs" style="width:11%;text-align:right">'
+                    + pct + '% <span class="text-gray-400">(' + r.pf.pass + '/' + total + ')</span></div>'
+                    + '</div>';
+            }).join('')
+            + '</div><p class="text-xs text-gray-500 mt-2">Green = passed, red = failed. Bars are scaled '
+            + 'to the model with the most runs; not-measured runs are excluded.</p>'
+            + '</div>';
+    }
+
     function originOf(run) {
         return (run.origin || 'local') === 'frontier' ? 'frontier' : 'local';
     }
@@ -258,6 +352,16 @@
             });
     }
 
+    // Vision tasks are many separate images but should read as one "Vision"
+    // test in the UI, with each image still viewable on its own.
+    function isVisionTask(name) { return /^vision_/.test(name || ''); }
+
+    function visionLabel(name) {
+        return String(name || '').replace(/^vision_/, '')
+            .replace(/_/g, ' ')
+            .replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    }
+
     function tasksOf(origin, model) {
         var byTask = {};
         runsFor(origin, model).forEach(function (r) {
@@ -265,8 +369,31 @@
             if (!byTask[name]) byTask[name] = [];
             byTask[name].push(r);
         });
-        return Object.keys(byTask).sort().map(function (name) {
-            return { task: name, runs: byTask[name] };
+        var groups = [];
+        var visionSubs = [];
+        Object.keys(byTask).sort().forEach(function (name) {
+            var entry = { task: name, label: name, runs: byTask[name] };
+            if (isVisionTask(name)) {
+                entry.label = visionLabel(name);
+                visionSubs.push(entry);
+            } else {
+                entry.vision = false;
+                groups.push(entry);
+            }
+        });
+        if (visionSubs.length) {
+            var allVisionRuns = [];
+            visionSubs.forEach(function (s) { allVisionRuns = allVisionRuns.concat(s.runs); });
+            groups.push({
+                task: 'Vision',
+                label: 'Vision',
+                vision: true,
+                runs: allVisionRuns,
+                subTasks: visionSubs,
+            });
+        }
+        return groups.sort(function (a, b) {
+            return String(a.label).localeCompare(String(b.label));
         });
     }
 
@@ -282,7 +409,7 @@
             : '<p class="text-xs text-gray-500 mb-2">' + runs.length + ' local run(s) on this machine.</p>';
         return '<h3 class="text-sm font-semibold mt-4 mb-1">' + esc(title) + '</h3>' + note
             + '<div class="table-container"><table class="table"><thead><tr>'
-            + '<th>Model</th><th>Runs</th><th>Tests</th><th>Best</th><th>Last run</th><th></th>'
+            + '<th>Model</th><th>Runs</th><th>Tests</th><th>Pass / Fail</th><th>Best</th><th>Last run</th><th></th>'
             + '</tr></thead><tbody>'
             + groups.map(function (g, groupIndex) {
                 var key = origin + '::' + g.model;
@@ -292,6 +419,7 @@
                 var apiBadge = origin === 'frontier'
                     ? ' <span class="badge badge-warning">API</span>'
                     : '';
+                var pf = passFail(g.runs.map(function (r) { return r.run; }));
                 return '<tr class="history-model' + (open ? ' is-open' : '') + '" data-model="'
                     + esc(g.model) + '" data-origin="' + origin + '" data-key="' + esc(key)
                     + '" tabindex="0" role="button" aria-expanded="' + (open ? 'true' : 'false')
@@ -300,13 +428,17 @@
                     + (open ? '▾' : '▸') + '</span>' + esc(g.model) + apiBadge + '</td>'
                     + '<td class="font-mono">' + g.runs.length + '</td>'
                     + '<td class="font-mono">' + tasks.length + '</td>'
+                    + '<td><span class="badge badge-success">' + pf.pass + '</span> / '
+                    + '<span class="badge badge-error">' + pf.fail + '</span>'
+                    + (pf.skip ? ' <span class="text-xs text-gray-400" title="not measured">+' + pf.skip + ' n/m</span>' : '')
+                    + '</td>'
                     + '<td>' + (g.best == null ? '-' : scoreText({ final_score: g.best })
                         + ' <span class="text-xs text-gray-500">' + esc(g.bestTask) + '</span>') + '</td>'
                     + '<td class="font-mono text-xs">' + esc(g.last || '') + '</td>'
                     + '<td class="text-right text-gray-400">' + (open ? '▾' : '▸') + '</td>'
                     + '</tr>'
                     + '<tr class="sb-expand-row" data-origin="' + origin + '" data-model="'
-                    + esc(g.model) + '"><td colspan="6" class="p-0">'
+                    + esc(g.model) + '"><td colspan="7" class="p-0">'
                     + '<div class="sb-expand" id="' + modelDomId(key) + '"></div></td></tr>';
             }).join('')
             + '</tbody></table></div>';
@@ -322,17 +454,25 @@
         var localRuns = historyRuns.filter(function (x) { return originOf(x) === 'local'; });
         var frontierRuns = historyRuns.filter(function (x) { return originOf(x) === 'frontier'; });
         expandIds = {};
+        var allPf = passFail(historyRuns);
+        var localPf = passFail(localRuns);
         box.innerHTML = '<p class="text-xs text-gray-500 mb-2">' + historyRuns.length + ' run(s): '
             + localRuns.length + ' local, ' + frontierRuns.length
-            + ' frontier. Click a model to expand its tests.</p>'
+            + ' frontier · <strong>' + allPf.pass + ' passed</strong> / <strong>' + allPf.fail
+            + ' failed</strong> overall (' + localPf.pass + '/' + localPf.fail + ' on this hardware). '
+            + 'Click a model to expand its tests.</p>'
+            + renderPassRateChart(localRuns)
             + renderTable(localRuns, 'local', 'Local models (this hardware)')
-            + renderTable(frontierRuns, 'frontier', 'Frontier (API) — not measured on this hardware');
+            + renderPassRateChart(frontierRuns)
+            + renderTable(frontierRuns, 'frontier', 'Frontier (API) — not measured on this hardware')
+            + frontierReferencesHtml();
 
         Array.prototype.forEach.call(box.querySelectorAll('tr.history-model'), function (row) {
             function toggle() {
                 var key = row.dataset.key;
                 expandedModel = expandedModel === key ? null : key;
                 openTask = null;
+                fromVision = false;
                 selectedRun = null;
                 renderHistory();
                 var reopened = document.querySelector('tr.history-model.is-open');
@@ -357,8 +497,48 @@
         var model = expandedModel.slice(separator + 2);
         var container = document.getElementById(modelDomId(expandedModel));
         if (!container) return;
-        if (openTask) renderTaskDetail(container, origin, model, openTask);
+        if (openTask === 'Vision') renderVisionGroup(container, origin, model);
+        else if (openTask) renderTaskDetail(container, origin, model, openTask);
         else renderTaskList(container, origin, model);
+    }
+
+    // One card per image, each opening its own run detail (outputs separately).
+    function renderVisionGroup(container, origin, model) {
+        var group = null;
+        tasksOf(origin, model).forEach(function (g) { if (g.vision) group = g; });
+        if (!group) { openTask = null; renderExpansion(); return; }
+        container.innerHTML = '<div class="p-3 bg-gray-50 border-t">'
+            + '<div class="flex items-center gap-2 mb-2">'
+            + '<button class="btn btn-outline btn-sm" id="sb-vision-back">← Back to tests</button>'
+            + '<h4 class="font-bold">Vision</h4>'
+            + '<span class="text-xs text-gray-500">' + group.subTasks.length + ' images</span>'
+            + '</div>'
+            + '<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">'
+            + group.subTasks.map(function (s) {
+                var top = s.runs[0] && s.runs[0].run;
+                var thumb = '';
+                return '<div class="border rounded bg-white p-2 flex flex-col gap-1">'
+                    + '<div class="font-mono text-xs font-semibold">' + esc(s.label) + '</div>'
+                    + '<div class="flex items-center gap-2">' + resultBadge(top || {})
+                    + '<span class="text-xs text-gray-500">' + s.runs.length + ' run(s)</span></div>'
+                    + (thumb || '')
+                    + '<button class="btn btn-outline btn-sm mt-1 view-vision-image" data-task="'
+                    + esc(s.task) + '">View image</button>'
+                    + '</div>';
+            }).join('')
+            + '</div></div>';
+        var back = document.getElementById('sb-vision-back');
+        if (back) back.addEventListener('click', function () {
+            openTask = null; fromVision = false; renderExpansion();
+        });
+        Array.prototype.forEach.call(container.querySelectorAll('.view-vision-image'), function (b) {
+            b.addEventListener('click', function () {
+                openTask = b.dataset.task;
+                fromVision = true;
+                selectedRun = null;
+                renderExpansion();
+            });
+        });
     }
 
     function renderTaskList(container, origin, model) {
@@ -369,10 +549,25 @@
             + '</tr></thead><tbody>'
             + tasks.map(function (t) {
                 var latest = t.runs[0].run;
+                var resultCell;
+                if (t.vision) {
+                    // One row for the whole Vision suite: how many images passed.
+                    var pass = 0, fail = 0;
+                    t.subTasks.forEach(function (s) {
+                        var top = s.runs[0] && s.runs[0].run;
+                        if (top && (top.status || 'measured') === 'not_measured') return;
+                        if (top && top.final_success) pass++; else fail++;
+                    });
+                    resultCell = '<span class="badge badge-success">' + pass + ' pass</span> '
+                        + '<span class="badge badge-error">' + fail + ' fail</span>';
+                } else {
+                    resultCell = resultBadge(latest);
+                }
                 return '<tr class="sb-test-row" data-task="' + esc(t.task) + '">'
-                    + '<td class="font-mono text-xs">' + esc(t.task) + '</td>'
-                    + '<td>' + resultBadge(latest) + '</td>'
-                    + '<td class="font-mono">' + scoreText(latest) + '</td>'
+                    + '<td class="font-mono text-xs">' + esc(t.label)
+                    + (t.vision ? ' <span class="badge badge-info">' + t.subTasks.length + ' images</span>' : '') + '</td>'
+                    + '<td>' + resultCell + '</td>'
+                    + '<td class="font-mono">' + (t.vision ? '-' : scoreText(latest)) + '</td>'
                     + '<td class="font-mono text-xs">' + esc(latest.ts || '') + '</td>'
                     + '<td class="font-mono" title="' + t.runs.length + ' run(s) of this test">' + t.runs.length + '</td>'
                     + '<td class="text-right"><button class="btn btn-outline btn-sm view-test" data-task="'
@@ -385,6 +580,7 @@
             button.addEventListener('click', function (event) {
                 event.stopPropagation();
                 openTask = button.dataset.task;
+                fromVision = false;
                 selectedRun = null;
                 renderExpansion();
             });
@@ -394,7 +590,7 @@
     function renderTaskDetail(container, origin, model, task) {
         var list = runsFor(origin, model, task);
         if (!list.length) {
-            openTask = null;
+            openTask = fromVision ? 'Vision' : null;
             renderExpansion();
             return;
         }
@@ -423,20 +619,34 @@
             ? '<button class="btn btn-outline btn-sm" id="sb-compare">Compare with pinned</button>'
             : '';
 
+        var heading = fromVision ? visionLabel(task) : task;
         container.innerHTML = '<div class="p-3 bg-gray-50 border-t">'
             + '<div class="flex flex-wrap items-center justify-between gap-2 mb-2">'
             + '<div class="flex items-center gap-2">'
-            + '<button class="btn btn-outline btn-sm" id="sb-back-to-tests">← Back to tests</button>'
-            + '<h4 class="font-bold">' + esc(task) + '</h4>'
+            + '<button class="btn btn-outline btn-sm" id="sb-back-to-tests">← Back to '
+            + (fromVision ? 'Vision' : 'tests') + '</button>'
+            + '<h4 class="font-bold">' + esc(heading) + '</h4>'
             + '<span class="text-xs text-gray-500">' + list.length + ' run(s)</span>'
-            + '</div><div class="flex items-center gap-2">' + picker + pinBtn + compareBtn + '</div>'
+            + '</div><div class="flex items-center gap-2">' + picker + pinBtn + compareBtn
+            + '<button class="btn btn-outline btn-sm" id="sb-open-popup" title="Open in a full-screen popup">⤢ Popup</button>'
+            + '</div>'
             + '</div><div id="sb-run-detail"><p class="text-sm text-gray-500">Loading run...</p></div></div>';
 
         el('sb-back-to-tests').addEventListener('click', function () {
-            openTask = null;
+            if (fromVision) {
+                openTask = 'Vision';
+                fromVision = false;
+            } else {
+                openTask = null;
+            }
             selectedRun = null;
             renderExpansion();
         });
+        if (el('sb-open-popup')) {
+            el('sb-open-popup').addEventListener('click', function () {
+                openDetailPopup(selected.id, heading);
+            });
+        }
         if (el('sb-pin')) {
             el('sb-pin').addEventListener('click', function () {
                 pinnedRun = selected.id;
@@ -477,6 +687,7 @@
             var x = await r.json();
             if (request !== detailRequest) return;  // a newer pick won
             host.innerHTML = runDetailHtml(x);
+            loadDiskFiles(host, x);
         } catch (e) {
             if (request !== detailRequest) return;
             host.innerHTML = '<p class="text-sm text-red-600">Failed to load run detail: '
@@ -487,6 +698,50 @@
                 retry.addEventListener('click', function () { loadRunDetail(runId); });
             }
         }
+    }
+
+    // Full-screen popup for the run detail: a better view experience than the
+    // cramped inline expansion, with a click-to-dismiss backdrop and Esc.
+    async function openDetailPopup(runId, heading) {
+        var overlay = document.getElementById('sb-detail-modal');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'sb-detail-modal';
+            overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:none;'
+                + 'align-items:flex;justify-content:center;background:rgba(15,17,21,.75);padding:16px';
+            document.body.appendChild(overlay);
+            overlay.addEventListener('click', function (e) {
+                if (e.target === overlay) closeDetailPopup();
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') closeDetailPopup();
+            });
+        }
+        overlay.innerHTML = '<div style="background:#fff;border-radius:10px;max-width:1100px;width:100%;'
+            + 'max-height:94vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)">'
+            + '<div style="position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e7eb;'
+            + 'padding:10px 16px;display:flex;align-items:center;justify-content:space-between;z-index:1">'
+            + '<strong id="sb-modal-title">Run detail</strong>'
+            + '<button class="btn btn-outline btn-sm" id="sb-modal-close">✕ Close</button></div>'
+            + '<div id="sb-modal-body" style="padding:16px"><p class="text-sm text-gray-500">Loading…</p></div></div>';
+        overlay.style.display = 'flex';
+        document.getElementById('sb-modal-title').textContent = heading || 'Run detail';
+        document.getElementById('sb-modal-close').addEventListener('click', closeDetailPopup);
+        var body = document.getElementById('sb-modal-body');
+        try {
+            var r = await fetch('/api/sandbox/run-id/' + encodeURIComponent(runId));
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            var x = await r.json();
+            body.innerHTML = runDetailHtml(x);
+        } catch (e) {
+            body.innerHTML = '<p class="text-sm text-red-600">Failed to load run detail: '
+                + esc((e && e.message) || e) + '</p>';
+        }
+    }
+
+    function closeDetailPopup() {
+        var overlay = document.getElementById('sb-detail-modal');
+        if (overlay) overlay.style.display = 'none';
     }
 
     function runDetailHtml(x) {
@@ -518,7 +773,17 @@
             ? '<ul class="text-xs text-gray-600 mt-1">'
                 + (x.artifacts || []).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('')
                 + '</ul>'
-            : '<span class="text-xs text-gray-500">no files</span>';
+            : '<span class="text-xs text-gray-500">no artifact for this run</span>';
+        var registered = registryFor(x.task);
+        var registryRow = registered
+            ? '<tr><td class="font-bold">Task type</td><td class="font-mono">' + esc(registered.kind)
+                + '</td></tr><tr><td class="font-bold">Expected files</td><td class="font-mono text-xs">'
+                + (registered.artifacts.length ? esc(registered.artifacts.join(', ')) : 'raw text + report') + '</td></tr>'
+            : '';
+        var originRow = '<tr><td class="font-bold">Origin</td><td>'
+            + (originOf(x) === 'frontier'
+                ? '<span class="badge badge-warning">frontier reference</span>'
+                : '<span class="badge badge-success">local</span>') + '</td></tr>';
         var blend = x.blend_file
             ? '<tr><td class="font-bold">Blend file</td><td class="font-mono text-xs">' + esc(x.blend_file)
                 + '<div class="text-gray-500">Open it directly in Blender.</div></td></tr>'
@@ -528,6 +793,7 @@
             + '<tr><td class="font-bold">Time</td><td>' + esc(x.ts || '') + '</td></tr>'
             + '<tr><td class="font-bold">Model</td><td class="font-mono">' + esc(x.model || '') + '</td></tr>'
             + '<tr><td class="font-bold">Task</td><td>' + esc(x.task || '') + '</td></tr>'
+            + originRow + registryRow
             + '<tr><td class="font-bold">Score</td><td class="font-mono">' + scoreText(x) + '</td></tr>'
             + '<tr><td class="font-bold">Result</td><td>' + resultBadge(x) + '</td></tr>'
             + '<tr><td class="font-bold">Status</td><td>' + esc(x.status || 'measured') + '</td></tr>'
@@ -545,25 +811,89 @@
                 + esc(x.error) + '</td></tr>' : '')
             + '</tbody></table>'
             + '<div class="mt-4"><h4 class="font-bold">Preview</h4>'
-            + (x.artifacts || []).map(function (a) {
-                var rel = x.workdir ? x.workdir.replace(/^results[\\/](sandbox|bakeoff)[\\/]/, '') + '/' + a : a;
-                var safeRel = rel.replace(/\\/g, '/');
-                if (/[.](html|htm)$/i.test(a)) {
-                    return '<div class="mt-2 border rounded bg-black p-1">'
-                        + '<iframe sandbox="allow-scripts" src="/api/sandbox/files?file_path=' + encodeURIComponent(safeRel) + '"'
-                        + ' class="w-full border rounded" style="height:520px" title="' + esc(a) + ' preview"></iframe>'
-                        + '</div>';
-                }
-                if (/[.](py|js|txt|json|md)$/i.test(a)) {
-                    return '<details class="mt-2"><summary class="text-sm font-semibold cursor-pointer">'
-                        + esc(a) + '</summary>'
-                        + '<iframe src="/api/sandbox/files?file_path=' + encodeURIComponent(safeRel) + '"'
-                        + ' class="w-full border rounded" style="height:320px" title="' + esc(a) + ' preview"></iframe>'
-                        + '</details>';
-                }
-                return '<p class="text-xs text-gray-500 mt-2">' + esc(a) + '</p>';
-            }).join('')
+            + ((x.artifacts || []).length
+                ? (x.artifacts || []).map(function (a) {
+                    var safeRel = runRel(x.workdir, a);
+                    if (/[.](html|htm)$/i.test(a)) {
+                        return '<div class="mt-2 border rounded p-2">'
+                            + '<div class="flex items-center justify-between mb-1">'
+                            + '<span class="font-mono text-xs">' + esc(a) + '</span>'
+                            + '<button type="button" class="btn btn-outline btn-sm sb-open-preview" data-url="'
+                            + esc(fileUrl(safeRel)) + '">Open preview</button></div>'
+                            + '<iframe sandbox="allow-scripts" src="' + esc(fileUrl(safeRel)) + '"'
+                            + ' class="w-full border rounded" style="height:520px" title="'
+                            + esc(a) + ' preview"></iframe></div>';
+                    }
+                    if (/[.](png|jpg|jpeg|gif|webp)$/i.test(a)) {
+                        return '<figure class="mt-2 inline-block align-top mr-2 mb-2 border rounded p-1 bg-white">'
+                            + '<a href="/api/sandbox/image?file_path=' + encodeURIComponent(safeRel) + '" target="_blank" rel="noopener">'
+                            + '<img src="/api/sandbox/image?file_path=' + encodeURIComponent(safeRel) + '"'
+                            + ' alt="' + esc(a) + '" loading="lazy"'
+                            + ' style="max-height:150px;max-width:220px;display:block"></a>'
+                            + '<figcaption class="text-xs text-gray-500 mt-1 truncate" style="max-width:220px" title="'
+                            + esc(a) + '">' + esc(a) + '</figcaption></figure>';
+                    }
+                    if (/[.](py|js|txt|json|md|log)$/i.test(a)) {
+                        return '<details class="mt-2"><summary class="text-sm font-semibold cursor-pointer">'
+                            + esc(a) + '</summary>'
+                            + '<iframe src="' + esc(fileUrl(safeRel)) + '"'
+                            + ' class="w-full border rounded" style="height:320px" title="'
+                            + esc(a) + ' preview"></iframe></details>';
+                    }
+                    return '<p class="text-xs text-gray-500 mt-2">' + esc(a) + '</p>';
+                }).join('')
+                : '<p class="text-xs text-gray-500">no artifact for this run</p>')
+            + '<div id="sb-disk-files" class="mt-4"></div>'
             + '</div>';
+    }
+
+    async function loadDiskFiles(host, x) {
+        var box = host.querySelector('#sb-disk-files');
+        if (!box || !x.workdir) return;
+        var localWorkdir = String(x.workdir).replace(/\\/g, '/').replace(/^.*[\\/](results[\\/](?:sandbox|bakeoff)[\\/])/, '$1');
+        try {
+            var r = await fetch('/api/sandbox/workdir-files?workdir=' + encodeURIComponent(localWorkdir));
+            if (!r.ok) { box.innerHTML = ''; return; }
+            var j = await r.json();
+            var files = j.files || [];
+            if (!files.length) { box.innerHTML = ''; return; }
+            var priority = ['model_output.txt', 'thinking.log', 'results.json'];
+            var ordered = files.filter(function (p) {
+                var name = p.split('/').pop();
+                return priority.indexOf(name) !== -1 || /^results\/sandbox-/.test(name);
+            });
+            var rest = files.filter(function (p) { return ordered.indexOf(p) === -1; });
+            var render = function (p) {
+                var name = p.split('/').pop();
+                var isHtml = /[.](html|htm)$/i.test(p);
+                var label = priority.indexOf(name) !== -1 || /^results\/sandbox-/.test(name)
+                    ? '<span class="badge badge-info">' + esc(name) + '</span>'
+                    : '<span class="font-mono text-xs">' + esc(name) + '</span>';
+                return '<li class="flex items-center justify-between gap-2 py-1 border-b border-gray-100">'
+                    + label
+                    + '<span class="flex gap-1">'
+                    + (isHtml ? '<button type="button" class="btn btn-outline btn-sm sb-open-preview" data-url="'
+                        + esc(fileUrl(p)) + '">Open preview</button>' : '')
+                    + '<a class="btn btn-outline btn-sm" href="' + esc(fileUrl(p))
+                    + '" target="_blank" rel="noopener">View</a></span></li>';
+            };
+            box.innerHTML = '<h4 class="font-bold mb-1">Files on disk for this run</h4>'
+                + '<ul class="text-xs">' + ordered.concat(rest).map(render).join('') + '</ul>';
+        } catch (e) { box.innerHTML = ''; }
+    }
+
+    function frontierReferencesHtml() {
+        return '<div class="mt-4 border rounded p-3">'
+            + '<h4 class="font-bold mb-1">Frontier references (read-only)</h4>'
+            + '<p class="text-xs text-gray-500 mb-2">Reference outputs from other providers. '
+            + 'They are not sandbox runs on this hardware.</p>'
+            + '<ul class="text-xs">' + FRONTIER_REFS.map(function (f) {
+                return '<li class="py-1 flex items-center justify-between gap-2 border-b border-gray-100">'
+                    + '<span><span class="badge badge-warning">frontier reference</span> '
+                    + '<span class="font-mono">' + esc(f.provider) + ' · ' + esc(f.task) + '</span></span>'
+                    + '<a class="btn btn-outline btn-sm" href="' + esc(fileUrl(f.path))
+                    + '" target="_blank" rel="noopener">Open</a></li>';
+            }).join('') + '</ul></div>';
     }
 
     async function showCompareRuns(container, idA, idB) {
@@ -669,6 +999,11 @@
             if (retry) retry.addEventListener('click', loadTaskRuns);
         }
     }
+
+    document.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest ? e.target.closest('.sb-open-preview') : null;
+        if (b) window.open(b.dataset.url, '_blank', 'noopener');
+    });
 
     var refreshRuns = el('sb-refresh-runs');
     if (refreshRuns) refreshRuns.addEventListener('click', loadTaskRuns);

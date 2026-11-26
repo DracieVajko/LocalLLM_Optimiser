@@ -55,9 +55,11 @@ def test_code_already_clean_is_unchanged():
 def test_web_search_accepts_real_python_without_fence():
     """The artifact has no markdown fence (the runner strips them), so the
     is_python_code check must accept real code rather than '```python'."""
-    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, score_attempt
+    from lm_optimizer.services.sandbox_lab import WEB_SEARCH_TASK, score_attempt
 
-    task = SANDBOX_TASKS["web_search"]
+    # Scoring helper still covered after web_search was removed from the
+    # active registry during task consolidation.
+    task = WEB_SEARCH_TASK
     code = (
         "import requests\n"
         "from bs4 import BeautifulSoup\n"
@@ -78,9 +80,9 @@ def test_web_search_accepts_real_python_without_fence():
 
 
 def test_web_search_rejects_prose_without_fence():
-    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, score_attempt
+    from lm_optimizer.services.sandbox_lab import WEB_SEARCH_TASK, score_attempt
 
-    task = SANDBOX_TASKS["web_search"]
+    task = WEB_SEARCH_TASK
     score, failing, critical = score_attempt(
         task, {"web_search.py": "Here is the plan: search, fetch, parse."}
     )
