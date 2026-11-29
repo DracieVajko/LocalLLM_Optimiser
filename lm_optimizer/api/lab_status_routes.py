@@ -106,7 +106,7 @@ def reprobe_endpoints() -> dict:
             "active": active == "llama-cpp",
         },
         {
-            "name": "Prism",
+            "name": "Image endpoint",
             "url": _prism_url(),
             "status": _check(_prism_url(), "/health"),
             "active": False,

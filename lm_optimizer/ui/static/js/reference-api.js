@@ -154,7 +154,7 @@
       provider: active.provider || (loaded && loaded.provider) || 'lm-studio',
       endpoints: [
         { name: 'LM Studio', url: active.url || 'http://127.0.0.1:1234', status: active.connected ? 'online' : 'offline', active: (active.provider || 'lm-studio') === 'lm-studio' },
-        { name: 'Prism', url: (prism && prism.url) || 'http://127.0.0.1:8101', status: prism && prism.reachable ? 'online' : 'offline', active: false }
+        { name: 'Image endpoint', url: (prism && prism.url) || 'http://127.0.0.1:8101', status: prism && prism.reachable ? 'online' : 'offline', active: false }
       ],
       stats: stats || {}
     };
@@ -180,8 +180,10 @@
     }, 10000);
   };
 
-  window.__REF_START_SANDBOX_RUN = async function (task, model) {
-    return req('/api/lab/sandbox-run', 'POST', { task: task, model: model });
+  window.__REF_START_SANDBOX_RUN = async function (task, model, reasoning) {
+    return req('/api/lab/sandbox-run', 'POST', {
+      task: task, model: model, reasoning: reasoning || 'off'
+    });
   };
 
   window.__REF_SANDBOX_JOB = async function (jobId) {

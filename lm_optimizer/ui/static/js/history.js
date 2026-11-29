@@ -1,7 +1,7 @@
 // LM Studio Auto Optimizer - History Page
 
-import { API } from './api.js?v=30';
-import { UI } from './ui.js?v=30';
+import { API } from './api.js?v=31';
+import { UI } from './ui.js?v=31';
 
 function esc(value) {
     return String(value === null || value === undefined ? "" : value)

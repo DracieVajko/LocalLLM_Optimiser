@@ -27,13 +27,13 @@
         --font-body: Inter, system-ui, sans-serif;
         --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
         --text-xs: 12px;
-        --text-sm: 14px;
-        --text-base: 16px;
-        --text-lg: 18px;
-        --text-xl: 24px;
-        --text-2xl: 36px;
-        --text-3xl: 54px;
-        --text-4xl: 76px;
+        --text-sm: 13px;
+        --text-base: 14px;
+        --text-lg: 16px;
+        --text-xl: 20px;
+        --text-2xl: 24px;
+        --text-3xl: 28px;
+        --text-4xl: 32px;
         --leading-body: 1.52;
         --leading-tight: 1.04;
         --tracking-display: -0.025em;
@@ -73,7 +73,7 @@
 :root {
   --sidebar-w: 248px;
   --topbar-h: 64px;
-  --font-heading: "IBM Plex Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-heading: var(--font-body);
   --chart-1: #4f46e5;
   --chart-2: #0d9488;
   --chart-3: #d97706;
@@ -1020,8 +1020,23 @@ th { white-space: nowrap; }
 dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+
+/* Two font families only: body UI + monospace for code/metrics. */
+h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
+.page-head h1 { font-size: var(--text-2xl) !important; }
+.kpi-value, .verdict-card strong { font-size: var(--text-xl) !important; }
+.panel-head h2 { font-size: var(--text-lg) !important; }
+.rating-star { display: inline-flex; }
+.rating-star .od-icon { --od-icon-size: 12px; }
+.rating-star.is-off { opacity: .22; }
+.rating-trigger { gap: 3px; }
+.sidebar { overflow-y: auto; }
+.sidebar-foot { position: sticky; bottom: 0; padding-top: var(--space-3); padding-bottom: var(--space-3); border-top: 1px solid var(--border-soft); background: var(--surface); }
+.sandbox-run-row { display: flex; align-items: center; gap: 6px; }
+.sandbox-run-row .sandbox-run { flex: 1 1 auto; min-width: 0; }
+.sandbox-run-row .icon-btn { width: 32px; height: 32px; flex: none; }
 </style>
-      <script src="/static/js/reference-api.js?v=30"></script>
+      <script src="/static/js/reference-api.js?v=31"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1060,10 +1075,6 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-5 4 4 3-3 6 6"/></svg>
             <span>Tool Tests</span>
           </button>
-          <button class="nav-item" type="button" data-view="artifacts">
-            <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4"/></svg>
-            <span>Artifacts</span>
-          </button>
           <button class="nav-item" type="button" data-view="cli">
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l6 7-6 7M12 19h8"/></svg>
             <span>CLI &amp; scripts</span>
@@ -1084,8 +1095,8 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
 
         <div class="sidebar-foot">
           <div class="backend-line"><span class="dot dot-ok" aria-hidden="true"></span><span>LM Studio · :1234</span></div>
-          <div class="backend-line"><span class="dot dot-ok" aria-hidden="true"></span><span>Prism · :8101</span></div>
-          <p class="sidebar-note">Sample workspace data. Connect your backend for live runs.</p>
+          <div class="backend-line"><span class="dot dot-ok" aria-hidden="true"></span><span>Image endpoint · :8101</span></div>
+          <p class="sidebar-note">Live API data — no simulated results.</p>
         </div>
       </aside>
 
@@ -1148,6 +1159,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         <label class="field"><span>Label (local only)</span><input type="text" id="nr-label" maxlength="60" placeholder="e.g. Weekend check" /></label>
         <label class="field"><span>Model</span><select id="nr-model"></select></label>
         <label class="field"><span>Sandbox task</span><select id="nr-task"></select></label>
+        <label class="field"><span>Reasoning — on/off, strength, or any server value</span><input type="text" id="nr-reasoning" list="reasoning-levels" value="off" placeholder="off / low / medium / high / xhigh / default" /><datalist id="reasoning-levels"><option value="off"></option><option value="on"></option><option value="low"></option><option value="medium"></option><option value="high"></option><option value="xhigh"></option><option value="default"></option></datalist></label>
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" type="button" data-close-dialog>Cancel</button>
@@ -1162,6 +1174,18 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         <button class="btn btn-secondary" type="button" id="confirm-cancel">Cancel</button>
         <button class="btn btn-danger" type="button" id="confirm-ok">Delete</button>
       </div>
+    </dialog>
+
+    <dialog class="modal modal-wide" id="test-dialog" aria-labelledby="test-title">
+      <div class="modal-head"><div><p class="eyebrow" id="test-eyebrow">Sandbox output</p><h2 id="test-title">Preview</h2></div>
+        <button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="tabs" role="tablist" aria-label="Output views"><button class="tab is-active" type="button" data-action="test-preview-tab" data-tab="preview">Preview</button><button class="tab" type="button" data-action="test-preview-tab" data-tab="source">Inspect code</button></div>
+        <iframe id="test-frame" title="Sandbox output preview" style="display:block;width:100%;height:min(58vh,560px);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);margin-top:var(--space-3)"></iframe>
+        <pre id="test-source" class="code-block" hidden style="max-height:min(58vh,560px);overflow:auto;margin-top:var(--space-3)"></pre>
+      </div>
+      <div class="modal-foot"><a class="btn btn-secondary btn-sm" id="test-open" href="#" target="_blank" rel="noopener">Open raw file in new tab</a><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
     </dialog>
 
     <dialog class="modal modal-wide" id="artifact-dialog" aria-labelledby="artifact-title">
@@ -1451,7 +1475,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
     config: loadJSON('llm-optimiser-config', JSON.parse(JSON.stringify(DEFAULT_CONFIG))),
     customScripts: loadJSON('llm-optimiser-scripts', []),
     customTests: loadJSON('llm-optimiser-tests', []),
-    prismResults: {}, debugOpen: false,
+    prismResults: {}, debugOpen: false, editingScriptIndex: null,
     updateInfo: null,
     configOpen: false, scheduleOpen: false,
     ratings: loadJSON('llm-optimiser-ratings', {}),
@@ -1490,7 +1514,8 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
   function ratingFor(kind, key) { return state.ratings[kind + ':' + key] || 0; }
   function ratingStars(kind, key, small = false) {
     const v = ratingFor(kind, key), k = kind + ':' + key;
-    return `<span class="rating-pop"><button class="rating-trigger" type="button" aria-label="Rate ${esc(kind)}">${icon('star')}<b>${v || '—'}</b></button><span class="rating-menu" role="group" aria-label="Star picker">${[1, 2, 3, 4, 5].map((i) => `<button type="button" class="${i <= v ? 'is-on' : ''}" data-action="rate" data-key="${esc(k)}" data-value="${i}" aria-label="Rate ${i} stars">${icon('star')}</button>`).join('')}<button type="button" class="rating-clear" data-action="clear-rating" data-key="${esc(k)}">Clear</button></span></span>`;
+    const stars = [1, 2, 3, 4, 5].map((i) => `<span class="rating-star ${i <= v ? 'is-on' : 'is-off'}">${icon('star')}</span>`).join('');
+    return `<span class="rating-pop"><button class="rating-trigger" type="button" aria-label="Rate ${esc(kind)}">${stars}${v ? `<b>${v}</b>` : ''}</button><span class="rating-menu" role="group" aria-label="Star picker">${[1, 2, 3, 4, 5].map((i) => `<button type="button" class="${i <= v ? 'is-on' : ''}" data-action="rate" data-key="${esc(k)}" data-value="${i}" aria-label="Rate ${i} stars">${icon('star')}</button>`).join('')}<button type="button" class="rating-clear" data-action="clear-rating" data-key="${esc(k)}">Clear</button></span></span>`;
   }
   function prefScore(r) {
     if (!r) return 0;
@@ -1619,7 +1644,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
   }
 
   function scoreChart(runs) {
-    const pts = runs.filter((r) => r.score != null).sort((a, b) => a.createdAt - b.createdAt).slice(-18);
+    const pts = runs.filter((r) => r.score != null).sort((a, b) => a.createdAt - b.createdAt).slice(-14);
     if (!pts.length) return emptyChart('No scored runs in this range');
     const W = 760, H = 260, l = 46, r = 16, t = 18, b = 36;
     const x0 = l, x1 = W - r, y0 = t, y1 = H - b;
@@ -1627,9 +1652,14 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
     const Y = (v) => y1 - (y1 - y0) * (clamp(v, 0, 100) / 100);
     const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.score).toFixed(1)}`).join(' ');
     const area = `${line} L${X(pts.length - 1).toFixed(1)},${y1} L${X(0).toFixed(1)},${y1} Z`;
-    const dots = pts.map((p, i) => `<circle class="chart-dot is-clickable" cx="${X(i).toFixed(1)}" cy="${Y(p.score).toFixed(1)}" r="4" fill="var(--chart-1)" data-action="open-detail-page" data-id="${p.id}" data-tip="${esc(p.name)} · ${p.score.toFixed(1)} · ${modelName(p.modelId)}"/>`).join('');
-    const labels = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i).map((i) => `<text class="chart-axis" x="${X(i).toFixed(1)}" y="${H - 12}" text-anchor="middle">${fmtDate(pts[i].createdAt)}</text>`).join('');
-    return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Quality score over time">${svgGrid(x0, x1, y0, y1, 100, 4)}<path d="${area}" fill="var(--chart-1)" opacity="0.10"/><path d="${line}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}${labels}</svg></div>`;
+    const dots = pts.map((p, i) => {
+      const color = (modelById(p.modelId) || {}).color || 'var(--chart-1)';
+      const title = `${modelName(p.modelId)} · ${p.name} · ${p.score.toFixed(1)}`;
+      return `<circle class="chart-dot is-clickable" cx="${X(i).toFixed(1)}" cy="${Y(p.score).toFixed(1)}" r="4.5" fill="${esc(color)}" data-action="open-detail-page" data-id="${p.id}"><title>${esc(title)}</title></circle>`;
+    }).join('');
+    const yLabels = [0, 25, 50, 75, 100].map((v) => `<text class="chart-axis" x="${l - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${v}</text>`).join('');
+    const xLabels = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i).map((i) => `<text class="chart-axis" x="${X(i).toFixed(1)}" y="${H - 12}" text-anchor="middle">${fmtDate(pts[i].createdAt)}</text>`).join('');
+    return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Quality score over time">${svgGrid(x0, x1, y0, y1, 100, 4)}${yLabels}<path d="${area}" fill="var(--chart-1)" opacity="0.08"/><path d="${line}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}${xLabels}</svg></div>`;
   }
   function latencyChart(runs) {
     const byModel = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, v: avg(runs.filter((r) => r.modelId === m.id && r.status !== 'failed'), 'latencyMs') })).filter((x) => x.v != null).sort((a, b) => b.v - a.v);
@@ -1720,7 +1750,10 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
 
   function groupHeadHtml(m, runs, expanded) {
     const scored = runs.filter((r) => r.score != null);
-    return `<div class="overview-group-head"><button class="overview-group-toggle" type="button" data-action="toggle-overview-model" data-model="${esc(m.id)}" aria-expanded="${expanded}"><span class="model-avatar" style="color:${m.color}">${esc(m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(m.label)}</strong><small>${runs.length} runs · score ${num(avg(scored, 'score'))} · decode ${num(avg(runs, 'decodeTps'))} t/s</small></span>${icon('chevron', 'chev')}</button>${ratingStars('model', m.id, true)}<span class="model-count">${runs.length}</span></div>`;
+    const meta = runs.length
+      ? `${runs.length} runs · score ${num(avg(scored, 'score'))} · decode ${num(avg(runs, 'decodeTps'))} t/s`
+      : 'Never run';
+    return `<div class="overview-group-head"><button class="overview-group-toggle" type="button" data-action="toggle-overview-model" data-model="${esc(m.id)}" aria-expanded="${expanded}"><span class="model-avatar" style="color:${m.color}">${esc(m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(m.label)}</strong><small>${meta}</small></span>${icon('chevron', 'chev')}</button>${ratingStars('model', m.id, true)}<span class="model-count">${runs.length || 'Never run'}</span></div>`;
   }
   function viewHead(title, eyebrow, lead, actions = '') {
     return `<div class="page-head"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1><p class="lead">${esc(lead)}</p></div><div class="page-actions">${actions}</div></div>`;
@@ -1793,7 +1826,11 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
 
   function renderRuns() {
     const runs = filteredRuns();
-    const groups = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: runs.filter((r) => r.modelId === m.id) })).filter((g) => g.runs.length);
+    const rank = (r) => ({ success: 0, completed: 0, running: 2, failed: 3 }[r.status] ?? 1);
+    const groups = MODELS.filter((m) => m.kind === 'chat').map((m) => ({
+      m, runs: runs.filter((r) => r.modelId === m.id)
+        .sort((a, b) => rank(a) - rank(b) || b.createdAt - a.createdAt)
+    }));
     let grouped = '';
     for (const g of groups) {
       const open = state.expandedRunsModels.has(g.m.id);
@@ -1805,7 +1842,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         if (d !== lastGroup) { grouped += `<tr class="date-group"><td colspan="8">${esc(d)}</td></tr>`; lastGroup = d; }
         const expanded = state.expandedRunDetail.has(r.id);
         grouped += `<tr><td class="cell-check">${state.tidy ? `<input type="checkbox" data-action="select-run" data-id="${r.id}" ${state.selected.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.name)}"/>` : ''}</td>
-          <td class="cell-main"><button class="link-btn strong-link" type="button" data-action="toggle-run-detail" data-id="${r.id}" aria-expanded="${expanded}">${esc(r.name)}</button><small>${r.contextSize} ctx · ${timeAgo(r.createdAt)}</small> ${ratingStars('run', r.id, true)}</td>
+          <td class="cell-main"><button class="link-btn strong-link" type="button" data-action="toggle-run-detail" data-id="${r.id}" aria-expanded="${expanded}">${esc(r.name)}</button><small>${r.contextSize} ctx · ${timeAgo(r.createdAt)}</small> ${runFilesButton(r)} ${ratingStars('run', r.id, true)}</td>
           <td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${(r.latencyMs / 1000).toFixed(2)}s</td>
           <td class="cell-actions"><div class="row-actions">
             <button class="icon-btn star-btn ${r.favorite ? 'is-on' : ''}" type="button" data-action="toggle-star" data-id="${r.id}" aria-label="Favourite">${icon('star')}</button>
@@ -1833,6 +1870,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         ${bulk}
         <div class="table-wrap"><table><thead><tr><th class="cell-check"></th><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Latency</th><th></th></tr></thead><tbody>${grouped || `<tr><td colspan="8"><div class="empty">${icon('search')}<h3>No runs match</h3><p>Try a different search or clear the filters.</p><button class="btn btn-secondary btn-sm" type="button" data-action="clear-filters">Clear filters</button></div></td></tr>`}</tbody></table></div>
         <div class="panel-foot">Showing ${runs.length} of ${state.runs.length} runs</div></section>
+      ${endpointOutputsPanel()}
     </div>`;
   }
 
@@ -1849,7 +1887,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         seen.add(r.name);
         if (r.status === 'failed' || r.status === 'running') failed.push(r); else current.push(r);
       });
-      const section = (title, list, cls) => list.length ? `<div class="sandbox-section"><p class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></p>${list.map((r) => `<button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${r.id}"><span>${esc(r.name)}</span><time>${timeAgo(r.createdAt)}</time></button>`).join('')}</div>` : '';
+      const section = (title, list, cls) => list.length ? `<div class="sandbox-section"><p class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></p>${list.map((r) => `<div class="sandbox-run-row"><button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${r.id}"><span>${esc(r.name)}</span><time>${timeAgo(r.createdAt)}</time></button><button class="icon-btn" type="button" data-action="open-test-preview" data-id="${r.id}" aria-label="Inspect ${esc(r.name)}" title="Inspect preview">${icon('eye')}</button></div>`).join('')}</div>` : '';
       return `<article class="model-group ${open ? 'is-open' : ''}"><div class="model-group-head">
         <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="color:${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>${avgScore == null ? 'No scores yet' : 'Avg ' + avgScore.toFixed(1)} · ${g.runs.length} tests</small></span><span class="model-count">${g.runs.length}</span>${icon('chevron', 'chev')}</button>
         ${open ? `<button class="icon-btn" type="button" data-action="close-model-group" aria-label="Close model group" title="Close">${icon('close')}</button>` : ''}</div>
@@ -1890,6 +1928,21 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
       return `<div class="artifact-card"><span class="artifact-type">${esc(ref.type)}</span><strong>${icon(ref.icon)} ${esc(ref.name)}</strong><small>${esc(ref.desc)}</small><span class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-artifact" data-artifact="${esc(ref.name)}" data-run="${esc(r.id)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(ref.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></span></div>`;
     });
     return `<div class="artifact-grid">${cards.join('')}</div>`;
+  }
+
+  function runFilesButton(r) {
+    if (!r.artifacts || !r.artifacts.length) return '';
+    const ref = artifactRef(r.artifacts[0], r);
+    if (!ref) return '';
+    return `<button class="btn btn-ghost btn-sm" type="button" data-action="preview-artifact" data-artifact="${esc(ref.name)}" data-run="${esc(r.id)}" title="Preview ${esc(ref.name)}">${icon('file')} ${r.artifacts.length}</button>`;
+  }
+
+  function endpointOutputsPanel() {
+    const outputs = window.__REF_PRISM_OUTPUTS || [];
+    const images = outputs.filter((o) => ['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type));
+    const audio = outputs.filter((o) => !['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type));
+    const card = (o) => `<article class="panel artifact-card-big"><div class="artifact-icon">${icon(['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type) ? 'image' : 'file')}</div><div><p class="eyebrow">${esc(o.type)}</p><h3>${esc(o.name)}</h3><p class="snapshot-note">Endpoint output · ${num(o.size / 1024, 1)} KB</p></div><div class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-url" data-url="${esc(o.url)}" data-title="${esc(o.name)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(o.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></div></article>`;
+    return `<section class="panel"><div class="panel-head"><div><h2>Image &amp; voice endpoint outputs</h2><p>Real files produced by the local image/audio endpoint</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="prism">${icon('flask')} Run tool test</button></div><div class="panel-body"><div class="artifact-list">${images.map(card).join('') || '<p class="snapshot-note">No image outputs yet.</p>'}${audio.map(card).join('') || '<p class="snapshot-note">No audio outputs yet.</p>'}</div></div></section>`;
   }
 
   function verdictCard(r) {
@@ -1948,7 +2001,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
       const vals = runs.flatMap((r) => r.stages || []).filter((s) => s.name === n).map((s) => s.ms);
       return { n, avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, min: vals.length ? Math.min(...vals) : null, max: vals.length ? Math.max(...vals) : null };
     }).filter((s) => s.avg != null);
-    const runRows = (list) => list.map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${fmtDate(r.createdAt)} · ${timeAgo(r.createdAt)}</small></td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-num">${(r.latencyMs / 1000).toFixed(2)}s</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${r.id}">Inspect</button></td></tr>`).join('');
+    const runRows = (list) => list.map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${fmtDate(r.createdAt)} · ${timeAgo(r.createdAt)}</small> ${runFilesButton(r)}</td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-num">${(r.latencyMs / 1000).toFixed(2)}s</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${r.id}">Inspect</button></td></tr>`).join('');
     const optimiseRuns = runs.filter((r) => (r.kind || 'sandbox') === 'optimise');
     const sandboxRuns = runs.filter((r) => (r.kind || 'sandbox') === 'sandbox');
     return `<div class="view">
@@ -2003,8 +2056,8 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
     const prism = window.__REF_PRISM || {};
     const tests = prism.tests && prism.tests.length ? prism.tests : PRISM_TESTS;
     const status = prism.reachable
-      ? `Prism online at <code>${esc(prism.url || 'http://127.0.0.1:8101')}</code>${prism.version ? ' · ' + esc(prism.version) : ''}. These buttons run real requests and save outputs under results/prism/.`
-      : `Prism is unreachable at <code>${esc(prism.url || 'http://127.0.0.1:8101')}</code>. Start it, then press Re-check. No simulated results are shown.`;
+      ? `Image endpoint online at <code>${esc(prism.url || 'http://127.0.0.1:8101')}</code>${prism.version ? ' · ' + esc(prism.version) : ''}. These buttons run real requests and save outputs under results/prism/.`
+      : `Image endpoint is unreachable at <code>${esc(prism.url || 'http://127.0.0.1:8101')}</code>. Start it, then press Re-check. No simulated results are shown.`;
     const rows = tests.map((t) => {
       const res = (window.__REF_PRISM_RESULTS || {})[t.id] || state.prismResults[t.id];
       const detail = res ? (res.ok ? (res.output || 'Completed') : (res.error || 'Failed')) : '';
@@ -2017,7 +2070,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
       return `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>${esc(t.note)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td>${pill}</td><td class="cell-num">${res ? num(res.duration_ms ?? res.ms, 0) + ' ms' : '—'}</td><td class="cell-main"><small>${esc(String(detail).slice(0, 240))}${artifact}</small></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="run-prism" data-test="${t.id}">${icon('bolt')} Run real test</button></td></tr>`;
     }).join('');
     const custom = state.customTests.map((t, i) => `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>Custom command · ${esc(t.kind)} → ${esc(t.output)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td><span class="pill pill-neutral"><span class="dot"></span>CLI only</span></td><td class="cell-num">—</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="copy-custom-test" data-index="${i}">${icon('copy')} Copy command</button><button class="btn btn-ghost btn-sm" type="button" data-action="delete-custom-test" data-index="${i}" aria-label="Delete test">${icon('trash')}</button></td></tr>`).join('');
-    return `<div class="view">${viewHead('Tool Tests', 'Workspace', 'Real image, audio and OCR operations against the local Prism server.', `<button class="btn btn-secondary btn-sm" type="button" data-action="refresh-prism">${icon('refresh')} Re-check Prism</button>`)}
+    return `<div class="view">${viewHead('Tool Tests', 'Workspace', 'Real image, audio and OCR operations against the local image endpoint.', `<button class="btn btn-secondary btn-sm" type="button" data-action="refresh-prism">${icon('refresh')} Re-check endpoint</button>`)}
       <div class="notice">${icon('info')}<span>${status}</span></div>
       <section class="panel"><div class="panel-head"><div><h2>Built-in tests</h2><p>${tests.length} live tool operations</p></div></div><div class="table-wrap"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>Last result</th><th>Duration</th><th>Output / error</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Custom commands</h2><p>Define your own operation; the command is copied to the CLI, not executed here</p></div><button class="btn btn-primary btn-sm" type="button" data-action="toggle-custom-test">${icon('plus')} Add test</button></div>
@@ -2035,8 +2088,8 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
       return `<article class="panel artifact-card-big"><div class="artifact-icon">${icon(ref.icon)}</div><div><p class="eyebrow">${esc(ref.type)} · ${esc(r.name)}</p><h3>${esc(ref.name)}</h3><p class="snapshot-note">${esc(modelLabel(r.modelId))} · ${esc(r.createdAt.toLocaleString ? r.createdAt.toLocaleString() : '')}</p></div><div class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-artifact" data-artifact="${esc(ref.name)}" data-run="${esc(r.id)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(ref.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></div></article>`;
     })).slice(0, 12).join('');
     const prismCards = (window.__REF_PRISM_OUTPUTS || []).map((o) => `<article class="panel artifact-card-big"><div class="artifact-icon">${icon(['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type) ? 'image' : 'file')}</div><div><p class="eyebrow">${esc(o.type)}</p><h3>${esc(o.name)}</h3><p class="snapshot-note">Prism output · ${num(o.size / 1024, 1)} KB</p></div><div class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-url" data-url="${esc(o.url)}" data-title="${esc(o.name)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(o.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></div></article>`).join('');
-    return `<div class="view">${viewHead('Artifacts', 'Outputs', 'Real files produced by Prism tool tests and sandbox runs. Preview opens a popup; New tab opens the same file directly.', `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="prism">${icon('flask')} Tool Tests</button>`)}
-      <section class="panel"><div class="panel-head"><div><h2>Prism outputs</h2><p>Files saved under results/prism</p></div></div><div class="panel-body"><div class="artifact-list">${prismCards || `<div class="empty">${icon('flask')}<h3>No Prism outputs yet</h3><p>Run a tool test in Tool Tests to create one.</p></div>`}</div></div></section>
+    return `<div class="view">${viewHead('Artifacts', 'Outputs', 'Real files produced by image/audio tool tests and sandbox runs. Preview opens a popup; New tab opens the same file directly.', `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="prism">${icon('flask')} Tool Tests</button>`)}
+      <section class="panel"><div class="panel-head"><div><h2>Endpoint outputs</h2><p>Files saved under results/prism</p></div></div><div class="panel-body"><div class="artifact-list">${prismCards || `<div class="empty">${icon('flask')}<h3>No endpoint outputs yet</h3><p>Run a tool test in Tool Tests to create one.</p></div>`}</div></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Recent sandbox files</h2><p>Most recent real artifacts from sandbox runs</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="sandbox">${icon('flask')} Sandbox</button></div><div class="panel-body"><div class="artifact-list">${sandboxCards || `<div class="empty">${icon('file')}<h3>No sandbox artifacts</h3><p>They appear here after a sandbox run produces files.</p></div>`}</div></div></section>
     </div>`;
   }
@@ -2044,7 +2097,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
   function allScripts() { return DEFAULT_SCRIPTS.concat(state.customScripts.map((s, i) => Object.assign({ custom: true, index: i }, s))); }
   function renderCli() {
     const scripts = allScripts();
-    const rows = scripts.map((s) => `<tr><td class="cell-main"><strong>${esc(s.name)}</strong><small>${esc(s.desc)}</small></td><td><span class="tag">${esc(s.group)}</span>${s.custom ? ' <span class="tag">custom</span>' : ''}</td><td class="cmd-cell"><code>${esc(s.cmd)}</code></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="copy-script" data-index="${scripts.indexOf(s)}">${icon('copy')} Copy</button>${s.custom ? `<button class="btn btn-ghost btn-sm" type="button" data-action="delete-script" data-index="${s.index}" aria-label="Delete script">${icon('trash')}</button>` : ''}</td></tr>`).join('');
+    const rows = scripts.map((s) => `<tr><td class="cell-main"><strong>${esc(s.name)}</strong><small>${esc(s.desc)}</small></td><td><span class="tag">${esc(s.group)}</span>${s.custom ? ' <span class="tag">custom</span>' : ''}</td><td class="cmd-cell"><code>${esc(s.cmd)}</code></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="run-task">${icon('bolt')} Run task</button><button class="btn btn-ghost btn-sm" type="button" data-action="copy-script" data-index="${scripts.indexOf(s)}">${icon('copy')} Copy</button>${s.custom ? `<button class="btn btn-ghost btn-sm" type="button" data-action="edit-script" data-index="${s.index}">${icon('settings')} Edit</button><button class="btn btn-ghost btn-sm" type="button" data-action="delete-script" data-index="${s.index}" aria-label="Delete script">${icon('trash')}</button>` : ''}</td></tr>`).join('');
     const configText = esc(JSON.stringify(state.config, null, 2));
     const s = window.__REF_SETTINGS || {};
     const provider = s.provider_override || '';
@@ -2056,7 +2109,7 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         <div class="table-wrap"><table><thead><tr><th>Script</th><th>Group</th><th>Command</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Service settings</h2><p>Endpoints, defaults, hardware overrides and the active inference provider</p></div><button class="btn btn-primary btn-sm" type="button" data-action="save-settings">${icon('check')} Save settings</button></div><div class="panel-body"><div class="form-grid">
         <label class="field"><span>LM Studio URL</span><input class="field-input" id="st-lms" value="${esc(s.lm_studio_url || '')}"/></label>
-        <label class="field"><span>Prism URL</span><input class="field-input" id="st-prism" value="${esc(s.prism_url || 'http://127.0.0.1:8101')}"/></label>
+        <label class="field"><span>Image endpoint URL</span><input class="field-input" id="st-prism" value="${esc(s.prism_url || 'http://127.0.0.1:8101')}"/></label>
         <label class="field"><span>Ollama URL</span><input class="field-input" id="st-ollama" value="${esc(s.ollama_url || 'http://127.0.0.1:11434')}"/></label>
         <label class="field"><span>llama.cpp URL</span><input class="field-input" id="st-llamacpp" value="${esc(s.llamacpp_url || 'http://127.0.0.1:8080')}"/></label>
         <label class="field"><span>Provider override</span><select class="field-select" id="st-provider"><option value="">auto (config default)</option><option value="lmstudio" ${isProvider('lmstudio') ? 'selected' : ''}>LM Studio</option><option value="ollama" ${isProvider('ollama') ? 'selected' : ''}>Ollama</option><option value="llamacpp" ${isProvider('llamacpp') ? 'selected' : ''}>llama.cpp</option></select></label>
@@ -2259,9 +2312,9 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
   }
   function renderView() {
     const root = $('#view-root');
-    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, prism: renderPrism, artifacts: renderArtifacts, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule };
+    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule };
     root.innerHTML = (views[state.view] || renderOverview)();
-    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', prism: 'Tool Tests', artifacts: 'Artifacts', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule' };
+    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', prism: 'Tool Tests', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule' };
     $('#crumb-current').textContent = labels[state.view] || 'Overview';
     $$('.nav-item').forEach((el) => {
       const active = el.dataset.view === state.view || (state.view === 'model' && el.dataset.view === 'models');
@@ -2481,6 +2534,30 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         $('#link-url').select();
         break;
       }
+      case 'open-test-preview': {
+        const run = state.runs.find((x) => x.id === el.dataset.id);
+        if (!run || !run.artifacts || !run.artifacts.length) { toast('No output file for this run', true); break; }
+        const name = run.artifacts.find((n) => /\.html?$/i.test(String(n))) || run.artifacts[0];
+        const ref = artifactRef(name, run);
+        if (!ref) { toast('Output file not found', true); break; }
+        $('#test-title').textContent = ref.name;
+        $('#test-eyebrow').textContent = `${modelName(run.modelId)} · ${run.name}`;
+        const frame = $('#test-frame'), source = $('#test-source');
+        frame.src = ref.url; frame.style.display = 'block';
+        source.hidden = true; source.textContent = 'Loading source…';
+        document.querySelectorAll('#test-dialog [data-action=test-preview-tab]').forEach((b, i) => b.classList.toggle('is-active', i === 0));
+        $('#test-open').href = ref.url;
+        $('#test-dialog').showModal();
+        fetch(ref.url).then((r) => r.text()).then((text) => { source.textContent = text; }).catch(() => { source.textContent = 'Source could not be loaded.'; });
+        break;
+      }
+      case 'test-preview-tab': {
+        const tab = el.dataset.tab;
+        document.querySelectorAll('#test-dialog [data-action=test-preview-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === tab));
+        $('#test-frame').style.display = tab === 'preview' ? 'block' : 'none';
+        $('#test-source').hidden = tab !== 'source';
+        break;
+      }
       case 'preview-artifact': {
         const run = el.dataset.run
           ? state.runs.find((x) => x.id === el.dataset.run)
@@ -2652,14 +2729,30 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
         break;
       }
       case 'delete-custom-test': confirmAction('Delete this custom test?', 'Delete', () => { state.customTests.splice(Number(el.dataset.index), 1); saveJSON('llm-optimiser-tests', state.customTests); renderView(); }); break;
-      case 'toggle-custom-script': state.configOpen = state.configOpen === 'script' ? false : 'script'; renderView(); break;
-      case 'cancel-custom-script': state.configOpen = false; renderView(); break;
+      case 'toggle-custom-script': state.configOpen = state.configOpen === 'script' ? false : 'script'; state.editingScriptIndex = null; renderView(); break;
+      case 'cancel-custom-script': state.configOpen = false; state.editingScriptIndex = null; renderView(); break;
+      case 'edit-script': {
+        const script = state.customScripts[Number(el.dataset.index)];
+        if (!script) break;
+        state.editingScriptIndex = Number(el.dataset.index);
+        state.configOpen = 'script'; renderView();
+        $('#cs-name').value = script.name || '';
+        $('#cs-group').value = script.group || 'custom';
+        $('#cs-desc').value = script.desc || '';
+        $('#cs-cmd').value = script.cmd || '';
+        break;
+      }
       case 'save-custom-script': {
         const name = $('#cs-name').value.trim(), cmd = $('#cs-cmd').value.trim();
         if (!name || !cmd) { toast('Name and command are required', true); break; }
-        state.customScripts.push({ name, group: $('#cs-group').value, desc: $('#cs-desc').value.trim() || 'Custom command', cmd });
-        saveJSON('llm-optimiser-scripts', state.customScripts); state.configOpen = false; renderView(); toast('Custom script saved'); break;
+        const entry = { name, group: $('#cs-group').value, desc: $('#cs-desc').value.trim() || 'Custom command', cmd };
+        if (state.editingScriptIndex == null) state.customScripts.push(entry);
+        else state.customScripts[state.editingScriptIndex] = entry;
+        saveJSON('llm-optimiser-scripts', state.customScripts);
+        state.configOpen = false; state.editingScriptIndex = null;
+        renderView(); toast('Custom script saved'); break;
       }
+      case 'run-task': openNewRun(); break;
       case 'copy-script': { const s = allScripts()[Number(el.dataset.index)]; if (s) copyText(s.cmd, 'Command copied'); break; }
       case 'delete-script': confirmAction('Delete this custom script?', 'Delete', () => { state.customScripts.splice(Number(el.dataset.index), 1); saveJSON('llm-optimiser-scripts', state.customScripts); renderView(); }); break;
       case 'save-config': saveConfig(); break;
@@ -2747,9 +2840,10 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
     const task = $('#nr-task').value, model = $('#nr-model').value;
     if (!task || !model) { toast('Choose a model and a sandbox task', true); return; }
     const label = $('#nr-label').value.trim();
+    const reasoning = ($('#nr-reasoning').value || 'off').trim();
     const btn = $('#nr-submit');
     btn.disabled = true; btn.textContent = 'Starting…';
-    const started = await window.__REF_START_SANDBOX_RUN(task, model);
+    const started = await window.__REF_START_SANDBOX_RUN(task, model, reasoning);
     btn.disabled = false; btn.textContent = 'Start run';
     if (!started || !started.job_id) { toast('Could not start the run — backend error', true); return; }
     $('#new-run-dialog').close();
@@ -2798,11 +2892,14 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
       if (closeBtn) { const dlg = closeBtn.closest('dialog'); if (dlg) dlg.close(); }
     });
     document.addEventListener('DOMContentLoaded', function () {
-      const dlg = $('#artifact-dialog');
-      if (dlg) dlg.addEventListener('close', function () {
-        const frame = $('#artifact-frame');
-        if (frame) frame.removeAttribute('src');
-        state.previewArtifactUrl = '';
+      ['artifact-dialog', 'test-dialog'].forEach(function (id) {
+        const dlg = $('#' + id);
+        if (!dlg) return;
+        dlg.addEventListener('close', function () {
+          const frame = dlg.querySelector('iframe');
+          if (frame) frame.removeAttribute('src');
+          state.previewArtifactUrl = '';
+        });
       });
     });
     document.addEventListener('change', (e) => {

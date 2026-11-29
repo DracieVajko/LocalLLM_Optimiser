@@ -3173,7 +3173,9 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
 
 
-    Body: {"task": "company_website", "model": "publisher/model"}.
+    Body: {"task": "company_website", "model": "publisher/model",
+    "reasoning": "off|on|low|medium|high|xhigh|default|any server value"}.
+    Reasoning is passed through verbatim to the backend.
 
     Returns a job id; poll GET /lab/sandbox-run/{job_id}.
 
@@ -3187,6 +3189,8 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     model = str(payload.get("model") or "")
 
+    reasoning = str(payload.get("reasoning") or "off")
+
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
 
@@ -3195,9 +3199,11 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     job_id = str(_uuid.uuid4())
 
-    _sandbox_jobs[job_id] = {"status": "pending", "result": None, "error": None}
+    _sandbox_jobs[job_id] = {
+        "status": "pending", "result": None, "error": None, "reasoning": reasoning
+    }
 
-    background.add_task(_run_sandbox_job, job_id, task_id, model)
+    background.add_task(_run_sandbox_job, job_id, task_id, model, reasoning)
 
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
 
@@ -3214,7 +3220,9 @@ def lab_sandbox_status(job_id: str) -> dict[str, Any]:
     return {"job_id": job_id, **job}
 
 
-async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
+async def _run_sandbox_job(
+    job_id: str, task_id: str, model: str, reasoning: str = "off"
+) -> None:
     """Background worker: run the sandbox task with the repair loop."""
 
     from datetime import datetime as _dt
@@ -3270,11 +3278,15 @@ async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
             if feedback:
                 prompt = feedback + "\n\n" + definition.prompt
 
+            reasoning_value = (
+                None if reasoning.strip().lower() in ("", "default") else reasoning
+            )
             response = await client.chat_completion(
                 model=model,
                 input_text=prompt,
                 temperature=0.2,
                 max_output_tokens=2048,
+                reasoning=reasoning_value,
             )
 
             choices = response.get("choices") or []
@@ -3301,8 +3313,8 @@ async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
         apply_retention(base_dir, policy)
 
         from lm_optimizer.services.sandbox_history import (
-            normalize_settings as _normalize_settings,
             record_run as _record_run,
+            settings_from_reasoning as _settings_from_reasoning,
         )
 
         _record_run(
@@ -3312,7 +3324,12 @@ async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
             workdir=str(workdir),
             duration_s=duration_s,
             prompt=definition.prompt,
-            settings=_normalize_settings(temperature=0.2, max_output_tokens=2048),
+            settings=_settings_from_reasoning(
+                reasoning,
+                context_length=8192,
+                max_output_tokens=2048,
+                temperature=0.2,
+            ),
         )
 
         _sandbox_jobs[job_id] = {
