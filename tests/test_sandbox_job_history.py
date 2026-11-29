@@ -16,6 +16,14 @@ from lm_optimizer.services import sandbox_history as sh
 
 
 class _FakeClient:
+    backend_name = "lm-studio"
+
+    async def load_model(self, model_id, config):
+        return {"success": True}
+
+    async def ensure_unloaded(self, model_id):
+        return True
+
     async def chat_completion(self, **kwargs):
         return {
             "choices": [

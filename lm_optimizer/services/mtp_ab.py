@@ -123,9 +123,10 @@ def _vram_used_mb() -> float | None:
 
 async def _probe(
     client, model_id: str, reps: int, probe_tokens: int
-) -> tuple[list[float], list[float]]:
+) -> tuple[list[float], list[float], list[str]]:
     speeds: list[float] = []
     ttfts: list[float] = []
+    errors: list[str] = []
     for _ in range(max(1, reps)):
         try:
             out = await client.chat_completion(
@@ -135,7 +136,10 @@ async def _probe(
                 max_output_tokens=probe_tokens,
             )
         except Exception as exc:  # noqa: BLE001 - a failed probe is recorded
-            logger.debug("MTP probe failed", error=str(exc))
+            message = str(exc)
+            if message not in errors:
+                errors.append(message)
+            logger.debug("MTP probe failed", error=message)
             continue
         stats = (out or {}).get("_stats") or {}
         tok = float(stats.get("tokens_per_second") or 0)
@@ -147,7 +151,7 @@ async def _probe(
                 ttfts.append(float(ttft))
             except (TypeError, ValueError):
                 pass
-    return speeds, ttfts
+    return speeds, ttfts, errors
 
 
 async def _applied_config(client, model_id: str, result, applied) -> LoadConfiguration | None:
@@ -170,11 +174,28 @@ async def _applied_config(client, model_id: str, result, applied) -> LoadConfigu
     return cfg
 
 
+def _echo_probe_model(client) -> str | None:
+    """The small model ``connect()`` legitimately loads to probe the echo."""
+    try:
+        models = list(getattr(client, "_models_cache", []) or [])
+        cands = [
+            m for m in models
+            if "embed" not in (getattr(m, "id", "") or "").lower()
+        ]
+        if not cands:
+            return None
+        return min(cands, key=lambda m: getattr(m, "size_bytes", 0) or 0).id
+    except Exception as exc:  # noqa: BLE001 - best effort
+        logger.debug("Echo probe detection failed", error=str(exc))
+        return None
+
+
 async def _foreign_model(client, model_id: str) -> str | None:
+    allowed = _echo_probe_model(client)
     try:
         for inst in await client.get_loaded_instances():
             loaded = inst.get("model")
-            if loaded and loaded != model_id:
+            if loaded and loaded != model_id and loaded != allowed:
                 return str(loaded)
     except Exception as exc:  # noqa: BLE001 - best effort guard
         logger.debug("Loaded-instance check failed", error=str(exc))
@@ -204,7 +225,9 @@ async def _load_and_probe(
         probe.applied_config = applied_cfg.to_dict() if applied_cfg else dict(applied or {})
         probe.echo_mtp = getattr(applied_cfg, "speculative_draft_mtp", None)
         probe.peak_vram_mb = _vram_used_mb()
-        samples, ttfts = await _probe(client, model_id, reps, probe_tokens)
+        samples, ttfts, errors = await _probe(client, model_id, reps, probe_tokens)
+        if errors and not probe.error:
+            probe.error = " | ".join(errors[:2])
         probe.samples = samples
         if samples:
             probe.tok_s_median = statistics.median(samples)

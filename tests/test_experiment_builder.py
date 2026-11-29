@@ -65,16 +65,15 @@ def test_optimize_schema_accepts_granular_flags():
 def test_experiments_page_renders(client):
     response = client.get("/experiments")
     assert response.status_code == 200, response.text
-    assert "Experiment" in response.text
-    assert "/static/js/experiments.js" in response.text
+    assert "LLM Optimiser" in response.text
+    assert "/static/js/reference-api.js" in response.text
 
 
 def test_experiments_nav_present(client):
     for path in ("/", "/lab", "/settings"):
         response = client.get(path)
-        if response.status_code != 200:
-            continue
-        # Experiments live under the single Brewery entry now.
-        assert 'href="/brewery"' in response.text, f"missing Brewery nav on {path}"
+        assert response.status_code == 200
+        # The reference workspace uses data-view navigation, not hrefs.
+        assert 'data-view="cli"' in response.text, f"missing CLI nav on {path}"
     lab = client.get("/lab")
-    assert 'href="/experiments"' in lab.text, "Brewery must link to the experiment builder"
+    assert 'data-view="cli"' in lab.text

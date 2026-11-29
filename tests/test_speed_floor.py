@@ -165,6 +165,18 @@ def test_cli_rejects_negative_floor_without_connecting(monkeypatch):
     mk.assert_not_called()
 
 
+def test_quality_failure_does_not_get_speed_floor_reason():
+    # A fast config that failed quality is cleared before the floor check.
+    # The run must keep a validated-winner reason, not claim the speed floor.
+    run = _run(min_generation_tok_s=2.0, enforce_min_generation_speed=True)
+    failed = _best(30.0, status=ConfigurationStatus.FAILED)
+    opt = _optimizer(failed, run)
+    asyncio.run(opt._finalize())
+    assert run.best_config_id is None
+    assert run.no_winner_reason == "NO_VALIDATED_WINNER"
+    assert run.search_space["speed_floor"]["met"] is False
+
+
 def test_zero_floor_is_not_the_same_as_disabled():
     # 0.0 is a real floor: everything passes. Disabled keeps the score-only
     # behaviour but records the floor as informational.

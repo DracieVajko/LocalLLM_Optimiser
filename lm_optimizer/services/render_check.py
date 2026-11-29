@@ -56,7 +56,9 @@ def measure_html(
     if not html_path.exists():
         return RenderVerdict(False, True, f"missing {html_path.name}")
     if find_browser() is None:
-        return RenderVerdict(True, True, "no browser installed; render not verified")
+        # An unverified render must never count as a pass: a page that cannot
+        # be displayed is a failed artifact, not a free point.
+        return RenderVerdict(False, True, "no browser installed; render not verified")
 
     selector = "canvas" if require == "canvas" else None
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -74,11 +76,11 @@ def measure_html(
         except SelectorNotFound:
             return RenderVerdict(False, False, f"no <{selector}> element rendered")
         except ScreenshotError as exc:
-            return RenderVerdict(True, True, f"screenshot failed: {exc}"[:200])
+            return RenderVerdict(False, True, f"screenshot failed: {exc}"[:200])
         try:
             stats = measure_png(target)
         except (OSError, ValueError) as exc:
-            return RenderVerdict(True, True, f"could not measure pixels: {exc}"[:200])
+            return RenderVerdict(False, True, f"could not measure pixels: {exc}"[:200])
 
     if require in ("ok", "canvas"):
         ok = stats.verdict == "ok"

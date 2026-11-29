@@ -240,6 +240,18 @@ async def _shoot(
         element_rect = None
         if selector:
             await call("Runtime.enable")
+            # A CSS border around <canvas> can make an otherwise blank frame
+            # look like "ok" content. Remove decoration before measuring so
+            # only the drawn pixels are classified.
+            await call(
+                "Runtime.evaluate",
+                expression=(
+                    "(function(){var el=document.querySelector(" + json.dumps(selector) + ");"
+                    "if(el){el.style.setProperty('border','none','important');"
+                    "el.style.setProperty('outline','none','important');"
+                    "el.style.setProperty('box-shadow','none','important');}})()"
+                ),
+            )
             result = await call(
                 "Runtime.evaluate",
                 expression=(

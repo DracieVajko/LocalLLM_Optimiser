@@ -4,6 +4,81 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed — engine audit, alignment and debug console
+- Ruff fatal checks (`E9,F63,F7,F82`) are clean: fixed undefined `result` in `lab score-report`, module-level `_task_version`, and missing `sandbox_rows`/`latest`/`tasks` in the bake-off summary.
+- Unified vertical alignment: toolbar controls, table headers, pills, status cards and modal motion now share one rhythm; buttons/icons stay centred at all widths.
+- Added a hidden Diagnostics panel in CLI & scripts with a session console (console errors/warnings, unhandled rejections and failed `/api/*` responses), Copy log, Copy diagnostics JSON and Clear.
+- Run detail now shows an at-a-glance verdict card (passed/failed, score, critical failures, repairs for sandbox; validated winner and threshold for optimise). Cache-buster v30.
+
+### Fixed — honest hardware values in the UI
+- `/api/status` now reports a real CPU marketing name (WMI/PowerShell on Windows instead of the raw `AMD64 Family ...` identifier) plus available RAM and disk total/free space; the dynamic fields refresh on every read.
+- Removed the fake `null GB free`, `0 GB free`, `VRAM snapshot · editable in Configuration` and stale "Build / Python" placeholders from Overview and System info; GPU now shows the real driver/CUDA version and GPU-reported VRAM.
+- HTML responses are served with `Cache-Control: no-store` so a stale cached page cannot display old hardware values. Cache-buster v29.
+
+### Fixed — responsive layout and alignment polish
+- Consolidated conflicting grid rules: snapshot is 6/3/2/1 columns, KPIs 5/3/2/1 across desktop/tablet/phone; no mixed 4/5-column leftovers.
+- Removed horizontal page overflow on 390 px screens; topbar degrades to icon-only New run, long hardware strings wrap instead of widening the page.
+- Icons use consistent flex centring with 8 px gaps in buttons, nav and icon buttons; modal, artifact cards, endpoints and compare tray wrap cleanly on narrow screens. Cache-buster v28.
+
+### Added — real New run from the WebUI
+- "New run" is back, backed by `POST /api/lab/sandbox-run`: choose a real sandbox task and model, follow the real job status, then open the recorded run. No random or fabricated results.
+- Kept only in the global topbar to avoid a duplicate button in the Sandbox header.
+- Runs view now lists benchmark runs only; sandbox runs live exclusively in Sandbox, removing the duplicated listing.
+- The API sandbox job now acquires its model through ModelGate (and releases it afterwards) instead of calling chat on a cold server, so a web run really loads and unloads the model.
+- Loaded-model detection reads live backend instances first; a stale client cache no longer hides a model loaded by another process. Cache-buster v26.
+
+### Fixed — removed simulated UI workflows
+- Removed the fake run generator (random scores/output) and "Run here" fake script/test results; CLI and custom-test rows now only copy real commands.
+- Artifacts view no longer shows sample files that do not exist: it lists real Prism outputs and recent sandbox artifacts with popup preview and new-tab links. Cache-buster v24.
+
+### Fixed — artifact previews and honest render checks
+- Sandbox artifact cards now offer a real modal preview iframe plus a "New tab" link; Copy link and Download use the real artifact URL. Prism outputs gained the same popup/new-tab actions.
+- Fixed a generated `minecraft_world` artifact (`hight` → `height`) that rendered a blue blank canvas; original kept as `.broken-backup`. The voxel scene is now visible in the preview popup.
+- `renders_content` no longer counts skipped verification (no browser, failed screenshot) as a pass, and canvas screenshots strip CSS borders before classification so a border cannot fake content. Cache-buster v22.
+
+### Fixed — real providers, Prism tool tests and settings
+- API status/models/load/unload/chat now honour a provider override (LM Studio, Ollama, llama.cpp) with per-provider URLs in settings. The LM Studio path stays unchanged; llama.cpp gained protocol-compatible aliases.
+- Tool Tests run real Prism requests (OCR, caption, upscale, colourise, restore, TTS and ASR), save outputs under `results/prism/` and display real output, artifacts or errors. No simulated timings remain.
+- Sandbox artifact tab renders real on-disk files with working links instead of crashing on unrecognised sample ids.
+- Loaded-model polling only re-renders when the loaded set actually changes, so clicks and form input are no longer interrupted every 10 seconds.
+- Settings round-trip handles empty optional numeric fields; switching providers clears the stale offline cache.
+- Inkling 2 Mini is excluded from all UI model workflows. Cache-buster v21.
+
+### Fixed — WebUI reference pass
+- Run detail no longer crashes on a missing config; real run values are shown.
+- Sandbox view shows only sandbox runs, with honest empty state and no fake outputs.
+- MTP view split into built-in MTP and draft-model speculative sections.
+- Schedule view has a "New job" form posting to `/api/schedule/jobs`.
+- System info reads live loaded models via `/api/lab/loaded-models`, rounds memory to 2 decimals, adds endpoint re-probe and removes NaN storage percentages.
+- CLI & scripts gained service settings (endpoints, provider override, defaults) via `/api/settings`.
+- Artifacts view explains that preview opens existing local files; Summaries duplicated overview and was removed from the nav.
+- Cache-buster bumped to v19; full suite 1909 passed.
+
+### Changed — WebUI replaced with OpenDesign reference
+- Root page and legacy routes now render `ui/templates/workspace.html`, built
+  from the OpenDesign `index.html` design (sidebar, topbar, panels, dark mode).
+- `static/js/reference-api.js` maps real API data into the reference UI:
+  models, runs, sandbox runs, status/stats/version, MTP capability and
+  scheduler jobs. No fake run data where an endpoint exists.
+- New `/api/lab/mtp-models` read-only endpoint; MTP and Schedule views added to
+  the sidebar. Original modified `ui.js`/`sandbox.js` backed up under
+  `.local-tools/webui-backup-20261128/`.
+
+### Added — app-owned scheduler
+- `lm_optimizer schedule` sub-app: add/list/cancel/enable/disable/quiet/status/daemon/run-now.
+- One-shot (`delay`, `at`), daily and weekly triggers; quiet hours with safe optimize pause and terminate/restart for ladder/sandbox/mtp, plus explicit `--force-during-quiet`.
+- Sequential daemon with host/lock retry, post-job actions, state in `data/schedule.json` / `data/schedule_state.json`, and API under `/api/schedule`.
+- Docs: `docs/cli/scheduler.md`.
+
+### Added — `lab mtp-models` capability listing
+- Read-only `python -m lm_optimizer lab mtp-models` lists local models with
+  built-in MTP support, existing A/B results, recommendation and the exact
+  command to test a selected model. Supports `--all` and `--json`.
+- Sources: `lms ls --json`, LM Studio GGUF metadata cache (with preserved
+  backup fallback), `results/mtp-ab-*.json`, and measured DB configs with
+  `gpu_ratio`. No model is loaded and no test is started by the listing.
+- Docs: `docs/cli/mtp-models.md`.
+
 ### Added — built-in MTP A/B (additive post-winner test)
 - `lm_optimizer/services/mtp_ab.py`: compares MTP off vs on at the validated
   winner config with no separate draft model. Records median tok/s, TTFT,

@@ -111,6 +111,9 @@ from lm_optimizer.cli import lab as _lab  # noqa: E402
 
 app.add_typer(_lab.app, name="lab")
 
+from lm_optimizer.cli.scheduler import scheduler_app as _scheduler_app
+app.add_typer(_scheduler_app, name="schedule")
+
 console = Console()
 
 logger = get_logger(__name__)
@@ -559,22 +562,18 @@ def _resolve_experimental_flags(
 ) -> dict:
     """Merge CLI flags with automatic availability probing.
 
-    No yes/no prompts: unspecified experiments default ON and the optimizer
-
-    only runs the probes the model/backend actually supports (unsupported
-
-    probes fail inside their own stage and never abort the run). Explicit
-
-    ``--no-enable-*`` flags still force them OFF.
+    No yes/no prompts: unspecified experiments default OFF, matching the
+    option help and ``--yes`` ("never enables experiments"). Explicit
+    ``--enable-*`` flags still force them ON.
 
     """
 
     from lm_optimizer.services.orchestration.optimizer import resolve_experimental_optins
 
     requested = {
-        "enable_rope": True if enable_rope is None else enable_rope,
-        "enable_cpu_moe": True if enable_cpu_moe is None else enable_cpu_moe,
-        "enable_speculative": (True if enable_speculative is None else enable_speculative),
+        "enable_rope": False if enable_rope is None else enable_rope,
+        "enable_cpu_moe": False if enable_cpu_moe is None else enable_cpu_moe,
+        "enable_speculative": (False if enable_speculative is None else enable_speculative),
     }
 
     return resolve_experimental_optins(requested, ask=None)

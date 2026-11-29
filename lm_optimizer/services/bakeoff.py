@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import statistics
 import time
@@ -178,6 +179,22 @@ def _load_config(
     return cfg, context
 
 
+def _task_version(tid: str) -> str:
+    """Stable fingerprint of a task's prompt and checks."""
+
+    definition = SANDBOX_TASKS[tid]
+    payload = (
+        definition.prompt
+        + str(
+            [
+                (c.name, c.kind, c.value, c.weight, c.critical, c.negate)
+                for c in definition.checks
+            ]
+        )
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:12]
+
+
 async def _run_task(
     client,
     model: str,
@@ -196,14 +213,6 @@ async def _run_task(
 ) -> dict:
     definition = SANDBOX_TASKS[task_id]
 
-    import hashlib as _hashlib
-
-    def _task_version(tid: str) -> str:
-        d = SANDBOX_TASKS[tid]
-        h = _hashlib.sha256(
-            (d.prompt + str([(c.name, c.kind, c.value, c.weight, c.critical, c.negate) for c in d.checks])).encode()
-        ).hexdigest()[:12]
-        return h
     settings = task_settings(
         thinking=thinking,
         reasoning_effort=reasoning_effort,
@@ -518,14 +527,14 @@ def _write_summary(rows: list[dict], root: Path) -> Path:
     lines.append("")
     lines.append("")
     # Experimental (vision) block — separate from primary mean.
-    exp_models = {r.get("model") for r in sandbox_rows if getattr(SANDBOX_TASKS.get(r.get("task", "")), "experimental", False)}
+    exp_models = {r.get("model") for r in rows if getattr(SANDBOX_TASKS.get(r.get("task", "")), "experimental", False)}
     if exp_models:
         lines.append("## Experimental (vision) — excluded from primary mean")
         lines.append("")
         lines.append("| model | vision tasks | passed | mean score |")
         lines.append("|---|---:|---:|---:|")
         for model in sorted(exp_models):
-            exp_rows = [r for r in (latest.get((model, t)) for t in tasks) if r and getattr(SANDBOX_TASKS.get(r.get("task", "")), "experimental", False)]
+            exp_rows = [r for r in by_model.get(model, []) if getattr(SANDBOX_TASKS.get(r.get("task", "")), "experimental", False)]
             if not exp_rows:
                 continue
             passed = sum(1 for r in exp_rows if r.get("final_success"))

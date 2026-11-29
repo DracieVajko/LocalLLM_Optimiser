@@ -5898,6 +5898,11 @@ class AdaptiveOptimizer:
 
             self.state.run.best_config_id = None
 
+        if self.state.best_config is None:
+            # No validated winner (e.g. quality threshold not met). Keep an
+            # explicit reason instead of letting the floor check mislabel it.
+            self.state.run.no_winner_reason = "NO_VALIDATED_WINNER"
+
         # --- Speed floor enforcement (spec §3) ---
 
         speed_floor = getattr(self.state.run, "min_generation_tok_s", 2.0)
@@ -6026,7 +6031,7 @@ class AdaptiveOptimizer:
 
         # If speed floor enforced and not met, use a special status
 
-        if enforce_floor and not speed_floor_met:
+        if enforce_floor and self.state.best_config is not None and not speed_floor_met:
             self.state.run.status = RunStatus.COMPLETED_NO_WINNER
 
             self._log_event(
@@ -6099,7 +6104,7 @@ class AdaptiveOptimizer:
             return None
 
     def _should_pause(self) -> bool:
-        """In-process flag or pause-flag file (exception-proof polling)."""
+        """In-process flag, run-specific flag, or scheduler global pause flag."""
 
         try:
             if self.state is not None and self.state.should_pause:
@@ -6107,7 +6112,15 @@ class AdaptiveOptimizer:
 
             path = self._pause_flag_path()
 
-            return bool(path is not None and path.exists())
+            if path is not None and path.exists():
+                return True
+
+            # The scheduler cannot know the optimizer's generated run ID, so it
+            # writes one shared flag for quiet hours.
+            from lm_optimizer.storage.run_checkpoint import checkpoint_dir
+            from pathlib import Path as _Path
+
+            return (_Path(str(checkpoint_dir())) / "scheduler_pause.flag").exists()
 
         except Exception:
             return False

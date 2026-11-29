@@ -176,7 +176,13 @@ async def _require_token_for_remote_clients(request: Request, call_next):
 
         return JSONResponse({"detail": "invalid API token"}, status_code=401)
 
-    return await call_next(request)
+    response = await call_next(request)
+    # The workspace HTML is generated from live hardware/API state; a cached
+    # copy can show stale values after an update. Static JS keeps its own
+    # versioned URLs, so only HTML needs to be revalidated every load.
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 
@@ -195,6 +201,18 @@ async def _unhandled_exception(request: Request, exc: Exception):
 
 
 app.include_router(api_router, prefix="/api")
+
+from lm_optimizer.api.schedule_routes import router as schedule_router
+app.include_router(schedule_router, prefix="/api")
+
+from lm_optimizer.api.mtp_routes import router as mtp_router
+app.include_router(mtp_router, prefix="/api")
+
+from lm_optimizer.api.lab_status_routes import router as lab_status_router
+app.include_router(lab_status_router, prefix="/api")
+
+from lm_optimizer.api.prism_routes import router as prism_router
+app.include_router(prism_router, prefix="/api")
 
 app.include_router(ws_router)
 
@@ -223,7 +241,7 @@ async def dashboard(request: Request) -> dict[str, Any]:
 
         request,
 
-        "dashboard.html",
+        "workspace.html",
 
         {
 
@@ -244,7 +262,7 @@ async def dashboard(request: Request) -> dict[str, Any]:
 async def history_page(request: Request) -> dict[str, Any]:
     """History page."""
 
-    return templates.TemplateResponse(request, "history.html")
+    return templates.TemplateResponse(request, "workspace.html")
 
 
 
@@ -259,7 +277,7 @@ async def results_page(request: Request, run_id: str) -> dict[str, Any]:
 
         request,
 
-        "results.html",
+        "workspace.html",
 
         {
 
@@ -278,7 +296,7 @@ async def results_page(request: Request, run_id: str) -> dict[str, Any]:
 async def settings_page(request: Request) -> dict[str, Any]:
     """Settings page."""
 
-    return templates.TemplateResponse(request, "settings.html")
+    return templates.TemplateResponse(request, "workspace.html")
 
 
 
@@ -289,7 +307,7 @@ async def settings_page(request: Request) -> dict[str, Any]:
 async def lab_page(request: Request) -> dict[str, Any]:
     """Lab page: Context Explorer, Quality Lab, Recommender, Duel."""
 
-    return templates.TemplateResponse(request, "lab.html")
+    return templates.TemplateResponse(request, "workspace.html")
 
 
 
@@ -300,7 +318,7 @@ async def lab_page(request: Request) -> dict[str, Any]:
 async def model_detail_page(request: Request, model_id: str) -> dict[str, Any]:
     """Model detail page: identity, capabilities, presets, history."""
 
-    return templates.TemplateResponse(request, "model_detail.html")
+    return templates.TemplateResponse(request, "workspace.html")
 
 
 
@@ -311,7 +329,7 @@ async def model_detail_page(request: Request, model_id: str) -> dict[str, Any]:
 async def brewery_page(request: Request) -> dict[str, Any]:
     """Brewery: Lab + experiment builder under one nav entry."""
 
-    return templates.TemplateResponse(request, "lab.html")
+    return templates.TemplateResponse(request, "workspace.html")
 
 
 
@@ -322,7 +340,7 @@ async def brewery_page(request: Request) -> dict[str, Any]:
 async def experiments_page(request: Request) -> dict[str, Any]:
     """Experiment Builder: mode -> model -> budget -> review -> run."""
 
-    return templates.TemplateResponse(request, "experiments.html")
+    return templates.TemplateResponse(request, "workspace.html")
 
 
 
@@ -396,7 +414,7 @@ async def config_json_page(request: Request, run_id: str, config_id: str) -> dic
 async def sandbox_page(request: Request) -> dict[str, Any]:
     """Model-vs-model sandbox page (text / html / scene)."""
 
-    return templates.TemplateResponse(request, "sandbox.html")
+    return templates.TemplateResponse(request, "workspace.html")
 
 
 

@@ -1,8 +1,7 @@
 """Extract, check and (optionally) run a Blender script from a sandbox run.
 
 The sandbox stores the model's answer under `results/sandbox/<task>/<run>/`
-(e.g. `results/sandbox/blender_skyblock/20261107_165436/` or
-`results/sandbox/blender_city_bridge/...`).
+(e.g. `results/sandbox/blender_city/20261107_165436/`).
 
 Three things usually stand between that file and a visible scene:
 
@@ -16,7 +15,7 @@ This tool fixes (1), detects (2) and reports (3), then gives you the exact comma
     python tools/preview_blender.py                     # newest valid run, writes + shows
     python tools/preview_blender.py --list              # score every stored run
     python tools/preview_blender.py --run 20261107_165436 --launch
-    python tools/preview_blender.py --task blender_city_bridge --list
+    python tools/preview_blender.py --task blender_city --list
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SANDBOX_ROOT = ROOT / "results" / "sandbox"
 #: Task dirs that contain blender artifacts.
-BLENDER_TASKS = ("blender_skyblock", "blender_city_bridge")
+BLENDER_TASKS = ("blender_city",)
 OUT_NAME = "scene_preview.py"
 QUICK_NAME = "scene_quick.py"
 
@@ -281,7 +280,7 @@ def find_blender(explicit: str = "") -> str | None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--run", default="", help="run directory name, e.g. 20261107_165436")
-    ap.add_argument("--task", default="", help="task dir filter (blender_skyblock, blender_city_bridge)")
+    ap.add_argument("--task", default="", help="task dir filter (blender_city)")
     ap.add_argument("--list", action="store_true", help="score every stored run")
     ap.add_argument("--launch", action="store_true", help="run Blender if it is installed")
     ap.add_argument(

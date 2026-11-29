@@ -53,6 +53,9 @@ class HardwareInfoSchema(BaseModel):
     cpu_cores_physical: int
     cpu_cores_logical: int
     total_ram_gb: float
+    mem_free_gb: float | None = None
+    disk_total_gb: float | None = None
+    disk_free_gb: float | None = None
     gpu_count: int
     gpus: list[GPUInfoSchema] = []
     cuda_version: str | None = None
@@ -298,6 +301,11 @@ class PresetSchema(BaseModel):
 
 class SettingsSchema(BaseModel):
     lm_studio_url: str = "http://127.0.0.1:1234"
+    prism_url: str = "http://127.0.0.1:8101"
+    ollama_url: str = "http://127.0.0.1:11434"
+    llamacpp_url: str = "http://127.0.0.1:8080"
+    provider_override: str = ""
+    api_token: str = ""
     web_host: str = "127.0.0.1"
     web_port: int = 8080
     default_profile: str = "balanced"
@@ -306,6 +314,9 @@ class SettingsSchema(BaseModel):
     default_validation_repetitions: int = 5
     auto_unload_after_tests: bool = True
     timeout_seconds: int = 300
+    gpu_vram_gb: float | None = None
+    system_ram_gb: float | None = None
+    gpu_name: str | None = None
 
 
 class ApplyConfigRequest(BaseModel):
@@ -412,6 +423,7 @@ class RestoreDefaultsRequest(BaseModel):
 class LMStudioStatusSchema(BaseModel):
     connected: bool
     url: str
+    provider: str = "lm-studio"
     loaded_model: ModelIdentitySchema | None = None
 
 

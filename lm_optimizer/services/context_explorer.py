@@ -311,9 +311,9 @@ def build_needles(
                     "What is the access code for the north depot? "
                     "Answer with the code only."
                 ),
+                prompt="\n".join(lines),
             )
         )
-    out[-1].prompt = "\n".join(lines) if out else ""
     return out
 
 

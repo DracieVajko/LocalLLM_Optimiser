@@ -151,7 +151,7 @@ class TestYesNonInteractiveFlags:
             assert "yes" in params, cmd
             assert "non_interactive" in params, cmd
 
-    def test_wrapper_defaults_to_available_experiments(self):
+    def test_wrapper_unspecified_defaults_off(self):
         import sys
         from unittest.mock import patch
 
@@ -164,8 +164,8 @@ class TestYesNonInteractiveFlags:
             patch.object(typer, "confirm") as confirm,
         ):
             out = cli_main._resolve_experimental_flags(None, None, None, non_interactive=True)
-        # No yes/no prompt: unspecified probes are attempted automatically.
-        assert out == {"enable_rope": True, "enable_cpu_moe": True, "enable_speculative": True}
+        # Matches the option help: default OFF, never silently enabled by --yes.
+        assert out == {"enable_rope": False, "enable_cpu_moe": False, "enable_speculative": False}
         confirm.assert_not_called()
 
     def test_wrapper_explicit_off_still_wins(self):
@@ -179,7 +179,7 @@ class TestYesNonInteractiveFlags:
             out = cli_main._resolve_experimental_flags(
                 False, None, False, non_interactive=True
             )
-        assert out == {"enable_rope": False, "enable_cpu_moe": True, "enable_speculative": False}
+        assert out == {"enable_rope": False, "enable_cpu_moe": False, "enable_speculative": False}
         confirm.assert_not_called()
 
 

@@ -79,6 +79,13 @@ from lm_optimizer.services.host.hardware import hardware_detector
 
 from lm_optimizer.services.joblock import JobBusyError, acquire_lock, release_lock
 
+from lm_optimizer.config import config
+from lm_optimizer.services.backend_factory import (
+    create_backend_client,
+    loaded_model_ids,
+    normalize_provider,
+    unload_backend_model,
+)
 from lm_optimizer.services.host.lm_studio import LMStudioClient, create_client
 
 from lm_optimizer.storage.run_checkpoint import checkpoint_dir, load_checkpoint
@@ -118,18 +125,36 @@ _sandbox_jobs: dict[str, dict] = {}
 
 
 def get_lm_studio_url() -> str:
-    """Get LM Studio URL from settings."""
+    """Get the explicit LM Studio URL from settings."""
 
     return settings_repo.get("lm_studio_url", "http://127.0.0.1:1234")
+
+
+def get_provider() -> str:
+    """Resolve the active inference provider (settings override or config)."""
+
+    raw = settings_repo.get("provider_override", "") or config.backend or "lm-studio"
+    try:
+        return normalize_provider(raw)
+    except ValueError:
+        return "lm-studio"
+
+
+def get_backend_url(provider: str | None = None) -> str:
+    """Return the base URL for the active provider."""
+
+    resolved = normalize_provider(provider or get_provider())
+    if resolved == "ollama":
+        return settings_repo.get("ollama_url", config.ollama_base_url)
+    if resolved == "llama-cpp":
+        return settings_repo.get("llamacpp_url", config.llamacpp_base_url)
+    return get_lm_studio_url()
 
 
 async def warm_capability_cache() -> bool:
     """One load-free connect at startup so later requests hit the caps cache.
 
-
-
-    Never raises: a down LM Studio must not prevent server startup.
-
+    Never raises: a down backend must not prevent server startup.
     """
 
     try:
@@ -151,22 +176,23 @@ async def warm_capability_cache() -> bool:
         return False
 
 
-async def get_lm_client(echo_probe: bool = True) -> LMStudioClient:
-    """Get or create LM Studio client.
-
-
+async def get_lm_client(echo_probe: bool = True) -> Any:
+    """Get a client for the active provider.
 
     Read-only endpoints (status/models/connect-test) must pass
-
-    echo_probe=False: the echo phase loads a real model, which takes
-
+    echo_probe=False: the LM Studio echo phase loads a real model, which takes
     far longer than the UI timeout and disturbs loaded models.
-
     """
 
-    client = await create_client(get_lm_studio_url(), echo_probe=echo_probe)
+    provider = get_provider()
+    url = get_backend_url(provider)
+    if provider == "lm-studio":
+        # Keep the legacy construction path (and its monkeypatch seam) intact.
+        return await create_client(url, echo_probe=echo_probe)
+    return await create_backend_client(provider, url, echo_probe=echo_probe)
 
-    return client
+
+
 
 
 def _convert_model(m: ModelIdentity) -> ModelIdentitySchema:
@@ -445,12 +471,18 @@ async def get_status() -> dict[str, Any]:
 
     global _STATUS_OFFLINE_UNTIL
 
-    url = get_lm_studio_url()
+    provider = get_provider()
+    url = get_backend_url(provider)
 
     def _offline():
 
         return {
-            "lm_studio": {"connected": False, "url": url, "loaded_model": None},
+            "lm_studio": {
+                "connected": False,
+                "url": url,
+                "provider": provider,
+                "loaded_model": None,
+            },
             "hardware": _convert_hardware(hardware_detector.detect()),
         }
 
@@ -482,7 +514,8 @@ async def get_status() -> dict[str, Any]:
             try:
                 models = await client.list_models()
 
-                loaded = [m for m in models if m.id in client._loaded_models]
+                loaded_ids = await loaded_model_ids(client)
+                loaded = [m for m in models if m.id in loaded_ids]
 
                 if loaded:
                     loaded_model = _convert_model(loaded[0])
@@ -494,6 +527,7 @@ async def get_status() -> dict[str, Any]:
             "lm_studio": {
                 "connected": bool(lm_connected),
                 "url": url,
+                "provider": provider,
                 "loaded_model": loaded_model,
             },
             "hardware": _convert_hardware(hardware),
@@ -1609,7 +1643,7 @@ async def restore_previous(model_id: str) -> dict[str, Any]:
     client = await get_lm_client()
 
     try:
-        await client.unload_model(model_id=model_id)
+        await unload_backend_model(client, model_id)
 
         _audit_config_change("unload_previous", model_id=model_id)
 
@@ -1696,19 +1730,34 @@ async def apply_preset(preset_id: UUID) -> dict[str, Any]:
 
 @router.get("/settings", response_model=SettingsSchema)
 def get_settings() -> dict[str, Any]:
-    """Get all settings."""
+    """Get all settings. The API token is never returned."""
 
     settings = settings_repo.get_all()
-
-    return SettingsSchema(**{k: v["value"] for k, v in settings.items()})
+    values = {k: v["value"] for k, v in settings.items()}
+    # The settings table stores everything as text; empty optional numbers
+    # must be represented as JSON null for the schema.
+    for key in ("gpu_vram_gb", "system_ram_gb"):
+        if values.get(key) == "":
+            values[key] = None
+    values["api_token"] = ""
+    return SettingsSchema(**values)
 
 
 @router.put("/settings")
 def update_settings(settings: SettingsSchema) -> dict[str, Any]:
-    """Update settings."""
+    """Update settings. An empty API token leaves the stored token unchanged."""
 
-    for key, value in settings.dict().items():
-        settings_repo.set(key, str(value))
+    global _STATUS_OFFLINE_UNTIL
+
+    previous = settings_repo.get("provider_override", "") or ""
+    for key, value in settings.model_dump().items():
+        if key == "api_token" and not value:
+            continue
+        settings_repo.set(key, "" if value is None else str(value))
+
+    if previous != (settings.provider_override or ""):
+        # Do not carry the old provider's offline TTL into the new one.
+        _STATUS_OFFLINE_UNTIL = 0.0
 
     return {"success": True}
 
@@ -3173,6 +3222,7 @@ async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
     from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, SandboxPolicy
 
     from lm_optimizer.services.sandbox_runner import SandboxRunner, apply_retention
+    from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
 
     definition = SANDBOX_TASKS[task_id]
 
@@ -3192,11 +3242,26 @@ async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
     runner = SandboxRunner(task=definition, policy=policy, workdir=workdir)
 
     client = None
+    lease = None
 
     try:
         _sandbox_jobs[job_id]["status"] = "running"
 
         client = await get_lm_client(echo_probe=False)
+
+        # The API job must load the model itself; chat_completion alone cannot
+        # guarantee a resident model and used to hang forever on a cold server.
+        try:
+            lease = await ModelGate(client).acquire(
+                model, LoadConfiguration(context_length=8192)
+            )
+        except ModelGateTimeout as exc:
+            _sandbox_jobs[job_id] = {
+                "status": "failed",
+                "result": None,
+                "error": f"model gate: {exc}"[:300],
+            }
+            return
 
         async def _generate(feedback: str) -> str:
 
@@ -3264,6 +3329,11 @@ async def _run_sandbox_job(job_id: str, task_id: str, model: str) -> None:
         }
 
     finally:
+        if lease is not None:
+            try:
+                await ModelGate(client).release(lease)
+            except Exception as exc:
+                log_best_effort("best-effort operation failed", exc)
         if client is not None:
             try:
                 await client.close()

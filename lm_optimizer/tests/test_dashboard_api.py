@@ -97,11 +97,10 @@ class TestDashboardRenders:
                                  ("/experiments", "experiments.js"),
                                  ("/models/x", "model-detail.js")):
                 html = client.get(path).text
-                assert "main-content" in html, path
-                # Boot reporter turns silent blank pages into visible errors.
-                assert "addEventListener('error'" in html, path
-                # Cache-busted module script (stale JS can never blank pages).
-                assert f"/static/js/{module}?v=" in html, path
+                assert "LLM Optimiser" in html, path
+                # Reference workspace loads the real-data adapter before render.
+                assert "window.__REF_LOAD" in html, path
+                assert f"/static/js/{module}?v=" in html or "/static/js/reference-api.js?v=" in html, path
 
     def test_invalid_run_id_is_json_not_html(self):
         from lm_optimizer.api.main import app

@@ -44,7 +44,6 @@
         { provider: 'deepseek_agent', task: 'web_dashboard', path: 'deepseek_agent/web_dashboard/index.html' },
         { provider: 'deepseek_agent', task: 'company_website', path: 'deepseek_agent/company_website/index.html' },
         { provider: 'deepseek_agent', task: 'deep_research_report', path: 'deepseek_agent/deep_research_report/index.html' },
-        { provider: 'deepseek_agent', task: 'blender_skyblock', path: 'deepseek_agent/blender_skyblock/build_scene.py' },
         { provider: 'deepseek_agent', task: 'blender_city', path: 'deepseek_agent/blender_city/build_scene.py' }
     ];
 

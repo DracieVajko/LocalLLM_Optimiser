@@ -603,7 +603,7 @@ export const UI = {
                     <select id="artifact-test" class="form-input form-select">
                         <option value="">None</option>
                         <option value="company_website">company_website</option>
-                        <option value="blender_skyblock">blender_skyblock</option>
+                        <option value="blender_city">blender_city</option>
                         <option value="research_synthesis">research_synthesis</option>
                     </select>
                 </div>

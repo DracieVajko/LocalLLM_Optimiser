@@ -1,6 +1,7 @@
 """Built-in MTP A/B engine — core and edge-case tests."""
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -218,3 +219,40 @@ def test_foreign_model_aborts_without_load(monkeypatch):
         "foreign" in note.lower() or "loaded" in note.lower()
         for note in report.notes
     )
+
+
+def test_chat_errors_are_recorded(monkeypatch):
+    _fake_loader(monkeypatch, [False, True])
+
+    class FailClient(FakeClient):
+        async def chat_completion(self, **kwargs):
+            raise RuntimeError("HTTP 500: Model is unloaded")
+
+    report = asyncio.run(
+        run_mtp_ab(FailClient([]), "m", LoadConfiguration(context_length=4096))
+    )
+    assert report.baseline.ok is False
+    assert "HTTP 500" in (report.baseline.error or "")
+
+
+def test_echo_probe_model_is_not_foreign(monkeypatch):
+    class ProbeClient(FakeClient):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._models_cache = [
+                SimpleNamespace(id="qwen3.8-9b-distill", size_bytes=100)
+            ]
+
+    calls = _fake_loader(monkeypatch, [False, True])
+    client = ProbeClient(
+        [2.0, 2.0, 2.0, 3.0, 3.0, 3.0],
+        loaded=[{"model": "qwen3.8-9b-distill"}],
+    )
+    report = asyncio.run(
+        run_mtp_ab(
+            client, "ternary-bonsai-2.5-27b",
+            LoadConfiguration(context_length=8192),
+        )
+    )
+    assert calls != []
+    assert report.baseline.ok is True

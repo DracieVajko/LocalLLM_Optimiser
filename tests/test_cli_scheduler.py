@@ -1,0 +1,47 @@
+"""CLI `schedule` sub-app (Task 4)."""
+import json
+
+from typer.testing import CliRunner
+
+from lm_optimizer.cli import scheduler as sched
+
+
+def _patch_paths(monkeypatch, tmp_path):
+    monkeypatch.setattr(sched, "JOBS_PATH", tmp_path / "schedule.json")
+    monkeypatch.setattr(sched, "STATE_PATH", tmp_path / "state.json")
+
+
+def test_add_and_list(monkeypatch, tmp_path):
+    _patch_paths(monkeypatch, tmp_path)
+    r = CliRunner().invoke(sched.scheduler_app, [
+        "add", "--kind", "mtp", "--models", "qwen3.8-9b-distill",
+        "--delay", "2h30m", "--post-action", "continue",
+    ])
+    assert r.exit_code == 0, r.output
+    jobs = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))["jobs"]
+    assert jobs[0]["kind"] == "mtp"
+    assert jobs[0]["models"] == ["qwen3.8-9b-distill"]
+    out = CliRunner().invoke(sched.scheduler_app, ["list", "--all"])
+    assert out.exit_code == 0 and "Scheduled jobs" in out.output
+
+
+def test_cancel(monkeypatch, tmp_path):
+    _patch_paths(monkeypatch, tmp_path)
+    CliRunner().invoke(sched.scheduler_app, [
+        "add", "--kind", "ladder", "--models", "m", "--delay", "1h",
+    ])
+    jobs = json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))["jobs"]
+    r = CliRunner().invoke(sched.scheduler_app, ["cancel", jobs[0]["id"]])
+    assert r.exit_code == 0
+    assert json.loads((tmp_path / "schedule.json").read_text(encoding="utf-8"))["jobs"] == []
+
+
+def test_quiet(monkeypatch, tmp_path):
+    _patch_paths(monkeypatch, tmp_path)
+    r = CliRunner().invoke(sched.scheduler_app, [
+        "quiet", "--enable", "--start", "23:00", "--end", "06:00",
+    ])
+    assert r.exit_code == 0
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert state["quiet"]["enabled"] is True
+    assert state["quiet"]["start"] == "23:00"

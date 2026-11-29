@@ -100,25 +100,24 @@ def test_lab_sandbox_unknown_job(client):
 def test_lab_page_renders(client):
     response = client.get("/lab")
     assert response.status_code == 200, response.text
-    assert "Lab" in response.text
-    assert "/static/js/lab.js" in response.text
+    assert "LLM Optimiser" in response.text
+    assert "/static/js/reference-api.js" in response.text
 
 
 def test_lab_nav_present_on_other_pages(client):
     for path in ("/", "/history", "/settings"):
         response = client.get(path)
-        if response.status_code != 200:
-            continue
-        # Lab and experiments now live under one "Brewery" entry.
-        assert 'href="/brewery"' in response.text, f"Brewery link missing on {path}"
+        assert response.status_code == 200
+        # CLI & scripts is the reference UI entry point for lab workflows.
+        assert 'data-view="cli"' in response.text, f"CLI nav missing on {path}"
 
 
 def test_brewery_page_hosts_lab_and_experiments(client):
     response = client.get("/brewery")
     assert response.status_code == 200
-    assert "Brewery" in response.text
-    assert "lab-panel-experiments" in response.text
-    assert "ex-mode" in response.text
+    assert "LLM Optimiser" in response.text
+    assert 'data-view="cli"' in response.text
+    assert 'data-view="mtp"' in response.text
 
 
 def test_experiments_page_still_available(client):

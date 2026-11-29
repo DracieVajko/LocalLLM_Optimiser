@@ -25,6 +25,7 @@ from lm_optimizer.database.repositories import run_repo
 from lm_optimizer.domain.configuration import LoadConfiguration
 from lm_optimizer.logging_config import get_logger, setup_logging
 from lm_optimizer.services.mtp_ab import run_mtp_ab
+from lm_optimizer.services import mtp_models as mtp_models_svc
 from lm_optimizer.services.context_explorer import (
     NEEDLE_KEY,
     ContextPoint,
@@ -1979,6 +1980,9 @@ def score_report(
         model=model,
     )
     content = file.read_text(encoding="utf-8", errors="replace")
+    # Score the external report with the same repair loop as a model run;
+    # the callback returns the file content for every attempt.
+    result = runner.run(lambda feedback: content)
     payload = result.as_dict()
     record_run(
         model,
@@ -2902,3 +2906,46 @@ def mtp(
 
     if not report.comparison_valid:
         raise typer.Exit(1)
+
+
+@app.command("mtp-models")
+def mtp_models(
+    all_models: bool = typer.Option(False, "--all", help="Include historical/off-disk models"),
+    as_json: bool = typer.Option(False, "--json", help="Print machine-readable JSON"),
+):
+    """List local models with built-in MTP support and existing A/B results."""
+    setup_logging()
+    models = mtp_models_svc.list_lms_models()
+    support = mtp_models_svc.load_mtp_support()
+    reports = mtp_models_svc.collect_reports()
+    rows = mtp_models_svc.build_rows(models, support, reports, include_all=all_models)
+    visible = rows if all_models else [r for r in rows if r.get("on_disk")]
+
+    if as_json:
+        typer.echo(json.dumps(visible, indent=2, ensure_ascii=False))
+        return
+    if not visible:
+        console.print("[yellow]No models found (try --all or check `lms ls --json`).[/yellow]")
+        return
+
+    table = Table(title="MTP capability / A/B status")
+    table.add_column("Model")
+    table.add_column("On disk")
+    table.add_column("GB")
+    table.add_column("MTP")
+    table.add_column("Tested")
+    table.add_column("Speedup")
+    table.add_column("Recommendation")
+    table.add_column("Next command")
+    for row in visible:
+        table.add_row(
+            row.get("model", ""),
+            str(row.get("on_disk", "")),
+            str(row.get("size_gb", "")),
+            row.get("mtp", "unknown"),
+            row.get("tested", "no"),
+            str(row.get("speedup")) if row.get("speedup") is not None else "-",
+            row.get("recommendation", "not tested"),
+            row.get("command") or "-",
+        )
+    console.print(table)

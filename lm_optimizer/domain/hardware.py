@@ -14,6 +14,9 @@ class HardwareInfo:
     total_ram_gb: float
     gpu_count: int
     gpus: list["GPUInfo"] = field(default_factory=list)
+    mem_free_gb: float | None = None
+    disk_total_gb: float | None = None
+    disk_free_gb: float | None = None
     cuda_version: str | None = None
     metal_available: bool = False
     vulkan_available: bool = False

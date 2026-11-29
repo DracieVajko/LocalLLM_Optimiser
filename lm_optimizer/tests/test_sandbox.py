@@ -376,7 +376,7 @@ class TestSandboxApi:
         with TestClient(app) as c:
             r = c.get("/sandbox")
             assert r.status_code == 200
-            assert "sandbox.js?v=" in r.text
+            assert "/static/js/reference-api.js?v=" in r.text
 
     def test_start_validates_kind(self):
         from fastapi.testclient import TestClient

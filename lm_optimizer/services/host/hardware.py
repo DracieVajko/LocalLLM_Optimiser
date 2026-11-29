@@ -45,6 +45,9 @@ class HardwareInfo:
     total_ram_gb: float
     gpu_count: int
     gpus: list[GPUInfo] = None
+    mem_free_gb: float | None = None
+    disk_total_gb: float | None = None
+    disk_free_gb: float | None = None
     cuda_version: str | None = None
     metal_available: bool = False
     vulkan_available: bool = False
@@ -68,6 +71,12 @@ class HardwareDetector:
     def detect(self) -> HardwareInfo:
         """Detect hardware information."""
         if self._cached_hardware is not None:
+            # Memory/disk availability changes constantly; refresh only the
+            # dynamic fields instead of returning a fully stale snapshot.
+            self._cached_hardware.mem_free_gb = self._get_mem_free_gb()
+            disk = self._get_disk_usage_gb()
+            self._cached_hardware.disk_total_gb = disk[0]
+            self._cached_hardware.disk_free_gb = disk[1]
             return self._cached_hardware
 
         gpus = self._detect_gpus()
@@ -79,6 +88,7 @@ class HardwareDetector:
         cuda_version = self._get_cuda_version()
         metal_available = platform.system() == "Darwin"
         vulkan_available = self._check_vulkan()
+        disk_total_gb, disk_free_gb = self._get_disk_usage_gb()
 
         from lm_optimizer.config import config
 
@@ -88,6 +98,9 @@ class HardwareDetector:
             cpu_cores_physical=cpu_cores_physical,
             cpu_cores_logical=cpu_cores_logical,
             total_ram_gb=total_ram_gb,
+            mem_free_gb=self._get_mem_free_gb(),
+            disk_total_gb=disk_total_gb,
+            disk_free_gb=disk_free_gb,
             gpu_count=gpu_count,
             gpus=gpus,
             cuda_version=cuda_version,
@@ -109,20 +122,62 @@ class HardwareDetector:
         return hardware
 
     def _get_cpu_name(self) -> str:
-        """Get CPU name."""
-        cpu_name = platform.processor()
-        if not cpu_name or cpu_name == "":
-            if platform.system() == "Windows" and WMI_AVAILABLE:
+        """Get the marketing CPU name, not the raw identifier string."""
+        friendly = ""
+        if platform.system() == "Windows":
+            if WMI_AVAILABLE:
                 try:
                     c = wmi.WMI()
                     for processor in c.Win32_Processor():
-                        cpu_name = processor.Name
+                        friendly = str(processor.Name or "").strip()
                         break
                 except Exception as exc:
                     log_best_effort("best-effort operation failed", exc)
-        if not cpu_name:
-            cpu_name = platform.machine()
-        return cpu_name
+            if not friendly:
+                try:
+                    result = subprocess.run(
+                        [
+                            "powershell", "-NoProfile", "-Command",
+                            "(Get-CimInstance Win32_Processor).Name",
+                        ],
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=6,
+                    )
+                    if result.returncode == 0:
+                        friendly = result.stdout.strip().splitlines()[0].strip()
+                except Exception as exc:
+                    log_best_effort("best-effort operation failed", exc)
+        raw = (platform.processor() or "").strip()
+        # platform.processor() on Windows returns "AMD64 Family 25 Model ..."
+        # which is an identifier, not a CPU name the user recognises.
+        if friendly and not friendly.lower().startswith(("amd64 family", "intel64 family")):
+            return friendly
+        return raw or friendly or platform.machine()
+
+    def _get_mem_free_gb(self) -> float | None:
+        """Currently available RAM in GB."""
+        try:
+            import psutil
+
+            return round(psutil.virtual_memory().available / (1024**3), 2)
+        except Exception as exc:
+            log_best_effort("best-effort operation failed", exc)
+            return None
+
+    def _get_disk_usage_gb(self) -> tuple[float | None, float | None]:
+        """Total and free space of the system disk in GB."""
+        try:
+            import psutil
+
+            path = "C:\\" if platform.system() == "Windows" else "/"
+            usage = psutil.disk_usage(path)
+            return (
+                round(usage.total / (1024**3), 2),
+                round(usage.free / (1024**3), 2),
+            )
+        except Exception as exc:
+            log_best_effort("best-effort operation failed", exc)
+            return None, None
 
     def _get_cpu_cores_physical(self) -> int:
         """Get number of physical CPU cores."""
