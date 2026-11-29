@@ -780,44 +780,14 @@ class BenchmarkService:
                 log_best_effort("burn-in benchmark", exc)
             generation["burn_in_ms"] = burn_in_ms
 
-            # Measured runs. Always measure fresh - cache is only for
-            # explicit pre-computed lookups, never for actual benchmark runs.
-            cache_eligible = False  # Never use cache for speed measurements
+            # Measured runs are always fresh: a cached speed would not be a
+            # measurement of this model/config/host combination.
             for run_idx in range(reps):
                 logger.debug("Measured run", run=run_idx + 1)
                 for case in active_cases:
-                    cached = None
-                    if cache_eligible:
-                        try:
-                            from lm_optimizer.services.benchmark_cache import get_cached
-
-                            cached = get_cached(
-                                model_id, case, context_length, active_reasoning, load_config
-                            )
-                        except Exception:
-                            cached = None
-                    if cached is not None:
-                        logger.debug("Benchmark case cache hit", case=case.name)
-                        all_metrics.append(cached)
-                        continue
-                    metrics = await self._run_single_case(
-                        model_id, case, active_reasoning
+                    all_metrics.append(
+                        await self._run_single_case(model_id, case, active_reasoning)
                     )
-                    if cache_eligible and getattr(metrics, "success", False):
-                        try:
-                            from lm_optimizer.services.benchmark_cache import store_cached
-
-                            store_cached(
-                                model_id,
-                                case,
-                                context_length,
-                                active_reasoning,
-                                load_config,
-                                metrics,
-                            )
-                        except Exception as exc:
-                            log_best_effort("best-effort operation failed", exc)
-                    all_metrics.append(metrics)
 
             # Peak memory from before/after snapshots (real measurement;
             # None when the host cannot report it — never estimated).
