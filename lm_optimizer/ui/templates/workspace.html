@@ -1045,7 +1045,7 @@ body.has-compare .toast-stack { bottom: 104px; }
 .sandbox-run-row .sandbox-run { flex: 1 1 auto; min-width: 0; }
 .sandbox-run-row .icon-btn { width: 32px; height: 32px; flex: none; }
 </style>
-      <script src="/static/js/reference-api.js?v=34"></script>
+      <script src="/static/js/reference-api.js?v=35"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1928,7 +1928,7 @@ body.has-compare .toast-stack { bottom: 104px; }
           const best = sc.slice().sort((a, b) => b.score - a.score)[0];
           return `<tr><td class="cell-num">${c / 1024}k</td><td class="cell-num">${at.length}</td><td class="cell-num">${num(avg(sc, 'score'))}</td><td class="cell-num">${num(avg(at.filter((r) => r.decodeTps != null), 'decodeTps'))}</td><td class="cell-num">${best ? num(best.score) : '—'}</td></tr>`;
         }).join('')}</tbody></table></div>` : ''}
-      </div></section>`
+      </div></section>
       <section class="panel"><div class="panel-head"><div><h2>Decode speed by context size</h2><p>Every measured run for this model</p></div></div><div class="panel-body">${speedByContextChart(runs)}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Quality score over time</h2><p>Scored runs only</p></div></div><div class="panel-body">${scoreChart(runs)}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Full timing breakdown</h2><p>Prompt processing through finish, including thinking when present</p></div></div><div class="panel-body">${best ? `<div class="timeline">${timelineRow(best, 'Best run · ' + m.label, Math.max(totalMs(best), 1))}</div>` : ''}<div class="table-wrap" style="margin-top:var(--space-3)"><table class="timeline-table"><thead><tr><th>Stage</th><th>Average</th><th>Min</th><th>Max</th></tr></thead><tbody>${stageStats.map((s) => `<tr><td>${esc(s.n)}</td><td class="cell-num">${fmtMs(s.avg)}</td><td class="cell-num">${fmtMs(s.min)}</td><td class="cell-num">${fmtMs(s.max)}</td></tr>`).join('')}</tbody></table></div></div></section>
@@ -2336,7 +2336,7 @@ body.has-compare .toast-stack { bottom: 104px; }
     const list = filteredRuns();
     if (kind === 'csv') {
       const rows = [['id', 'name', 'model', 'status', 'score', 'decode_tps', 'prefill_tps', 'context', 'latency_ms', 'created_at']].concat(list.map((r) => [r.id, r.name, r.modelId, r.status, r.score ?? '', r.decodeTps, r.prefillTps, r.contextSize, r.latencyMs, r.createdAt.toISOString()]));
-      const _csvSafe = (v) => { const s = String(v); return /^[=+\\-@]/.test(s) ? \"'\" + s : s; };
+      const _csvSafe = (v) => { const s = String(v); return /^[=+\-@]/.test(s) ? "'" + s : s; };
        download(new Blob([rows.map((row) => row.map((v) => `\"${_csvSafe(v).replace(/\"/g, '\"\"')}\"`).join(',')).join('\\n')], { type: 'text/csv;charset=utf-8' }), 'llm-runs.csv');
     } else download(new Blob([JSON.stringify({ captured: SYSTEM.captured, models: MODELS, runs: list }, null, 2)], { type: 'application/json' }), 'llm-optimiser-export.json');
     toast('Export ready');
