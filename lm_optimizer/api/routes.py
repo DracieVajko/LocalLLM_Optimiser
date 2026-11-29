@@ -2377,8 +2377,25 @@ def get_sandbox_image(file_path: str) -> Response:
             return Response(
                 content=candidate.read_bytes(),
                 media_type=allowed[candidate.suffix.lower()],
+                headers={"X-Content-Type-Options": "nosniff"},
             )
     raise HTTPException(status_code=404, detail="Sandbox image not found")
+
+
+def _artifact_headers() -> dict[str, str]:
+    """Headers that keep model-generated artifacts in an opaque origin.
+
+    The HTML is model output, not trusted application code. ``sandbox`` without
+    ``allow-same-origin`` gives it a unique origin even when opened top-level,
+    so it cannot read the workspace, call same-origin APIs, or reach cookies.
+    Inline scripts and styles still run, which is what generated pages need.
+    """
+
+    return {
+        "Content-Security-Policy": "sandbox allow-scripts",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+    }
 
 
 @router.get("/sandbox/files")
@@ -2424,7 +2441,7 @@ def get_sandbox_file(file_path: str) -> dict[str, Any]:
     raw = target.read_text(encoding="utf-8", errors="replace")
 
     if suffix in (".html", ".htm"):
-        return PlainTextResponse(raw, media_type="text/html")
+        return PlainTextResponse(raw, media_type="text/html", headers=_artifact_headers())
 
     import html as _html
     import json as _json
@@ -2450,7 +2467,7 @@ def get_sandbox_file(file_path: str) -> dict[str, Any]:
         f'<div class="bar">{_html.escape(target.name)} · {len(raw)} B{note}</div>'
         f"<pre>{_html.escape(body)}</pre>"
     )
-    return PlainTextResponse(page, media_type="text/html")
+    return PlainTextResponse(page, media_type="text/html", headers=_artifact_headers())
 
 
 @router.get("/sandbox/workdir-files")

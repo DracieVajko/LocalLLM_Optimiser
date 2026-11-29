@@ -1,9 +1,31 @@
 /* Adapter: map our FastAPI responses into the OpenDesign reference UI data shapes. */
 (function () {
-  const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
-  const round2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
+  // Distinct colours for every installed model. CSS variables cover the five
+  // chart tokens; the rest are fixed hues that stay legible in both themes.
+  const COLORS = [
+    'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)',
+    '#7c3aed', '#db2777', '#0891b2', '#65a30d', '#ea580c', '#475569', '#9333ea', '#0f766e'
+  ];
   // Explicitly out of scope for every workflow (benchmarks, ladders, lab).
   const EXCLUDED_MODELS = new Set(['thinkingmachines/inkling-2-mini']);
+
+  // null must survive the adapter: the UI shows "—", never a measured zero.
+  const round2 = (x) => {
+    if (x == null || x === '') return null;
+    const n = Number(x);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+  };
+  // Scores are 0–1 in the API and 0–100 in every UI consumer. Convert once.
+  const score100 = (x) => {
+    if (x == null || x === '') return null;
+    const n = Number(x);
+    return Number.isFinite(n) ? Math.round(n * 1000) / 10 : null;
+  };
+  const numberOrNull = (x) => {
+    if (x == null || x === '') return null;
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  };
 
   window.__REF_MODELS = [];
   window.__REF_RUNS = [];
@@ -16,6 +38,16 @@
   window.__REF_PRISM_RESULTS = {};
   window.__REF_PRISM_OUTPUTS = [];
   window.__REF_SANDBOX_TASKS = [];
+  // Every failed request is recorded so the UI can show a real error banner
+  // instead of pretending the API returned an empty list.
+  window.__REF_ERRORS = [];
+
+  function noteError(path, message) {
+    const text = String(message || 'request failed');
+    const last = window.__REF_ERRORS[window.__REF_ERRORS.length - 1];
+    if (last && last.path === path && last.message === text) return;
+    window.__REF_ERRORS.push({ path, message: text, at: new Date().toISOString() });
+  }
 
   async function req(path, method = 'GET', body) {
     try {
@@ -24,25 +56,57 @@
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined
       });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (_) {
+      if (res.status === 204) return { ok: true };
+      if (!res.ok) {
+        let detail = 'HTTP ' + res.status;
+        try {
+          const payload = await res.json();
+          if (payload && payload.detail) detail += ' — ' + payload.detail;
+          else if (payload && payload.error) detail += ' — ' + payload.error;
+        } catch (_) { /* non-JSON error body */ }
+        noteError(path, detail);
+        return null;
+      }
+      let payload = null;
+      try { payload = await res.json(); } catch (_) { payload = null; }
+      if (payload && typeof payload === 'object' && 'ok' in payload && payload.ok === false) {
+        noteError(path, payload.error || payload.detail || 'request reported failure');
+        return null;
+      }
+      if (payload && typeof payload === 'object' && 'success' in payload && payload.success === false) {
+        noteError(path, payload.error || payload.detail || 'request reported failure');
+        return null;
+      }
+      return payload;
+    } catch (error) {
+      noteError(path, String(error));
       return null;
     }
   }
   const getJSON = (p) => req(p);
 
   function mapModel(m, i) {
+    const name = m.name || m.id;
     return {
-      id: m.id, name: m.name || m.id, label: m.name || m.id,
-      chart: (m.name || m.id).slice(0, 18),
-      params: m.parameter_count ? String(m.parameter_count) : (m.params || '—'),
+      id: m.id, name, label: name, chart: name,
+      params: m.parameter_count ? String(m.parameter_count) : '—',
       quant: m.quantization || '—',
       kind: (m.type === 'embedding' || String(m.id).includes('embed')) ? 'embedding' : 'chat',
       color: COLORS[i % COLORS.length],
-      gen: 0, prefill: 0, offload: false, gpuLayers: 0, threads: 0,
-      context: m.context_limit || 0, sizeBytes: m.size_bytes || 0
+      // These are not reported by /api/models. Keep them null so the UI says
+      // "not reported" instead of inventing 0 layers / 0 threads / no offload.
+      gen: null, prefill: null, offload: null, gpuLayers: null, threads: null,
+      context: m.context_limit == null ? null : Number(m.context_limit),
+      sizeBytes: m.size_bytes == null ? null : Number(m.size_bytes)
     };
+  }
+
+  function mapOptimizeStatus(status) {
+    const value = String(status || '').toLowerCase();
+    if (value === 'success') return 'success';
+    if (value === 'running' || value === 'resumed' || value === 'pending') return 'running';
+    if (value === 'failed' || value === 'error' || value === 'cancelled' || value === 'canceled') return 'failed';
+    return 'completed';
   }
 
   function mapRun(r) {
@@ -51,24 +115,24 @@
       id: r.id,
       name: `${r.profile || 'run'} · ${modelId || 'unknown'}`,
       modelId,
-      kind: 'optimize',
-      createdAt: new Date(r.started_at || r.created_at || Date.now()),
-      status: r.status === 'success' ? 'success' : (r.status === 'running' || r.status === 'resumed' ? 'running' : 'failed'),
-      score: r.best_quality == null ? null : Number(r.best_quality),
-      latencyMs: Math.round((r.duration_seconds || 0) * 1000),
-      decodeTps: Number(r.best_gen_tok_s || 0),
-      prefillTps: 0,
-      contextSize: r.best_context_length || 0,
-      contextFill: 0,
-      thinkingTokens: 0,
+      kind: 'optimise',
+      createdAt: (r.started_at || r.created_at) ? new Date(r.started_at || r.created_at) : null,
+      status: mapOptimizeStatus(r.status),
+      score: score100(r.best_quality),
+      latencyMs: r.duration_seconds == null ? null : Math.round(Number(r.duration_seconds) * 1000),
+      decodeTps: numberOrNull(r.best_gen_tok_s),
+      prefillTps: null,
+      contextSize: r.best_context_length == null ? null : Number(r.best_context_length),
+      contextFill: null,
+      thinkingTokens: null,
       stages: [],
       artifacts: [],
-      thinkingEnabled: false,
+      thinkingEnabled: null,
       thinkingEffort: '',
-      promptTokens: 0,
-      completionTokens: 0,
+      promptTokens: null,
+      completionTokens: null,
       prompt: '',
-      output: r.error || (r.has_validated_winner ? 'Validated winner' : 'No validated winner'),
+      output: r.error || '',
       logs: r.error || '',
       thinking: '',
       raw: '',
@@ -76,13 +140,16 @@
         profile: r.profile || '—',
         status: r.status || '—',
         stage: r.stage || '—',
-        quality_threshold: r.quality_threshold,
-        best_context_length: r.best_context_length,
-        best_gen_tok_s: r.best_gen_tok_s,
-        best_quality: r.best_quality,
-        duration_seconds: r.duration_seconds,
-        validated_winner: r.has_validated_winner
+        qualityThreshold: r.quality_threshold,
+        contextSize: r.best_context_length,
+        decodeTps: r.best_gen_tok_s,
+        quality: r.best_quality,
+        durationSeconds: r.duration_seconds,
+        validatedWinner: r.has_validated_winner,
+        scoringVersion: r.scoring_version
       },
+      firstPassScore: score100(r.first_pass_score),
+      scoringVersion: r.scoring_version == null ? null : Number(r.scoring_version),
       tags: r.is_experimental ? ['experimental'] : [],
       favorite: false,
       sandbox: false
@@ -90,32 +157,57 @@
   }
 
   function mapSandboxRun(r) {
+    const raw = String(r.status || '').toLowerCase();
+    let status;
+    if (raw === 'cancelled' || raw === 'canceled') status = 'interrupted';
+    else if (raw === 'running' || raw === 'pending' || raw === 'resumed') status = 'running';
+    else if (raw === 'measured') status = (r.final_success === true ? 'success' : (r.final_success === false ? 'failed' : 'completed'));
+    else if (raw === '') status = 'unknown';
+    else status = raw;
+    const settings = r.settings || {};
+    const config = Object.assign({}, settings, {
+      contextSize: settings.context_length,
+      maxTokens: settings.max_output_tokens,
+      thinkingEffort: settings.reasoning_effort,
+      origin: r.origin || 'local',
+      task: r.task || 'sandbox'
+    });
     return {
-      id: r.id || `${r.model}-${r.task}-${r.ts}`,
+      id: r.run_id || r.id || `${r.model}-${r.task}-${r.ts}`,
       name: r.task || 'sandbox',
       modelId: r.model || '',
       kind: 'sandbox',
-      createdAt: new Date(r.ts || Date.now()),
-      status: r.final_success === true ? 'success' : 'failed',
-      score: r.final_score == null ? null : Number(r.final_score),
-      latencyMs: Math.round((r.duration_s || 0) * 1000),
-      decodeTps: 0, prefillTps: 0, contextSize: 0, contextFill: 0,
-      thinkingTokens: 0, stages: [], artifacts: r.artifacts || [],
-      thinkingEnabled: false, thinkingEffort: '', promptTokens: 0,
-      completionTokens: 0, prompt: '', output: '', logs: r.error || '',
-      thinking: '', raw: '', config: { origin: r.origin || 'local', tasks: (r.artifacts || []).length },
-      tags: r.origin === 'frontier' ? ['frontier'] : [], favorite: false, sandbox: true,
+      createdAt: r.ts ? new Date(r.ts) : null,
+      status,
+      // Headline is the first-pass score. The repaired score stays available
+      // in the config panel so repaired runs are not conflated with first-try.
+      score: score100(measured ? (r.first_pass_score != null ? r.first_pass_score : r.final_score) : null),
+      finalScore: score100(r.final_score),
+      firstPassScore: score100(r.first_pass_score),
+      scoringVersion: r.scoring_version == null ? null : Number(r.scoring_version),
+      latencyMs: r.duration_s == null ? null : Math.round(Number(r.duration_s) * 1000),
+      decodeTps: null, prefillTps: null,
+      contextSize: settings.context_length == null ? null : Number(settings.context_length),
+      contextFill: null, thinkingTokens: null,
+      stages: [], artifacts: r.artifacts || [],
+      thinkingEnabled: settings.thinking == null ? null : Boolean(settings.thinking),
+      thinkingEffort: settings.reasoning_effort || '',
+      promptTokens: null, completionTokens: null,
+      prompt: '', output: '', logs: r.error || '',
+      thinking: '', raw: '', config,
+      tags: r.origin === 'frontier' ? ['frontier'] : [],
+      favorite: false, sandbox: true,
       workdir: r.workdir || '',
       critical: r.critical_failures || [],
       finalSuccess: r.final_success === true,
-      repairCount: r.repair_count || 0,
-      scoringVersion: r.scoring_version || null
+      repairCount: r.repair_count || 0
     };
   }
 
   window.__REF_LOAD = async function () {
+    window.__REF_ERRORS.length = 0;
     const [models, runs, sandbox, status, stats, mtp, schedule, settings, loaded, prism, prismOutputs, sandboxTasks] = await Promise.all([
-      getJSON('/api/models'), getJSON('/api/runs'), getJSON('/api/sandbox/runs'),
+      getJSON('/api/models'), getJSON('/api/runs?limit=500'), getJSON('/api/sandbox/runs?limit=500'),
       getJSON('/api/status'), getJSON('/api/stats'), getJSON('/api/lab/mtp-models'),
       getJSON('/api/schedule/jobs'), getJSON('/api/settings'), getJSON('/api/lab/loaded-models'),
       getJSON('/api/prism/tests'), getJSON('/api/prism/outputs'), getJSON('/api/lab/sandbox-tasks')
@@ -127,7 +219,9 @@
     window.__REF_RUNS = [
       ...(runs && runs.runs ? runs.runs.map(mapRun) : []),
       ...(sandbox && sandbox.runs ? sandbox.runs.map(mapSandboxRun) : [])
-    ].sort((a, b) => b.createdAt - a.createdAt);
+    ]
+      .filter((r) => !EXCLUDED_MODELS.has(String(r.modelId || '')))
+      .sort((a, b) => b.createdAt - a.createdAt);
     window.__REF_MTP = mtp && mtp.models ? mtp.models : [];
     window.__REF_SCHEDULE = schedule && schedule.jobs ? schedule.jobs : [];
     window.__REF_SETTINGS = settings || {};
@@ -139,22 +233,41 @@
     const hw = status && status.hardware ? status.hardware : {};
     const gpu = (hw.gpus && hw.gpus[0]) || {};
     const active = (status && status.lm_studio) || {};
+    const coresPhysical = hw.cpu_cores_physical;
+    const coresLogical = hw.cpu_cores_logical;
     window.__REF_SYSTEM = {
-      captured: new Date().toLocaleString(), os: hw.os || 'unknown', build: '',
+      captured: new Date().toLocaleString(),
+      os: hw.os || 'unknown',
+      build: '',
       cpu: hw.cpu_name || 'unknown',
-      cores: `${hw.cpu_cores_physical || '?'} cores / ${hw.cpu_cores_logical || '?'} threads`,
+      cores: coresPhysical || coresLogical
+        ? `${coresPhysical || '—'} cores / ${coresLogical || '—'} threads`
+        : 'not reported',
       ramTotal: round2(hw.total_ram_gb),
       ramFree: hw.mem_free_gb == null ? null : round2(hw.mem_free_gb),
       gpu: gpu.name || 'unknown',
-      gpuExtra: gpu.driver_version ? `Driver ${gpu.driver_version}${hw.cuda_version ? ' · CUDA ' + hw.cuda_version : ''}` : (hw.cuda_version ? `CUDA ${hw.cuda_version}` : ''),
+      gpuExtra: gpu.driver_version
+        ? `Driver ${gpu.driver_version}${hw.cuda_version ? ' · CUDA ' + hw.cuda_version : ''}`
+        : (hw.cuda_version ? `CUDA ${hw.cuda_version}` : ''),
       vram: round2(gpu.vram_gb),
       diskTotal: hw.disk_total_gb == null ? null : round2(hw.disk_total_gb),
       diskFree: hw.disk_free_gb == null ? null : round2(hw.disk_free_gb),
       python: '',
       provider: active.provider || (loaded && loaded.provider) || 'lm-studio',
+      lmConnected: Boolean(active.connected),
       endpoints: [
-        { name: 'LM Studio', url: active.url || 'http://127.0.0.1:1234', status: active.connected ? 'online' : 'offline', active: (active.provider || 'lm-studio') === 'lm-studio' },
-        { name: 'Image endpoint', url: (prism && prism.url) || 'http://127.0.0.1:8101', status: prism && prism.reachable ? 'online' : 'offline', active: false }
+        {
+          name: 'LM Studio',
+          url: active.url || 'http://127.0.0.1:1234',
+          status: active.connected ? 'online' : 'offline',
+          active: (active.provider || 'lm-studio') === 'lm-studio'
+        },
+        {
+          name: 'Image endpoint',
+          url: (prism && prism.url) || 'http://127.0.0.1:8101',
+          status: prism && prism.reachable ? 'online' : 'offline',
+          active: false
+        }
       ],
       stats: stats || {}
     };
@@ -190,9 +303,8 @@
     return getJSON('/api/lab/sandbox-run/' + encodeURIComponent(jobId));
   };
 
-  window.__REF_RELOAD = async function () {
-    await window.__REF_LOAD();
-    return true;
+  window.__REF_DELETE_RUN = async function (runId) {
+    return req('/api/runs/' + encodeURIComponent(runId), 'DELETE');
   };
 
   window.__REF_RUN_PRISM = async function (testId) {
@@ -203,7 +315,14 @@
 
   window.__REF_RELOAD_PRISM = async function () {
     const data = await getJSON('/api/prism/tests');
-    if (data) window.__REF_PRISM = data;
+    if (data) {
+      window.__REF_PRISM = data;
+      window.__REF_PRISM.reachable = Boolean(data.reachable);
+    } else {
+      // Keep the previous object for context, but mark it stale so the UI
+      // cannot claim the endpoint is online after a failed re-check.
+      if (window.__REF_PRISM) window.__REF_PRISM.reachable = false;
+    }
     return window.__REF_PRISM;
   };
 

@@ -1,9 +1,9 @@
 // LM Studio Auto Optimizer - Results Page
 
-import { API } from './api.js?v=31';
-import { UI } from './ui.js?v=31';
-import { Charts } from './charts.js?v=31';
-import { WebSocketManager } from './websocket.js?v=31';
+import { API } from './api.js?v=34';
+import { UI } from './ui.js?v=34';
+import { Charts } from './charts.js?v=34';
+import { WebSocketManager } from './websocket.js?v=34';
 
 const escapeHtml = (value) => String(value ?? '')
     .replace(/&/g, '&amp;')

@@ -28,6 +28,23 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+      - name: Install browser
+        shell: bash
+        run: |
+          case "${{ matrix.os }}" in
+            ubuntu-latest)
+              sudo apt-get update
+              sudo apt-get install -y chromium-browser chromium google-chrome-stable 2>/dev/null || sudo apt-get install -y chromium
+              ;;
+            macos-latest)
+              brew install --cask chromium 2>/dev/null || brew install chromium
+              ;;
+            windows-latest)
+              choco install chromium -y 2>/dev/null || choco install googlechrome -y
+              ;;
+          esac
+      - name: Preflight browser
+        run: python -c "from lm_optimizer.services.html_shot import find_browser; p=find_browser(); assert p is not None and p.exists(), 'no browser found'; print('browser:', p)"
       - name: Undefined names (annotations evaluated eagerly on 3.12)
         # Catches NameError-at-import regressions that Python 3.14 defers.
         run: python -m ruff check lm_optimizer tests --select F821

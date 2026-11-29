@@ -25,6 +25,20 @@ CHROME_CANDIDATES = (
     Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
     Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
     Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+    Path("/usr/bin/google-chrome"),
+    Path("/usr/bin/google-chrome-stable"),
+    Path("/usr/bin/chromium"),
+    Path("/usr/bin/chromium-browser"),
+    Path("/usr/bin/microsoft-edge"),
+    Path("/usr/bin/microsoft-edge-stable"),
+    Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+    Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+    Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+)
+
+BROWSER_BINARY_NAMES = (
+    "google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+    "microsoft-edge", "microsoft-edge-stable", "chrome", "msedge",
 )
 
 MAX_HEIGHT = 8000
@@ -39,6 +53,20 @@ class SelectorNotFound(ScreenshotError):
 
 
 def find_browser() -> Path | None:
+    import os
+    import shutil
+
+    env_path = os.environ.get("CHROME_PATH") or os.environ.get("BROWSER_PATH")
+    if env_path:
+        p = Path(env_path)
+        if p.exists():
+            return p
+
+    for name in BROWSER_BINARY_NAMES:
+        resolved = shutil.which(name)
+        if resolved:
+            return Path(resolved)
+
     for candidate in CHROME_CANDIDATES:
         if candidate.exists():
             return candidate

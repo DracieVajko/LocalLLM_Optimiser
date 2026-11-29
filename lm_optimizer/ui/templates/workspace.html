@@ -23,9 +23,10 @@
         --success: #10b981;
         --warn: #f59e0b;
         --danger: #ef4444;
-        --font-display: Inter, system-ui, sans-serif;
-        --font-body: Inter, system-ui, sans-serif;
-        --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+        /* Two families only, both available offline: UI sans + monospace. */
+        --font-display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         --text-xs: 12px;
         --text-sm: 13px;
         --text-base: 14px;
@@ -191,7 +192,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
   margin: var(--space-3) var(--space-3) var(--space-1);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
@@ -224,7 +225,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
   border-radius: var(--radius-pill);
   background: var(--border-soft);
   color: var(--muted);
-  font: 700 11px/1.6 var(--font-mono);
+  font: 700 var(--text-xs)/1.6 var(--font-mono);
   text-align: center;
 }
 .sidebar-foot { margin-top: auto; display: grid; gap: var(--space-2); padding: 0 var(--space-3); }
@@ -233,7 +234,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .dot-ok { background: var(--success); box-shadow: 0 0 0 3px color-mix(in oklab, var(--success), transparent 82%); }
 .dot-warn { background: var(--warn); }
 .dot-bad { background: var(--danger); }
-.sidebar-note { margin-top: var(--space-2); color: var(--muted); font-size: 11px; line-height: 1.45; }
+.sidebar-note { margin-top: var(--space-2); color: var(--muted); font-size: var(--text-xs); line-height: 1.45; }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
@@ -288,7 +289,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
   border-radius: 5px;
   background: var(--bg);
   color: var(--muted);
-  font: 600 10px/1.4 var(--font-mono);
+  font: 600 var(--text-xs)/1.4 var(--font-mono);
 }
 .btn {
   display: inline-flex;
@@ -322,8 +323,8 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .view { display: grid; gap: var(--space-6); animation: view-in var(--motion-base) var(--ease-standard) both; }
 @keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
-.eyebrow { color: var(--meta); font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-.page-head h1 { font-size: clamp(28px, 3vw, 38px); font-weight: 700; }
+.eyebrow { color: var(--meta); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.page-head h1 { font-size: var(--text-4xl); font-weight: 700; }
 .lead { max-width: 640px; color: var(--fg-2); font-size: var(--text-sm); }
 .page-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
@@ -343,7 +344,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .snapshot { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
 .snapshot-item { display: grid; gap: 2px; padding: var(--space-4) var(--space-5); border-right: 1px solid var(--border-soft); min-width: 0; }
 .snapshot-item:last-child { border-right: 0; }
-.snapshot-item span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-family: var(--font-mono); }
+.snapshot-item span { color: var(--muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; font-family: var(--font-mono); }
 .snapshot-item strong { font-family: var(--font-heading); font-size: var(--text-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .snapshot-item small { color: var(--muted); font-size: var(--text-xs); }
 
@@ -362,7 +363,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .chart-shell { min-width: 0; }
 .chart-wrap { position: relative; width: 100%; }
 .chart-wrap svg { display: block; width: 100%; height: auto; }
-.chart-axis { fill: var(--muted); font: 11px var(--font-mono); }
+.chart-axis { fill: var(--muted); font: var(--text-xs) var(--font-mono); }
 .chart-grid-line { stroke: var(--chart-grid); stroke-width: 1; }
 .chart-dot { stroke: var(--surface); stroke-width: 2; }
 .chart-dot.is-clickable { cursor: pointer; transition: r var(--motion-fast) var(--ease-standard); }
@@ -430,7 +431,7 @@ textarea { padding: var(--space-3); width: 100%; resize: vertical; line-height: 
   border-radius: 5px;
   background: var(--surface-warm);
   color: var(--meta);
-  font: 700 10px/1 var(--font-mono);
+  font: 700 var(--text-xs)/1 var(--font-mono);
   text-transform: uppercase;
   letter-spacing: .04em;
 }
@@ -457,7 +458,7 @@ textarea { padding: var(--space-3); width: 100%; resize: vertical; line-height: 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: var(--space-3) var(--space-4); text-align: left; border-bottom: 1px solid var(--border-soft); font-size: var(--text-sm); }
-th { color: var(--muted); font: 700 11px/1.4 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; background: var(--bg); }
+th { color: var(--muted); font: 700 var(--text-xs)/1.4 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; background: var(--bg); }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr { transition: background-color var(--motion-fast) var(--ease-standard); }
 tbody tr:hover { background: var(--surface-warm); }
@@ -470,7 +471,7 @@ tbody tr:hover { background: var(--surface-warm); }
 .row-actions { display: inline-flex; gap: 2px; }
 .row-actions .icon-btn { width: 32px; height: 32px; border-color: transparent; background: transparent; }
 .row-actions .icon-btn .od-icon { --od-icon-size: 15px; }
-.date-group td { background: var(--bg); color: var(--muted); font: 700 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; padding-block: var(--space-2); }
+.date-group td { background: var(--bg); color: var(--muted); font: 700 var(--text-xs)/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; padding-block: var(--space-2); }
 .star-btn.is-on { color: var(--warn); }
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-5); background: var(--surface-warm); border-bottom: 1px solid var(--border); }
 .bulk-bar strong { font-size: var(--text-sm); }
@@ -503,17 +504,17 @@ tbody tr:hover { background: var(--surface-warm); }
 .model-group-head:hover { background: var(--surface-warm); }
 .model-group-head .od-icon.chev { --od-icon-size: 16px; color: var(--muted); transition: transform var(--motion-fast) var(--ease-standard); }
 .model-group.is-open .model-group-head .od-icon.chev { transform: rotate(180deg); }
-.model-avatar { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--surface-warm); color: var(--accent); font: 700 11px/1 var(--font-mono); flex: none; }
+.model-avatar { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--surface-warm); color: var(--accent); font: 700 var(--text-xs)/1 var(--font-mono); flex: none; }
 .model-group-head .model-info { display: grid; min-width: 0; }
 .model-info strong { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-info small { color: var(--muted); font-size: var(--text-xs); }
-.model-count { margin-left: auto; color: var(--muted); font: 700 11px/1 var(--font-mono); }
+.model-count { margin-left: auto; color: var(--muted); font: 700 var(--text-xs)/1 var(--font-mono); }
 .model-runs { padding: 0 var(--space-2) var(--space-2); display: grid; gap: 2px; }
 .sandbox-run { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: 8px; background: transparent; color: var(--fg-2); text-align: left; }
 .sandbox-run:hover { background: var(--surface-warm); }
 .sandbox-run.is-selected { background: var(--surface-warm); color: var(--accent); font-weight: 700; }
 .sandbox-run span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
-.sandbox-run time { margin-left: auto; color: var(--muted); font: 10px var(--font-mono); white-space: nowrap; }
+.sandbox-run time { margin-left: auto; color: var(--muted); font: var(--text-xs) var(--font-mono); white-space: nowrap; }
 .preview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
 .tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); border-bottom: 1px solid var(--border); }
 .tab { min-height: 40px; padding: 0 var(--space-4); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--text-sm); font-weight: 700; }
@@ -521,7 +522,7 @@ tbody tr:hover { background: var(--surface-warm); }
 .tab.is-active { color: var(--accent); border-bottom-color: var(--accent); }
 .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
 .meta-grid div { display: grid; gap: 2px; }
-.meta-grid span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-family: var(--font-mono); }
+.meta-grid span { color: var(--muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .05em; font-family: var(--font-mono); }
 .meta-grid b { font-family: var(--font-mono); font-size: var(--text-sm); }
 .code-block {
   margin: 0;
@@ -540,7 +541,7 @@ tbody tr:hover { background: var(--surface-warm); }
 
 .compare-pickers { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--space-3); align-items: end; }
 .picker { display: grid; gap: var(--space-2); }
-.picker label { color: var(--muted); font: 700 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.picker label { color: var(--muted); font: 700 var(--text-xs)/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .picker .field-select { width: 100%; }
 .swap-btn { width: 44px; height: 44px; }
 .compare-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
@@ -736,7 +737,7 @@ tbody tr:hover { background: var(--surface-warm); }
   background: var(--surface);
   box-shadow: var(--shadow-md);
 }
-.tray-label { color: var(--meta); font: 700 11px var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+.tray-label { color: var(--meta); font: 700 var(--text-xs) var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
 .tray-item { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-2); }
 .tray-item b { color: var(--accent); font-family: var(--font-mono); margin-right: 4px; }
 body.has-compare .content { padding-bottom: 120px; }
@@ -748,12 +749,12 @@ body.has-compare .content { padding-bottom: 120px; }
 .config-details[open] summary { border-bottom: 1px solid var(--border-soft); }
 .config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-3); padding: var(--space-4); }
 .config-grid div { display: grid; gap: 2px; }
-.config-grid span { color: var(--muted); font: 11px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; }
+.config-grid span { color: var(--muted); font: var(--text-xs) var(--font-mono); text-transform: uppercase; letter-spacing: .05em; }
 .config-grid b { font: 700 var(--text-sm) var(--font-mono); overflow-wrap: anywhere; }
 .artifact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
 .artifact-card { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); text-decoration: none; transition: border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard); }
 .artifact-card:hover { border-color: var(--accent); transform: translateY(-2px); }
-.artifact-type { color: var(--meta); font: 700 10px var(--font-mono); letter-spacing: .08em; }
+.artifact-type { color: var(--meta); font: 700 var(--text-xs) var(--font-mono); letter-spacing: .08em; }
 .artifact-card strong { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .artifact-card small { color: var(--muted); font-size: var(--text-xs); }
 .artifact-open { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: var(--text-xs); font-weight: 700; }
@@ -775,7 +776,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .field-wide { grid-column: 1 / -1; }
 .form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 .cmd-cell { max-width: 340px; }
-.cmd-cell code { color: var(--fg-2); font: 11px/1.5 var(--font-mono); word-break: break-all; }
+.cmd-cell code { color: var(--fg-2); font: var(--text-xs)/1.5 var(--font-mono); word-break: break-all; }
 .update-result { margin-top: var(--space-3); font-size: var(--text-sm); }
 .update-result a { color: var(--accent); }
 @media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -796,7 +797,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .stars .star .od-icon { --od-icon-size: 16px; }
 .stars .star:hover { color: var(--warn); }
 .stars .star.is-on { color: var(--warn); }
-.stars b { margin-left: 4px; font: 700 11px var(--font-mono); color: var(--fg-2); }
+.stars b { margin-left: 4px; font: 700 var(--text-xs) var(--font-mono); color: var(--fg-2); }
 .stars-sm .star .od-icon { --od-icon-size: 13px; }
 .rating-line { display: flex; align-items: center; gap: var(--space-3); color: var(--muted); font-size: var(--text-xs); }
 .rating-line-panel { padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border-soft); }
@@ -812,14 +813,14 @@ body.has-compare .content { padding-bottom: 120px; }
 .overview-group-body { padding: 0 var(--space-4) var(--space-4); }
 .stage-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); margin-block: var(--space-3); }
 .stage-grid div { display: grid; gap: 4px; }
-.stage-grid span { color: var(--muted); font: 11px var(--font-mono); }
+.stage-grid span { color: var(--muted); font: var(--text-xs) var(--font-mono); }
 .stage-grid b { font: 700 var(--text-sm) var(--font-mono); }
 .model-group-row td, .run-detail-row td { padding: 0; background: var(--bg); }
 .run-inline { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: var(--space-4); padding: var(--space-4); }
 .run-inline h4 { font-family: var(--font-body); font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; margin-bottom: var(--space-2); }
 .run-inline p { font-size: var(--text-sm); }
 .strong-link { font-size: var(--text-sm); font-weight: 700; }
-.sandbox-section-head { padding: var(--space-2) var(--space-3); color: var(--muted); font: 700 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.sandbox-section-head { padding: var(--space-2) var(--space-3); color: var(--muted); font: 700 var(--text-xs) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .sandbox-section-head span { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; border-radius: var(--radius-pill); background: var(--border-soft); }
 .sandbox-section-head.is-failed { color: var(--bad-fg); }
 .sandbox-section-head.is-older { color: var(--muted); }
@@ -880,7 +881,7 @@ body.has-compare .content { padding-bottom: 120px; }
   .timeline-total { text-align: left; }
 }
 .rating-pop { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
-.rating-trigger { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font: 700 11px var(--font-mono); cursor: pointer; }
+.rating-trigger { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font: 700 var(--text-xs) var(--font-mono); cursor: pointer; }
 .rating-trigger .od-icon { --od-icon-size: 13px; color: var(--warn); }
 .rating-trigger b { color: var(--fg-2); }
 .rating-trigger:hover, .rating-trigger:focus-visible { border-color: var(--accent); color: var(--accent); }
@@ -890,7 +891,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .rating-menu button .od-icon { --od-icon-size: 15px; }
 .rating-menu button.is-on { color: var(--warn); }
 .rating-menu button:hover { background: var(--surface-warm); color: var(--warn); }
-.rating-menu .rating-clear { width: auto; padding: 0 6px; color: var(--muted); font-size: 10px; }
+.rating-menu .rating-clear { width: auto; padding: 0 6px; color: var(--muted); font-size: var(--text-xs); }
 .rating-menu .rating-clear:hover { color: var(--bad-fg); }
 .standalone-mode .app-shell { display: block; }
 .standalone-mode .sidebar, .standalone-mode .topbar, .standalone-mode .compare-tray { display: none !important; }
@@ -1003,7 +1004,7 @@ th { white-space: nowrap; }
 .sys-card { gap: 6px; }
 .verdict-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .verdict-card > div { display: grid; gap: 2px; align-content: center; min-width: 0; }
-.verdict-card span { color: var(--muted); font-size: 11px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+.verdict-card span { color: var(--muted); font-size: var(--text-xs); font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
 .verdict-card strong { font-family: var(--font-heading); font-size: var(--text-xl); }
 .verdict-card small { color: var(--fg-2); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .verdict-ok { border-left: 3px solid var(--success); }
@@ -1023,9 +1024,17 @@ dialog[open] { animation: dialog-in var(--motion-fast) var(--ease-standard) both
 
 /* Two font families only: body UI + monospace for code/metrics. */
 h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
-.page-head h1 { font-size: var(--text-2xl) !important; }
+.page-head h1 { font-size: var(--text-4xl) !important; }
 .kpi-value, .verdict-card strong { font-size: var(--text-xl) !important; }
 .panel-head h2 { font-size: var(--text-lg) !important; }
+/* Keep KPI cards the same height whether or not they carry a sub-label. */
+.kpi-grid .kpi { display: flex; flex-direction: column; }
+.kpi-grid .kpi .kpi-delta { margin-top: auto; padding-top: var(--space-3); }
+/* Model rows must wrap at 390 px instead of clipping the rating stars. */
+.overview-group-head { flex-wrap: wrap; row-gap: var(--space-1); }
+.overview-group-head .model-count { flex: none; }
+.overview-group-head .rating-pop { flex: none; }
+body.has-compare .toast-stack { bottom: 104px; }
 .rating-star { display: inline-flex; }
 .rating-star .od-icon { --od-icon-size: 12px; }
 .rating-star.is-off { opacity: .22; }
@@ -1036,7 +1045,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
 .sandbox-run-row .sandbox-run { flex: 1 1 auto; min-width: 0; }
 .sandbox-run-row .icon-btn { width: 32px; height: 32px; flex: none; }
 </style>
-      <script src="/static/js/reference-api.js?v=31"></script>
+      <script src="/static/js/reference-api.js?v=34"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1073,7 +1082,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
           <p class="nav-label">Machine</p>
           <button class="nav-item" type="button" data-view="prism">
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-5 4 4 3-3 6 6"/></svg>
-            <span>Tool Tests</span>
+            <span>Image endpoint</span>
           </button>
           <button class="nav-item" type="button" data-view="cli">
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l6 7-6 7M12 19h8"/></svg>
@@ -1094,9 +1103,9 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         </nav>
 
         <div class="sidebar-foot">
-          <div class="backend-line"><span class="dot dot-ok" aria-hidden="true"></span><span>LM Studio · :1234</span></div>
-          <div class="backend-line"><span class="dot dot-ok" aria-hidden="true"></span><span>Image endpoint · :8101</span></div>
-          <p class="sidebar-note">Live API data — no simulated results.</p>
+          <div class="backend-line" id="backend-lm"><span class="dot dot-bad" aria-hidden="true"></span><span>LM Studio · checking…</span></div>
+          <div class="backend-line" id="backend-image"><span class="dot dot-bad" aria-hidden="true"></span><span>Image endpoint · checking…</span></div>
+          <p class="sidebar-note" id="backend-note">Status comes from /api/status and /api/prism/tests. No simulated results.</p>
         </div>
       </aside>
 
@@ -1156,7 +1165,6 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       </div>
       <div class="modal-body">
         <p class="snapshot-note">This starts a real sandbox task through <code>/api/lab/sandbox-run</code>. Progress and the final score come from the backend; nothing is simulated.</p>
-        <label class="field"><span>Label (local only)</span><input type="text" id="nr-label" maxlength="60" placeholder="e.g. Weekend check" /></label>
         <label class="field"><span>Model</span><select id="nr-model"></select></label>
         <label class="field"><span>Sandbox task</span><select id="nr-task"></select></label>
         <label class="field"><span>Reasoning — on/off, strength, or any server value</span><input type="text" id="nr-reasoning" list="reasoning-levels" value="off" placeholder="off / low / medium / high / xhigh / default" /><datalist id="reasoning-levels"><option value="off"></option><option value="on"></option><option value="low"></option><option value="medium"></option><option value="high"></option><option value="xhigh"></option><option value="default"></option></datalist></label>
@@ -1182,7 +1190,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       </div>
       <div class="modal-body">
         <div class="tabs" role="tablist" aria-label="Output views"><button class="tab is-active" type="button" data-action="test-preview-tab" data-tab="preview">Preview</button><button class="tab" type="button" data-action="test-preview-tab" data-tab="source">Inspect code</button></div>
-        <iframe id="test-frame" title="Sandbox output preview" style="display:block;width:100%;height:min(58vh,560px);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);margin-top:var(--space-3)"></iframe>
+        <iframe id="test-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Sandbox output preview" style="display:block;width:100%;height:min(58vh,560px);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);margin-top:var(--space-3)"></iframe>
         <pre id="test-source" class="code-block" hidden style="max-height:min(58vh,560px);overflow:auto;margin-top:var(--space-3)"></pre>
       </div>
       <div class="modal-foot"><a class="btn btn-secondary btn-sm" id="test-open" href="#" target="_blank" rel="noopener">Open raw file in new tab</a><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
@@ -1190,7 +1198,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
 
     <dialog class="modal modal-wide" id="artifact-dialog" aria-labelledby="artifact-title">
       <div class="modal-head"><div><p class="eyebrow">Browser preview</p><h2 id="artifact-title">Artifact</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <div class="modal-body"><iframe id="artifact-frame" title="Artifact preview"></iframe></div>
+      <div class="modal-body"><iframe id="artifact-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Artifact preview"></iframe></div>
       <div class="modal-foot"><button class="btn btn-secondary btn-sm" type="button" data-action="copy-artifact-link"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg> Copy link</button><a class="btn btn-secondary btn-sm" id="artifact-open" href="#" target="_blank" rel="noopener">Open in browser</a><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
     </dialog>
 
@@ -1254,10 +1262,14 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const raw = location.href.split('?')[0].split('#')[0];
     return raw.startsWith('blob:') || raw.startsWith('about:') ? 'index.html' : raw;
   }
-  function appDir() { const b = appBase(); return b.slice(0, b.lastIndexOf('/') + 1); }
   function detailUrl(id) { return appBase() + '?run=' + encodeURIComponent(id); }
-  function artifactUrl(a) { return appDir() + (a.preview || a.file); }
-  const num = (v, d = 1) => v == null ? '—' : Number(v).toFixed(d);
+  const num = (v, d = 1) => (v == null || !Number.isFinite(Number(v))) ? '—' : Number(v).toFixed(d);
+  const fmtSeconds = (ms) => (ms == null || !Number.isFinite(Number(ms))) ? '—' : (Number(ms) / 1000).toFixed(2) + ' s';
+  const fmtContext = (v) => (v == null || !Number.isFinite(Number(v)) || Number(v) <= 0) ? '—' : (Number(v) / 1024).toFixed(Number(v) % 1024 === 0 ? 0 : 1) + 'k';
+  const fmtGB = (v) => (v == null || !Number.isFinite(Number(v))) ? '—' : Number(v).toFixed(1) + ' GB';
+  const fmtValue = (v) => (v == null || v === '') ? '—' : String(v);
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const contextSizes = (runs) => [...new Set((runs || []).map((r) => Number(r.contextSize)).filter((n) => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
 
   const ICONS = {
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -1294,21 +1306,18 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
   const icon = (name, extra = '') => `<svg class="od-icon${extra ? ' ' + extra : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
   let MODELS = window.__REF_MODELS || [];
+  const MODEL_FALLBACK_COLORS = ['#7c3aed', '#db2777', '#0891b2', '#65a30d', '#ea580c', '#475569'];
+  function modelById(id) {
+    const key = String(id || '');
+    const found = MODELS.find((m) => m.id === key);
+    if (found) return found;
+    return { id: key, name: key || 'unknown model', label: key || 'unknown model', chart: key || 'unknown', color: MODEL_FALLBACK_COLORS[0], kind: 'chat', params: '—', quant: '—', context: null, sizeBytes: null };
+  }
   const modelLabel = (id) => modelById(id).label;
-  const modelById = (id) => MODELS.find((m) => m.id === id) || MODELS[0];
   const modelName = (id) => modelById(id).name;
 
   let SYSTEM = window.__REF_SYSTEM || {};
 
-  const ARTIFACTS = [
-    { id: 'report-html', name: 'evaluation-report.html', type: 'HTML', file: 'artifacts/evaluation-report.html', preview: 'artifacts/evaluation-report.html', desc: 'Rendered evaluation report with per-model tables', icon: 'file' },
-    { id: 'report-pdf', name: 'evaluation-report.pdf', type: 'PDF', file: 'artifacts/evaluation-report.pdf', preview: 'artifacts/evaluation-report.pdf', desc: 'Printable PDF summary of the same evaluation', icon: 'file' },
-    { id: 'cube-stl', name: 'calibration-cube.stl', type: 'STL', file: 'artifacts/calibration-cube.stl', preview: 'artifacts/stl-preview.html', desc: 'ASCII STL cube produced by the 3D export test', icon: 'cube' },
-    { id: 'cube-3mf', name: 'calibration-cube.3mf', type: '3MF', file: 'artifacts/calibration-cube.3mf', preview: 'artifacts/3mf-preview.html', desc: '3MF package with model and print settings', icon: 'cube' },
-    { id: 'scene-blend', name: 'optimiser-scene.blend', type: 'BLEND', file: 'artifacts/optimiser-scene.blend', preview: 'artifacts/blend-preview.html', desc: 'Blender scene generated by the Blender export test', icon: 'cube' },
-    { id: 'world-html', name: 'minecraft-world.html', type: 'HTML', file: 'artifacts/minecraft-world.html', preview: 'artifacts/minecraft-world.html', desc: 'Interactive 3D world generated by the Minecraft test', icon: 'cube' }
-  ];
-  const artifactById = (id) => ARTIFACTS.find((a) => a.id === id);
   const REAL_IMAGE_EXTS = new Set(['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP', 'SVG']);
   function sandboxArtifact(name, run) {
     if (!name || !run || !run.workdir) return null;
@@ -1324,30 +1333,19 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     };
   }
   function artifactRef(id, run) {
-    const known = artifactById(id);
-    if (known) return Object.assign({}, known, { url: artifactUrl(known), real: false });
     return sandboxArtifact(String(id || ''), run || null);
   }
 
-  const PRISM_TESTS = [
-    { id: 'ocr', name: 'Image transcription', input: 'PNG / JPG', output: 'TXT', note: 'Detect and transcribe text from an image', base: 2.1 },
-    { id: 'caption', name: 'Scene description', input: 'PNG / JPG', output: 'TXT', note: 'Describe the visible scene and objects', base: 1.6 },
-    { id: 'upscale', name: 'Image upscale', input: 'PNG / JPG', output: 'PNG', note: 'Increase resolution while keeping detail', base: 3.8 },
-    { id: 'colorize', name: 'Photo colourisation', input: 'PNG / JPG', output: 'PNG', note: 'Add plausible colour to a monochrome source', base: 4.2 },
-    { id: 'restore', name: 'Photo restore', input: 'PNG / JPG', output: 'PNG', note: 'Reduce noise and repair minor damage', base: 3.4 },
-    { id: 'tts', name: 'Text to speech', input: 'TXT', output: 'WAV', note: 'Synthesise speech from a text script', base: 1.2 },
-    { id: 'asr', name: 'Live transcription', input: 'MIC', output: 'TXT', note: 'Realtime speech-to-text stream', base: 0.9 }
-  ];
-
   const DEFAULT_SCRIPTS = [
-    { id: 'bench', name: 'Benchmark model', group: 'optimise', desc: 'Run repeat measurements at a fixed context size', cmd: 'llm-optimiser bench --model swift-qwen3.8-27b --context 8192 --repeat 5' },
-    { id: 'sweep', name: 'Context sweep', group: 'optimise', desc: 'Sweep context sizes and record decode speed', cmd: 'llm-optimiser sweep --contexts 4096,8192,16384,32768 --json results/context.json' },
-    { id: 'sandbox', name: 'Sandbox batch', group: 'sandbox', desc: 'Run a batch of prompts through a chosen model', cmd: 'llm-optimiser sandbox run --model swift-qwen3.8-27b --prompts prompts/*.txt' },
-    { id: 'compare', name: 'Compare two runs', group: 'analysis', desc: 'Print a metric delta between two run ids', cmd: 'llm-optimiser compare --a run-001 --b run-004 --format markdown' },
-    { id: 'ocr-batch', name: 'OCR batch', group: 'tools', desc: 'Transcribe a folder of images through the tool endpoint', cmd: 'llm-optimiser tool ocr --input images/ --output out/ocr' },
-    { id: 'export', name: 'Export results', group: 'analysis', desc: 'Export filtered runs to CSV and JSON', cmd: 'llm-optimiser export --format csv,json --out results/' },
-    { id: '3d-export', name: '3D export test', group: 'custom', desc: 'Generate STL and 3MF calibration cube artifacts', cmd: 'llm-optimiser test export-3d --format stl,3mf --out artifacts/' },
-    { id: 'blender-scene', name: 'Blender scene test', group: 'custom', desc: 'Generate a Blender scene file', cmd: 'llm-optimiser test blender-scene --out artifacts/optimiser-scene.blend' }
+    { id: 'status', name: 'Connection status', group: 'inspect', desc: 'Check LM Studio, hardware and the active backend', cmd: 'python -m lm_optimizer status --quick' },
+    { id: 'models', name: 'List models', group: 'inspect', desc: 'List installed models reported by LM Studio', cmd: 'python -m lm_optimizer models' },
+    { id: 'bench', name: 'Benchmark model', group: 'optimise', desc: 'Repeat measurements at a fixed context size', cmd: 'python -m lm_optimizer benchmark <model> --context 8192 --repetitions 3' },
+    { id: 'optimize', name: 'Optimise model', group: 'optimise', desc: 'Search runtime configs and keep a validated winner', cmd: 'python -m lm_optimizer optimize <model> --profile balanced --quality 0.97' },
+    { id: 'sandbox', name: 'Sandbox task', group: 'sandbox', desc: 'Run one sandbox task and score its artifacts', cmd: 'python -m lm_optimizer lab sandbox --task company_website --model <model> --reasoning off' },
+    { id: 'matrix', name: 'Sandbox matrix', group: 'sandbox', desc: 'Dry-run a model x task sweep before running it', cmd: 'python -m lm_optimizer lab sandbox-matrix --models all --tasks all --dry-run' },
+    { id: 'runs', name: 'Recent runs', group: 'analysis', desc: 'List recent optimisation runs', cmd: 'python -m lm_optimizer runs --limit 20' },
+    { id: 'compare', name: 'Compare configs', group: 'analysis', desc: 'A/B two load configs on the same tests', cmd: 'python -m lm_optimizer compare <model> --config-a a.json --config-b b.json' },
+    { id: 'schedule', name: 'Scheduled jobs', group: 'analysis', desc: 'List scheduled jobs', cmd: 'python -m lm_optimizer schedule list' }
   ];
 
   const DEFAULT_CONFIG = {
@@ -1360,107 +1358,13 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     metricNote: 'prefill = prompt processing tokens/s; decode = generated tokens/s'
   };
 
-  const TASKS = [
-    { name: 'Summarise evaluation report', prompt: 'Summarise the latest evaluation report and flag any regressions against the previous baseline.', lines: ['The run completed across all eight evaluation sets.', 'Overall quality score improved on instruction-following and fell on long-context recall.', 'Long-context recall dropped from 82.4 to 76.1 on the 32k task.', 'Latency stayed within the agreed 2.5 s p95 budget.', 'Recommendation: rerun the 32k task with a higher context budget before merging.'] },
-    { name: 'Refactor auth middleware', prompt: 'Review the auth middleware and propose a refactor that removes duplicated token checks.', lines: ['Three handlers repeat the same token validation block.', 'Move validation into a single async guard and attach the decoded claims to the request.', 'Keep the refresh path separate so expired tokens can still be renewed.', 'Add a unit test for the expired-but-refreshable case.', 'The change should reduce the middleware from 140 to roughly 90 lines.'] },
-    { name: 'Draft release notes', prompt: 'Write concise release notes for the 1.8.0 update aimed at existing users.', lines: ['Version 1.8.0 focuses on speed and clearer run history.', 'Run comparison now shows per-metric deltas and a side-by-side output view.', 'Sandbox history is grouped by model for faster browsing.', 'Large logs are streamed instead of loaded all at once.', 'No breaking changes to existing configuration files.'] },
-    { name: 'Explain quantisation trade-offs', prompt: 'Explain the trade-offs between Q4_K_M and Q2_K_S quantisation for a 30B model.', lines: ['Q4_K_M keeps more weight precision and usually preserves reasoning quality.', 'Q2_K_S roughly halves the memory footprint but loses accuracy on numeric tasks.', 'On a 6 GB GPU, Q2_K_S may be the only option that fits alongside the KV cache.', 'For comparison runs, keep the quantisation fixed so scores stay meaningful.', 'Measure both prefill and decode speed before deciding.'] },
-    { name: 'Extract schema from logs', prompt: 'Extract a JSON schema from the sample service logs below.', lines: ['Detected fields: timestamp, level, service, request_id, message.', 'timestamp is an ISO-8601 string; level is one of INFO, WARN, ERROR.', 'request_id is optional on startup messages.', 'message is free text and should not be used as a key.', 'Schema emitted with additionalProperties set to false.'] },
-    { name: 'Plan context-window strategy', prompt: 'Plan a context-window strategy for long documents that exceed the model limit.', lines: ['Split the document into overlapping chunks of roughly 6k tokens.', 'Keep a rolling summary of prior chunks as a prefix.', 'Retrieve only the chunks whose embeddings match the current question.', 'Preserve the original ordering when reassembling evidence.', 'Report which chunks were used so results can be audited.'] },
-    { name: 'Compare prompt variants', prompt: 'Compare two prompt variants and recommend which one to keep.', lines: ['Variant A asks for a summary before the answer and scores higher on structure.', 'Variant B is shorter and produces faster first tokens.', 'Accuracy is effectively tied across the evaluation set.', 'Keep Variant A for reports and Variant B for interactive use.', 'Track both as separate runs so the decision remains traceable.'] },
-    { name: 'Write unit tests for parser', prompt: 'Write unit tests for the log parser covering malformed and empty input.', lines: ['Added tests for empty input, truncated lines and unknown severity levels.', 'Malformed timestamps now fall back to the file modification time.', 'Empty input returns an empty result rather than throwing.', 'Each test asserts both the parsed value and the warning list.', 'All tests pass on the current branch.'] },
-    { name: 'Write weekly status email', prompt: 'Write a short weekly status email for the optimisation team.', lines: ['Subject: weekly optimisation update', 'Benchmarks ran on the 6 GB RTX 3060 with partial offload.', 'Swift 27B stays at roughly 3 tok/s decode; prefill is around 80 tok/s.', 'Personal winner config with 64k context is ready for review.', 'Next step: confirm which preset to apply in the LLM interface.'] },
-    { name: 'Deep research brief', prompt: 'Research local inference harnesses and summarise the trade-offs.', lines: ['LM Studio offers the simplest local GUI and an OpenAI-compatible API.', 'Ollama is strong on model management and presets via Modelfile.', 'llama.cpp gives the finest control over layers and context.', 'Vision and OCR work belongs on the Prism server, not in text generation.', 'Recommend keeping one preset per harness for reproducible runs.'] },
-    { name: 'Vision test on screenshot', prompt: 'Inspect a UI screenshot and report layout problems.', lines: ['The rating widget is too dense at 1440 px and overlaps table text.', 'Sidebar labels are readable in both themes.', 'Two buttons in the header compete for the same action.', 'The grouped run list needs clearer separation between models.', 'Recommendation: move rating into a hover popup beside the model icon.'] },
-    { name: 'Plan a Minecraft world', prompt: 'Design a small Minecraft world with a clear build plan.', lines: ['Spawn region: a 32x32 plateau with a central plaza.', 'Resource zone: tree farm, quarry and a water channel.', 'Build order: terrain, paths, shelter, then decorative lighting.', 'Budget: roughly 12k blocks and 40 torches.', 'Export a 3D preview so the layout can be checked before building.'] }
-  ];
-  const OPTIMISE_TASKS = new Set(['Explain quantisation trade-offs', 'Plan context-window strategy', 'Compare prompt variants', 'Draft release notes']);
-
-  let seed = 20261126;
-  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  const CONTEXTS = [4096, 8192, 16384, 32768];
-
-  function makeRuns() {
-    const out = [];
-    const chatModels = MODELS.filter((m) => m.kind === 'chat');
-    const combos = [];
-    chatModels.forEach((m) => TASKS.forEach((t) => combos.push({ m, t })));
-    const now = Date.now();
-    for (let i = 0; i < combos.length; i++) {
-      const task = combos[i].t;
-      const model = combos[i].m;
-      const daysAgo = i < 4 ? 0 : i < 8 ? 1 : Math.floor(rnd() * 30);
-      const createdAt = new Date(now - daysAgo * DAY - Math.floor(rnd() * 11) * 3600000 - Math.floor(rnd() * 60) * 60000);
-      const status = i === 2 ? 'running' : i === 5 || i === 17 || i === 33 ? 'failed' : i === 12 || i === 28 || i === 41 ? 'archived' : 'completed';
-      const failed = status === 'failed';
-      const kind = OPTIMISE_TASKS.has(task.name) ? 'optimise' : 'sandbox';
-      const contextSize = CONTEXTS[Math.floor(rnd() * CONTEXTS.length)];
-      const contextFactor = 4096 / contextSize;
-      const decode = Math.round(Math.max(0.8, model.gen * (0.82 + rnd() * 0.36) * (0.72 + 0.28 * contextFactor)) * 10) / 10;
-      const prefill = Math.round(model.prefill * (0.9 + rnd() * 0.2) * 10) / 10;
-      const approach = `Approach note: ${['lead with the headline', 'keep the list short', 'state the trade-off first', 'end with a recommendation'][Math.floor(rnd() * 4)]}.`;
-      const output = failed ? '' : [...task.lines, approach, `Model: ${model.label}`].join('\n');
-      const score = failed || status === 'running' ? null : Math.round((58 + rnd() * 40) * 10) / 10;
-      const latencyMs = Math.round(380 + rnd() * 3600);
-      const promptTokens = 240 + Math.floor(rnd() * 1800);
-      const completionTokens = failed ? 0 : 120 + Math.floor(rnd() * 700);
-      const id = 'run-' + String(i + 1).padStart(3, '0');
-      const temperature = Math.round(rnd() * 12) / 10;
-      const topP = 0.8 + Math.round(rnd() * 2) / 10;
-      const maxTokens = [512, 1024, 2048][Math.floor(rnd() * 3)];
-      const config = { temperature, topP, maxTokens, contextSize, quant: model.quant, offload: model.offload, gpuLayers: model.gpuLayers, threads: model.threads };
-      const thinkingEnabled = i % 4 === 0 && !failed;
-      const thinkingEffort = ['low', 'medium', 'high'][i % 3];
-      const contextFill = Math.min(100, Math.round((promptTokens + completionTokens) / contextSize * 100));
-      const thinkingTokens = thinkingEnabled ? Math.round(140 + rnd() * 420 * (thinkingEffort === 'high' ? 1.8 : thinkingEffort === 'medium' ? 1.2 : 0.7)) : 0;
-      const stages = [
-        { name: 'Load', ms: 120 + Math.floor(rnd() * 260) },
-        { name: 'Prefill', ms: Math.max(1, Math.round(promptTokens / prefill * 1000)) }
-      ];
-      if (thinkingEnabled) stages.push({ name: 'Thinking', ms: Math.round((200 + Math.floor(rnd() * 900)) * (thinkingEffort === 'high' ? 2 : thinkingEffort === 'medium' ? 1.3 : 0.7)) });
-      stages.push(
-        { name: 'Decode', ms: failed ? 0 : Math.max(1, Math.round(completionTokens / decode * 1000)) },
-        { name: 'Evaluate', ms: 40 + Math.floor(rnd() * 90) },
-        { name: 'Export', ms: failed ? 0 : 20 + Math.floor(rnd() * 60) }
-      );
-      const artifacts = [];
-      if (task.name === 'Plan a Minecraft world') artifacts.push('world-html');
-      else if (i % 6 === 0) artifacts.push('report-html', 'report-pdf');
-      const raw = JSON.stringify({
-        id, model: model.id, created_at: createdAt.toISOString(),
-        parameters: { temperature, top_p: topP, max_tokens: maxTokens, stream: false, num_ctx: contextSize },
-        prompt: task.prompt,
-        message: { role: 'assistant', content: output },
-        usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens },
-        timings: { total_ms: latencyMs, prefill_tokens_per_second: prefill, decode_tokens_per_second: decode, context_fill_percent: contextFill, thinking_tokens: thinkingTokens, offload: model.offload, gpu_layers: model.gpuLayers },
-        finish_reason: failed ? 'error' : 'stop'
-      }, null, 2);
-      out.push({
-        id, name: task.name, modelId: model.id, kind, createdAt, status, score, latencyMs,
-        decodeTps: decode, prefillTps: prefill, contextSize, contextFill, thinkingTokens, config, artifacts, stages,
-        thinkingEnabled, thinkingEffort,
-        promptTokens, completionTokens, prompt: task.prompt, output,
-        logs: [
-          `[${createdAt.toISOString().slice(11, 19)}] model loaded from local cache (${model.label})`,
-          `[${createdAt.toISOString().slice(11, 19)}] context prepared: ${contextSize} tokens`,
-          `[${createdAt.toISOString().slice(11, 19)}] prefill measured: ${prefill} tok/s`,
-          `[${createdAt.toISOString().slice(11, 19)}] generation started: ${decode} tok/s decode${model.offload ? ' (partial GPU offload)' : ''}`,
-          `[${createdAt.toISOString().slice(11, 19)}] ${failed ? 'error: generation interrupted by backend' : 'finish_reason=stop'}`,
-          `[${createdAt.toISOString().slice(11, 19)}] usage recorded`
-        ].join('\n'),
-        thinking: i % 4 === 0 && !failed ? ['The request asks for a structured answer rather than a free-form reply.', 'I should separate observations from recommendations so the reader can scan quickly.', 'A short closing step keeps the answer actionable without adding new claims.'].join('\n') : '',
-        raw, tags: i % 7 === 0 ? ['baseline'] : i % 9 === 0 ? ['best'] : [], favorite: i % 11 === 0, sandbox: i % 3 === 0
-      });
-    }
-    return out.sort((a, b) => b.createdAt - a.createdAt);
-  }
-
   function loadJSON(key, fallback) {
     try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
     catch (_) { return fallback; }
   }
   function saveJSON(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* in-memory fallback */ } }
 
+  const activeJobs = loadJSON('llm-optimiser-jobs', {});
   const state = {
     view: 'overview',
     range: 'all', modelFilter: 'all', statusFilter: 'all', sort: 'recent', search: '',
@@ -1505,8 +1409,13 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     return fmtDate(d);
   }
   function statusPill(s) {
-    const map = { completed: ['pill-ok', 'Completed'], failed: ['pill-bad', 'Failed'], running: ['pill-warn', 'Running'], archived: ['pill-neutral', 'Archived'] };
-    const [cls, label] = map[s] || map.completed;
+    const map = {
+      success: ['pill-ok', 'Success'], completed: ['pill-ok', 'Completed'],
+      failed: ['pill-bad', 'Failed'], running: ['pill-warn', 'Running'],
+      not_measured: ['pill-neutral', 'Not measured'], archived: ['pill-neutral', 'Archived'],
+      paused: ['pill-warn', 'Paused'], interrupted: ['pill-neutral', 'Interrupted']
+    };
+    const [cls, label] = map[s] || ['pill-neutral', String(s || 'Unknown')];
     return `<span class="pill ${cls}"><span class="dot" aria-hidden="true"></span>${label}</span>`;
   }
   function loadPill(id) { return state.loadedModels.has(id) ? '<span class="pill pill-ok"><span class="dot"></span>Loaded</span>' : '<span class="pill pill-neutral"><span class="dot"></span>Available</span>'; }
@@ -1655,23 +1564,23 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const dots = pts.map((p, i) => {
       const color = (modelById(p.modelId) || {}).color || 'var(--chart-1)';
       const title = `${modelName(p.modelId)} · ${p.name} · ${p.score.toFixed(1)}`;
-      return `<circle class="chart-dot is-clickable" cx="${X(i).toFixed(1)}" cy="${Y(p.score).toFixed(1)}" r="4.5" fill="${esc(color)}" data-action="open-detail-page" data-id="${p.id}"><title>${esc(title)}</title></circle>`;
+      return `<circle class="chart-dot is-clickable" cx="${X(i).toFixed(1)}" cy="${Y(p.score).toFixed(1)}" r="4.5" fill="${esc(color)}" data-action="open-detail-page" data-id="${esc(p.id)}"><title>${esc(title)}</title></circle>`;
     }).join('');
     const yLabels = [0, 25, 50, 75, 100].map((v) => `<text class="chart-axis" x="${l - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${v}</text>`).join('');
     const xLabels = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i).map((i) => `<text class="chart-axis" x="${X(i).toFixed(1)}" y="${H - 12}" text-anchor="middle">${fmtDate(pts[i].createdAt)}</text>`).join('');
     return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Quality score over time">${svgGrid(x0, x1, y0, y1, 100, 4)}${yLabels}<path d="${area}" fill="var(--chart-1)" opacity="0.08"/><path d="${line}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}${xLabels}</svg></div>`;
   }
-  function latencyChart(runs) {
-    const byModel = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, v: avg(runs.filter((r) => r.modelId === m.id && r.status !== 'failed'), 'latencyMs') })).filter((x) => x.v != null).sort((a, b) => b.v - a.v);
-    if (!byModel.length) return emptyChart('No latency data in this range');
+  function decodeSpeedChart(runs) {
+    const byModel = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, v: avg(runs.filter((r) => r.modelId === m.id && r.decodeTps != null), 'decodeTps') })).filter((x) => x.v != null).sort((a, b) => b.v - a.v);
+    if (!byModel.length) return emptyChart('No decode speed measurements in this range');
     const W = 420, rowH = 34, H = byModel.length * rowH + 26, l = 58, r = 54;
     const max = Math.max(...byModel.map((x) => x.v)) * 1.05;
     const rows = byModel.map((x, i) => {
       const y = 16 + i * rowH;
       const w = (x.v / max) * (W - l - r);
-      return `<text class="chart-axis" x="${l - 8}" y="${y + 15}" text-anchor="end">${esc(x.m.chart)}</text><rect x="${l}" y="${y + 2}" width="${W - l - r}" height="16" rx="4" fill="var(--border-soft)"/><rect x="${l}" y="${y + 2}" width="${w.toFixed(1)}" height="16" rx="4" style="fill:${x.m.color}" data-tip="${esc(x.m.name)} · ${(x.v / 1000).toFixed(2)} s"/><text class="chart-axis" x="${W - r + 8}" y="${y + 15}">${(x.v / 1000).toFixed(1)}s</text>`;
+      return `<text class="chart-axis" x="${l - 8}" y="${y + 15}" text-anchor="end">${esc(x.m.chart)}</text><rect x="${l}" y="${y + 2}" width="${W - l - r}" height="16" rx="4" fill="var(--border-soft)"/><rect x="${l}" y="${y + 2}" width="${w.toFixed(1)}" height="16" rx="4" style="fill:${x.m.color}" data-tip="${esc(x.m.name)} · ${num(x.v, 1)} tok/s decode"/><text class="chart-axis" x="${W - r + 8}" y="${y + 15}">${num(x.v, 1)}</text>`;
     }).join('');
-    return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average latency by model">${rows}</svg></div>`;
+    return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average decode speed by model">${rows}</svg></div>`;
   }
   function donutChart(runs) {
     if (!runs.length) return emptyChart('No runs in this range');
@@ -1694,7 +1603,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const series = [sa, sb].map((s, si) => s.map((p, i) => {
       const X = s.length === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * (i / (s.length - 1));
       const Y = y1 - (y1 - y0) * (clamp(p.score, 0, 100) / 100);
-      return `<circle class="chart-dot is-clickable" cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="3.5" style="fill:${si ? 'var(--chart-4)' : 'var(--chart-1)'}" data-action="open-detail-page" data-id="${p.id}" data-tip="${si ? 'B' : 'A'} · ${p.name} · ${p.score.toFixed(1)}"/>`;
+      return `<circle class="chart-dot is-clickable" cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="3.5" style="fill:${si ? 'var(--chart-4)' : 'var(--chart-1)'}" data-action="open-detail-page" data-id="${esc(p.id)}" data-tip="${si ? 'B' : 'A'} · ${p.name} · ${p.score.toFixed(1)}"/>`;
     }).join('') + `<path d="${s.map((p, i) => { const X = s.length === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * (i / (s.length - 1)); const Y = y1 - (y1 - y0) * (clamp(p.score, 0, 100) / 100); return `${i ? 'L' : 'M'}${X.toFixed(1)},${Y.toFixed(1)}`; }).join(' ')}" fill="none" style="stroke:${si ? 'var(--chart-4)' : 'var(--chart-1)'}" stroke-width="2.5" ${si ? 'stroke-dasharray="6 4"' : ''}/>`).join('');
     return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Score history overlay">${svgGrid(x0, x1, y0, y1, 100, 4)}${series}</svg><div class="chart-legend"><span class="legend-item"><span class="legend-swatch" style="background:var(--chart-1)"></span>A · ${esc(modelName(a.modelId))}</span><span class="legend-item"><span class="legend-swatch" style="background:var(--chart-4)"></span>B · ${esc(modelName(b.modelId))}</span></div></div>`;
   }
@@ -1708,12 +1617,14 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const X = (c) => x0 + (x1 - x0) * (c / maxCtx);
     const Y = (v) => y1 - (y1 - y0) * (v / maxSpeed);
     const grid = svgGrid(x0, x1, y0, y1, maxSpeed, 4);
-    const labels = CONTEXTS.map((c) => `<text class="chart-axis" x="${X(c).toFixed(1)}" y="${H - 14}" text-anchor="middle">${c / 1024}k</text>`).join('');
-    const dots = pts.map((p) => `<circle class="chart-dot is-clickable" cx="${X(p.contextSize).toFixed(1)}" cy="${Y(p.decodeTps).toFixed(1)}" r="4" fill="var(--chart-2)" data-action="open-detail-page" data-id="${p.id}" data-tip="${esc(p.name)} · ${p.decodeTps} tok/s @ ${p.contextSize} tokens · fill ${num(p.contextFill, 0)}%"/>`).join('');
+    const sizes = contextSizes(runs.length ? runs : state.runs);
+    const labels = sizes.map((c) => `<text class="chart-axis" x="${X(c).toFixed(1)}" y="${H - 14}" text-anchor="middle">${c / 1024}k</text>`).join('');
+    const dots = pts.map((p) => `<circle class="chart-dot is-clickable" cx="${X(p.contextSize).toFixed(1)}" cy="${Y(p.decodeTps).toFixed(1)}" r="4" fill="var(--chart-2)" data-action="open-detail-page" data-id="${esc(p.id)}" data-tip="${esc(p.name)} · ${p.decodeTps} tok/s @ ${p.contextSize} tokens · fill ${num(p.contextFill, 0)}%"/>`).join('');
     return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Decode speed by context size">${grid}${labels}<text class="chart-axis" x="${x1}" y="${H - 30}" text-anchor="end">context tokens</text>${dots}</svg></div>`;
   }
   function contextMetricsChart(runs) {
-    const buckets = CONTEXTS.map((c) => {
+    const sizes = contextSizes(runs);
+    const buckets = sizes.map((c) => {
       const list = runs.filter((r) => r.contextSize === c && r.score != null);
       if (!list.length) return null;
       const best = list.slice().sort((a, b) => b.score - a.score)[0];
@@ -1732,18 +1643,19 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     ];
     const lines = series.map((s) => {
       const d = buckets.map((b, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(norm(b[s.key], s.max)).toFixed(1)}`).join(' ');
-      const dots = buckets.map((b, i) => `<circle class="chart-dot is-clickable" cx="${X(i).toFixed(1)}" cy="${Y(norm(b[s.key], s.max)).toFixed(1)}" r="4" style="fill:${s.color}" data-action="open-detail-page" data-id="${b.best.id}" data-tip="${s.label} ${num(b[s.key])} · ctx ${b.c / 1024}k · fill ${num(b.fill, 0)}% · thinking ${num(b.thinking, 0)} tok"/>`).join('');
+      const dots = buckets.map((b, i) => `<circle class="chart-dot is-clickable" cx="${X(i).toFixed(1)}" cy="${Y(norm(b[s.key], s.max)).toFixed(1)}" r="4" style="fill:${s.color}" data-action="open-detail-page" data-id="${esc(b.best.id)}" data-tip="${s.label} ${num(b[s.key])} · ctx ${b.c / 1024}k · fill ${num(b.fill, 0)}% · thinking ${num(b.thinking, 0)} tok"/>`).join('');
       return `<path d="${d}" fill="none" style="stroke:${s.color}" stroke-width="2.5"/>${dots}`;
     }).join('');
     const labels = buckets.map((b, i) => `<text class="chart-axis" x="${X(i).toFixed(1)}" y="${H - 14}" text-anchor="middle">${b.c / 1024}k</text>`).join('');
     return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Metrics by context size">${svgGrid(x0, x1, y0, y1, 100, 4)}${lines}${labels}</svg><div class="chart-legend">${series.map((s) => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color}"></span>${s.label}</span>`).join('')}</div><p class="snapshot-note" style="margin-top:8px">Click a point to open the best run at that context. Tooltips show the real averages, fill percentage and thinking tokens.</p></div>`;
   }
   function contextMetricsTable(runs) {
-    const rows = CONTEXTS.map((c) => {
+    const sizes = contextSizes(runs);
+    const rows = sizes.map((c) => {
       const list = runs.filter((r) => r.contextSize === c && r.score != null);
       if (!list.length) return '';
       const best = list.slice().sort((a, b) => b.score - a.score)[0];
-      return `<tr><td class="cell-num">${c / 1024}k</td><td class="cell-num">${num(avg(list, 'score'))}</td><td class="cell-num">${num(avg(list, 'decodeTps'))}</td><td class="cell-num">${num(avg(list, 'prefillTps'), 0)}</td><td class="cell-num">${num(avg(list, 'thinkingTokens'), 0)}</td><td class="cell-num">${num(avg(list, 'contextFill'), 0)}%</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${best.id}">Open run</button></td></tr>`;
+      return `<tr><td class="cell-num">${c / 1024}k</td><td class="cell-num">${num(avg(list, 'score'))}</td><td class="cell-num">${num(avg(list, 'decodeTps'))}</td><td class="cell-num">${num(avg(list, 'prefillTps'), 0)}</td><td class="cell-num">${num(avg(list, 'thinkingTokens'), 0)}</td><td class="cell-num">${num(avg(list, 'contextFill'), 0)}%</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(best.id)}">Open run</button></td></tr>`;
     }).join('');
     return `<div class="table-wrap"><table><thead><tr><th>Context</th><th>Quality</th><th>Decode</th><th>Prefill</th><th>Thinking tok</th><th>Fill</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
@@ -1751,7 +1663,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
   function groupHeadHtml(m, runs, expanded) {
     const scored = runs.filter((r) => r.score != null);
     const meta = runs.length
-      ? `${runs.length} runs · score ${num(avg(scored, 'score'))} · decode ${num(avg(runs, 'decodeTps'))} t/s`
+      ? `${plural(runs.length, 'run', 'runs')} · score ${num(avg(scored, 'score'))} · decode ${num(avg(runs, 'decodeTps'))} t/s`
       : 'Never run';
     return `<div class="overview-group-head"><button class="overview-group-toggle" type="button" data-action="toggle-overview-model" data-model="${esc(m.id)}" aria-expanded="${expanded}"><span class="model-avatar" style="color:${m.color}">${esc(m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(m.label)}</strong><small>${meta}</small></span>${icon('chevron', 'chev')}</button>${ratingStars('model', m.id, true)}<span class="model-count">${runs.length || 'Never run'}</span></div>`;
   }
@@ -1768,7 +1680,10 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const decode = avg(ok, 'decodeTps');
     const prefill = avg(ok, 'prefillTps');
     const span = state.range === '24h' ? DAY : state.range === '7d' ? 7 * DAY : 30 * DAY;
-    const prev = state.runs.filter((r) => { const age = Date.now() - r.createdAt.getTime(); return age > span && age <= span * 2; });
+    const inRange = (r, lo, hi) => { const age = Date.now() - (r.createdAt ? r.createdAt.getTime() : 0); return age >= lo && age < hi; };
+    const prev = state.range === 'all'
+      ? null
+      : state.runs.filter((r) => !r.sandbox && inRange(r, span, span * 2));
     const delta = (cur, old) => {
       if (cur == null || old == null) return `<span class="kpi-delta delta-flat">${icon('info')} No prior period</span>`;
       if (!old) return `<span class="kpi-delta delta-flat">${icon('info')} New</span>`;
@@ -1776,21 +1691,21 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       return `<span class="kpi-delta ${v > 0.5 ? 'delta-up' : v < -0.5 ? 'delta-down' : 'delta-flat'}">${icon('arrowRight')} ${v > 0 ? '+' : ''}${v.toFixed(1)}% vs prior</span>`;
     };
     const kpis = [
-      { label: 'Total runs', value: total, unit: '', icon: 'layers', d: delta(total, prev.length) },
-      { label: 'Avg quality score', value: num(avgScore), unit: '/100', icon: 'chart', d: delta(avgScore, avg(prev, 'score')) },
-      { label: 'Avg latency', value: num(avgLat == null ? null : avgLat / 1000, 2), unit: 's', icon: 'clock', d: delta(avgLat, avg(prev, 'latencyMs')) },
-      { label: 'Decode speed', value: num(decode), unit: 'tok/s', icon: 'bolt', d: delta(decode, avg(prev, 'decodeTps')), sub: 'generated tokens' },
-      { label: 'Prefill speed', value: num(prefill), unit: 'tok/s', icon: 'refresh', d: delta(prefill, avg(prev, 'prefillTps')), sub: 'prompt processing' }
+      { label: 'Total runs', value: total, unit: '', icon: 'layers', d: delta(total, prev ? prev.length : null) },
+      { label: 'Avg quality score', value: num(avgScore), unit: '/100', icon: 'chart', d: delta(avgScore, prev ? avg(prev, 'score') : null) },
+      { label: 'Avg latency', value: num(avgLat == null ? null : avgLat / 1000, 2), unit: 's', icon: 'clock', d: delta(avgLat, prev ? avg(prev, 'latencyMs') : null) },
+      { label: 'Decode speed', value: num(decode), unit: 'tok/s', icon: 'bolt', d: delta(decode, prev ? avg(prev, 'decodeTps') : null), sub: 'generated tokens' },
+      { label: 'Prefill speed', value: num(prefill), unit: 'tok/s', icon: 'refresh', d: delta(prefill, prev ? avg(prev, 'prefillTps') : null), sub: 'prompt processing' }
     ];
     const kpiHtml = kpis.map((k) => `<article class="panel kpi"><span class="kpi-label">${icon(k.icon)} ${esc(k.label)}</span><strong class="kpi-value">${esc(k.value)}<small>${esc(k.unit)}</small></strong>${k.sub ? `<span class="kpi-sub">${esc(k.sub)}</span>` : ''}${k.d}</article>`).join('');
-    const groupedModels = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: runs.filter((r) => r.modelId === m.id) })).filter((g) => g.runs.length).map((g) => {
+    const groupedModels = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: runs.filter((r) => r.modelId === m.id) })).map((g) => {
       const scored = g.runs.filter((r) => r.score != null);
       const stageNames = ['Load', 'Prefill', 'Decode', 'Evaluate', 'Export'];
       const stageAvgs = stageNames.map((n) => ({ n, v: avg(g.runs.flatMap((r) => r.stages || []).filter((s) => s.name === n), 'ms') }));
       return `<article class="overview-group">
         ${groupHeadHtml(g.m, g.runs, state.expandedRunsModels.has(g.m.id))}
         ${state.expandedRunsModels.has(g.m.id) ? `<div class="overview-group-body"><div class="stage-grid">${stageAvgs.map((s) => `<div><span>${esc(s.n)}</span><b>${num(s.v, 0)} ms</b><div class="meter"><span style="width:${clamp((s.v || 0) / 1200 * 100, 0, 100).toFixed(0)}%"></span></div></div>`).join('')}</div>
-          <div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th></th></tr></thead><tbody>${g.runs.slice(0, 8).map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${timeAgo(r.createdAt)}</small></td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${r.id}">Inspect</button></td></tr>`).join('')}</tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th></th></tr></thead><tbody>${g.runs.slice(0, 8).map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${timeAgo(r.createdAt)}</small></td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td></tr>`).join('')}</tbody></table></div>
           ${g.runs.length > 8 ? `<p class="snapshot-note">Showing 8 of ${g.runs.length} runs — open Runs for the full history.</p>` : ''}</div>` : ''}
       </article>`;
     }).join('');
@@ -1802,9 +1717,9 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         ${[
           ['CPU', SYSTEM.cpu, SYSTEM.cores],
           ['GPU', SYSTEM.gpu, SYSTEM.gpuExtra || 'GPU reported by backend'],
-          ['VRAM', SYSTEM.vram == null ? '-' : SYSTEM.vram + ' GB', 'reported by GPU'],
+          ['VRAM', fmtGB(SYSTEM.vram), 'reported by GPU'],
           ['Loaded', loadedNames, state.loadedModels.size + ' of ' + MODELS.length + ' resident'],
-          ['Memory', SYSTEM.ramTotal + ' GB', SYSTEM.ramFree == null ? 'free RAM not reported' : SYSTEM.ramFree + ' GB free'],
+          ['Memory', fmtGB(SYSTEM.ramTotal), SYSTEM.ramFree == null ? 'free RAM not reported' : fmtGB(SYSTEM.ramFree) + ' free'],
           ['Disk C:', SYSTEM.diskTotal == null ? '-' : SYSTEM.diskTotal + ' GB', SYSTEM.diskFree == null ? 'free space not reported' : SYSTEM.diskFree + ' GB free']
         ]
           .map(([k, v, s]) => `<div class="snapshot-item"><span>${esc(k)}</span><strong title="${esc(v)}">${esc(v)}</strong><small>${esc(s)}</small></div>`).join('')}
@@ -1819,14 +1734,14 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         <article class="panel chart-shell"><div class="panel-head"><div><h2>Quality score over time</h2><p>Latest scored runs in the selected range</p></div></div><div class="panel-body">${scoreChart(runs)}</div></article>
         <article class="panel chart-shell"><div class="panel-head"><div><h2>Model usage</h2><p>Share of runs in the selection</p></div></div><div class="panel-body">${donutChart(runs)}</div></article>
       </section>
-      <section class="panel"><div class="panel-head"><div><h2>Decode speed by model</h2><p>Generated tokens per second — not prompt processing</p></div><button class="btn btn-ghost btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button></div><div class="panel-body">${latencyChart(runs)}</div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Decode speed by model</h2><p>Generated tokens per second — not prompt processing</p></div><button class="btn btn-ghost btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button></div><div class="panel-body">${decodeSpeedChart(runs)}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Runs by model</h2><p>Expand a model to see stage averages and its individual runs</p></div></div><div class="panel-body"><div class="model-stack">${groupedModels || `<div class="empty">${icon('layers')}<h3>No runs in this selection</h3><p>Change the filters above to see model groups.</p></div>`}</div></div></section>
     </div>`;
   }
 
   function renderRuns() {
     const runs = filteredRuns();
-    const rank = (r) => ({ success: 0, completed: 0, running: 2, failed: 3 }[r.status] ?? 1);
+    const rank = (r) => ({ success: 0, completed: 0, running: 2, failed: 3, not_measured: 4, interrupted: 4, unknown: 5 }[r.status] ?? 1);
     const groups = MODELS.filter((m) => m.kind === 'chat').map((m) => ({
       m, runs: runs.filter((r) => r.modelId === m.id)
         .sort((a, b) => rank(a) - rank(b) || b.createdAt - a.createdAt)
@@ -1841,30 +1756,26 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         const d = groupLabel(r.createdAt);
         if (d !== lastGroup) { grouped += `<tr class="date-group"><td colspan="8">${esc(d)}</td></tr>`; lastGroup = d; }
         const expanded = state.expandedRunDetail.has(r.id);
-        grouped += `<tr><td class="cell-check">${state.tidy ? `<input type="checkbox" data-action="select-run" data-id="${r.id}" ${state.selected.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.name)}"/>` : ''}</td>
-          <td class="cell-main"><button class="link-btn strong-link" type="button" data-action="toggle-run-detail" data-id="${r.id}" aria-expanded="${expanded}">${esc(r.name)}</button><small>${r.contextSize} ctx · ${timeAgo(r.createdAt)}</small> ${runFilesButton(r)} ${ratingStars('run', r.id, true)}</td>
-          <td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${(r.latencyMs / 1000).toFixed(2)}s</td>
+        grouped += `<tr><td class="cell-check">${state.tidy ? `<input type="checkbox" data-action="select-run" data-id="${esc(r.id)}" ${state.selected.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.name)}"/>` : ''}</td>
+          <td class="cell-main"><button class="link-btn strong-link" type="button" data-action="toggle-run-detail" data-id="${esc(r.id)}" aria-expanded="${expanded}">${esc(r.name)}</button><small>${fmtContext(r.contextSize)} ctx · ${timeAgo(r.createdAt)}</small> ${runFilesButton(r)} ${ratingStars('run', r.id, true)}</td>
+          <td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${fmtSeconds(r.latencyMs)}</td>
           <td class="cell-actions"><div class="row-actions">
-            <button class="icon-btn star-btn ${r.favorite ? 'is-on' : ''}" type="button" data-action="toggle-star" data-id="${r.id}" aria-label="Favourite">${icon('star')}</button>
-            <button class="icon-btn" type="button" data-action="open-detail" data-id="${r.id}" aria-label="Preview">${icon('eye')}</button>
-            <button class="icon-btn" type="button" data-action="send-compare" data-id="${r.id}" aria-label="Send to compare">${icon('compare')}</button>
+            <button class="icon-btn" type="button" data-action="open-detail" data-id="${esc(r.id)}" aria-label="Preview">${icon('eye')}</button>
+            <button class="icon-btn" type="button" data-action="send-compare" data-id="${esc(r.id)}" aria-label="Send to compare">${icon('compare')}</button>
           </div></td></tr>`;
-        if (expanded) grouped += `<tr class="run-detail-row"><td colspan="8"><div class="run-inline"><div><h4>Prompt</h4><p>${esc(r.prompt)}</p></div><div><h4>Stages</h4><div class="stage-grid">${(r.stages || []).map((s) => `<div><span>${esc(s.name)}</span><b>${num(s.ms, 0)} ms</b></div>`).join('')}</div></div><div><h4>Rating</h4>${ratingStars('run', r.id, true)}</div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${r.id}">Full detail</button><button class="btn btn-secondary btn-sm" type="button" data-action="send-compare" data-id="${r.id}">Compare</button></div></div></td></tr>`;
+        if (expanded) grouped += `<tr class="run-detail-row"><td colspan="8"><div class="run-inline"><div><h4>Prompt</h4><p>${esc(r.prompt)}</p></div><div><h4>Stages</h4><div class="stage-grid">${(r.stages || []).map((s) => `<div><span>${esc(s.name)}</span><b>${num(s.ms, 0)} ms</b></div>`).join('')}</div></div><div><h4>Rating</h4>${ratingStars('run', r.id, true)}</div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Full detail</button><button class="btn btn-secondary btn-sm" type="button" data-action="send-compare" data-id="${esc(r.id)}">Compare</button></div></div></td></tr>`;
       }
     }
     const bulk = state.tidy ? `<div class="bulk-bar"><strong>${state.selected.size} selected</strong>
       <button class="btn btn-secondary btn-sm" type="button" data-action="select-all">Select all (${runs.length})</button>
       <button class="btn btn-secondary btn-sm" type="button" data-action="clear-selection">Clear</button>
-      <div class="tag-popover"><button class="btn btn-secondary btn-sm" type="button" data-action="toggle-tag-menu">${icon('tag')} Add tag ${icon('chevron')}</button>
-        ${state.tagMenuOpen ? `<div class="tag-menu">${['baseline', 'best', 'review', 'cleanup'].map((t) => `<button type="button" data-action="apply-tag" data-tag="${t}">${t}</button>`).join('')}</div>` : ''}</div>
-      <button class="btn btn-secondary btn-sm" type="button" data-action="bulk-archive" ${state.selected.size ? '' : 'disabled'}>${icon('archive')} Archive</button>
-      <button class="btn btn-danger btn-sm" type="button" data-action="bulk-delete" ${state.selected.size ? '' : 'disabled'}>${icon('trash')} Delete</button></div>` : '';
+      <button class="btn btn-danger btn-sm" type="button" data-action="bulk-delete" ${state.selected.size ? '' : 'disabled'}>${icon('trash')} Delete from history</button></div>` : '';
     return `<div class="view">
       ${viewHead('Runs', 'History', 'Search, filter and tidy runs. Decode is generation speed; prefill is prompt processing — never mixed.', `<button class="btn btn-secondary btn-sm" type="button" data-action="export-csv">${icon('download')} Export CSV</button>`)}
       <section class="panel"><div class="panel-head"><div class="toolbar">
         <div class="search-box">${icon('search')}<input class="field-input" type="search" data-bind="search" placeholder="Search runs…" value="${esc(state.search)}" aria-label="Search runs"/></div>
         <select class="field-select" data-bind="model-filter" aria-label="Filter by model"><option value="all">All models</option>${MODELS.filter((m) => m.kind === 'chat').map((m) => `<option value="${esc(m.id)}" ${state.modelFilter === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
-        <select class="field-select" data-bind="status-filter" aria-label="Filter by status">${[['all', 'All statuses'], ['completed', 'Completed'], ['failed', 'Failed'], ['running', 'Running'], ['archived', 'Archived']].map(([v, l]) => `<option value="${v}" ${state.statusFilter === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <select class="field-select" data-bind="status-filter" aria-label="Filter by status">${[['all', 'All statuses'], ['success', 'Success'], ['completed', 'Completed'], ['failed', 'Failed'], ['running', 'Running'], ['not_measured', 'Not measured'], ['archived', 'Archived']].map(([v, l]) => `<option value="${v}" ${state.statusFilter === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <select class="field-select" data-bind="sort" aria-label="Sort runs">${[['recent', 'Newest first'], ['score', 'Highest score'], ['decode', 'Fastest decode'], ['latency', 'Lowest latency'], ['name', 'Name A–Z']].map(([v, l]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       </div><button class="btn ${state.tidy ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-action="toggle-tidy">${icon(state.tidy ? 'check' : 'tag')} ${state.tidy ? 'Done tidying' : 'Tidy up'}</button></div>
         ${bulk}
@@ -1881,17 +1792,19 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const groupHtml = groups.map((g) => {
       const open = g.m.id === state.sandboxModel;
       const avgScore = avg(g.runs.filter((r) => r.score != null), 'score');
-      const seen = new Set(), current = [], older = [], failed = [];
+      const seen = new Set(), current = [], older = [], failed = [], notMeasured = [];
       g.runs.forEach((r) => {
         if (seen.has(r.name)) { older.push(r); return; }
         seen.add(r.name);
-        if (r.status === 'failed' || r.status === 'running') failed.push(r); else current.push(r);
+        if (r.status === 'failed') failed.push(r);
+        else if (r.status === 'not_measured') notMeasured.push(r);
+        else current.push(r);
       });
-      const section = (title, list, cls) => list.length ? `<div class="sandbox-section"><p class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></p>${list.map((r) => `<div class="sandbox-run-row"><button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${r.id}"><span>${esc(r.name)}</span><time>${timeAgo(r.createdAt)}</time></button><button class="icon-btn" type="button" data-action="open-test-preview" data-id="${r.id}" aria-label="Inspect ${esc(r.name)}" title="Inspect preview">${icon('eye')}</button></div>`).join('')}</div>` : '';
+      const section = (title, list, cls) => list.length ? `<div class="sandbox-section"><p class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></p>${list.map((r) => `<div class="sandbox-run-row"><button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${esc(r.id)}"><span>${esc(r.name)}</span><time>${timeAgo(r.createdAt)}</time></button><button class="icon-btn" type="button" data-action="open-test-preview" data-id="${esc(r.id)}" aria-label="Inspect ${esc(r.name)}" title="Inspect preview">${icon('eye')}</button></div>`).join('')}</div>` : '';
       return `<article class="model-group ${open ? 'is-open' : ''}"><div class="model-group-head">
         <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="color:${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>${avgScore == null ? 'No scores yet' : 'Avg ' + avgScore.toFixed(1)} · ${g.runs.length} tests</small></span><span class="model-count">${g.runs.length}</span>${icon('chevron', 'chev')}</button>
         ${open ? `<button class="icon-btn" type="button" data-action="close-model-group" aria-label="Close model group" title="Close">${icon('close')}</button>` : ''}</div>
-        ${open ? `<div class="model-runs">${section('Success', current)}${section('Failed', failed, 'is-failed')}${section('Older runs', older, 'is-older')}</div>` : ''}</article>`;
+        ${open ? `<div class="model-runs">${section('Success', current)}${section('Failed', failed, 'is-failed')}${section('Not measured', notMeasured, 'is-older')}${section('Older runs', older, 'is-older')}</div>` : ''}</article>`;
     }).join('');
     const preview = selected ? previewContent(selected, state.sandboxTab, 'sandbox') : `<div class="empty">${icon('flask')}<h3>${state.sandboxModel ? 'Pick a sandbox run' : 'Open a model group'}</h3><p>Open a model group on the left to browse its sandbox runs.</p></div>`;
     return `<div class="view">
@@ -1901,25 +1814,6 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     </div>`;
   }
 
-  function artifactPreviewDoc(a, r) {
-    const head = '<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:24px;background:#f7f8fc;color:#111827;font:14px/1.5 system-ui,sans-serif}h2{font:700 20px Georgia,serif;margin:0 0 6px}p{color:#6b7280;margin:0 0 16px}.tag{display:inline-block;background:#eef1ff;color:#3730a3;border-radius:99px;padding:3px 10px;font:700 11px ui-monospace,monospace;margin-bottom:12px}</style>';
-    const info = `<span class="tag">${esc(a.type)}</span><h2>${esc(a.name)}</h2><p>${esc(a.desc)}</p>`;
-    const iso = (x, y, c) => `<path d="M${x} ${y-18} l30 17 v36 l-30 -17 z" fill="${c}" stroke="#111827" stroke-opacity=".15"/><path d="M${x} ${y-18} l-30 17 v36 l30 -17 z" fill="${c}" opacity=".82"/>`;
-    if (a.id === 'world-html') {
-      let s = 2026, cubes = '';
-      const rr = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-      for (let row = 0; row < 7; row++) for (let col = 0; col < 7; col++) {
-        const x = 180 + (col - row) * 33, y = 120 + (col + row) * 17, h = Math.round(rr() * 14);
-        cubes += iso(x, y + 26 - h, h > 8 ? '#4f8f4a' : h > 4 ? '#6da35c' : '#7b6a52');
-      }
-      return head + `<body>${info}<svg viewBox="0 0 560 360" width="100%" role="img" aria-label="Generated isometric world">${cubes}<path d="M180 60 l40 22 -40 22 -40 -22z" fill="#4a86c5"/></svg><p style="margin-top:14px">Interactive orbit and zoom are available in the standalone HTML file.</p></body>`;
-    }
-    if (a.id === 'report-html' || a.id === 'report-pdf') {
-      return head + `<body>${info}<table style="width:100%;border-collapse:collapse"><tr><th align="left">Runs</th><td>${state.runs.length}</td></tr><tr><th align="left">Models</th><td>${MODELS.length}</td></tr><tr><th align="left">Avg score</th><td>${num(avg(state.runs.filter(x=>x.score!=null),'score'))}</td></tr><tr><th align="left">Avg decode</th><td>${num(avg(state.runs,'decodeTps'))} tok/s</td></tr></table></body>`;
-    }
-    if (a.id === 'scene-blend') return head + `<body>${info}<svg viewBox="0 0 400 260" width="100%" role="img" aria-label="Blender scene">${iso(200,150,'#4f46e5')}<ellipse cx="310" cy="120" rx="34" ry="12" fill="#8b5cf6"/><path d="M276 120 v60 a34 12 0 0 0 68 0 v-60" fill="#7c3aed"/></svg></body>`;
-    return head + `<body>${info}<svg viewBox="0 0 400 260" width="100%" role="img" aria-label="3D mesh">${iso(200,150,'#4f46e5')}</svg></body>`;
-  }
   function artifactList(r) {
     if (!r.artifacts || !r.artifacts.length) return `<div class="empty">${icon('file')}<h3>No artifacts</h3><p>This run did not produce a downloadable file.</p></div>`;
     const cards = r.artifacts.map((id) => {
@@ -1939,39 +1833,45 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
 
   function endpointOutputsPanel() {
     const outputs = window.__REF_PRISM_OUTPUTS || [];
-    const images = outputs.filter((o) => ['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type));
-    const audio = outputs.filter((o) => !['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type));
-    const card = (o) => `<article class="panel artifact-card-big"><div class="artifact-icon">${icon(['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type) ? 'image' : 'file')}</div><div><p class="eyebrow">${esc(o.type)}</p><h3>${esc(o.name)}</h3><p class="snapshot-note">Endpoint output · ${num(o.size / 1024, 1)} KB</p></div><div class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-url" data-url="${esc(o.url)}" data-title="${esc(o.name)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(o.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></div></article>`;
+    const IMAGE_EXTS = ['PNG','JPG','JPEG','GIF','WEBP','SVG'];
+    const images = outputs.filter((o) => IMAGE_EXTS.includes(String(o.type || '').toUpperCase()));
+    const audio = outputs.filter((o) => !IMAGE_EXTS.includes(String(o.type || '').toUpperCase()));
+    const card = (o) => `<article class="panel artifact-card-big"><div class="artifact-icon">${icon(IMAGE_EXTS.includes(String(o.type || '').toUpperCase()) ? 'image' : 'file')}</div><div><p class="eyebrow">${esc(o.type)}</p><h3>${esc(o.name)}</h3><p class="snapshot-note">Endpoint output · ${num(o.size / 1024, 1)} KB</p></div><div class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-url" data-url="${esc(o.url)}" data-title="${esc(o.name)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(o.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></div></article>`;
     return `<section class="panel"><div class="panel-head"><div><h2>Image &amp; voice endpoint outputs</h2><p>Real files produced by the local image/audio endpoint</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="prism">${icon('flask')} Run tool test</button></div><div class="panel-body"><div class="artifact-list">${images.map(card).join('') || '<p class="snapshot-note">No image outputs yet.</p>'}${audio.map(card).join('') || '<p class="snapshot-note">No audio outputs yet.</p>'}</div></div></section>`;
   }
 
   function verdictCard(r) {
     const passed = r.sandbox ? r.finalSuccess : r.status === 'success';
-    const cls = r.status === 'running' ? 'verdict-idle' : (passed ? 'verdict-ok' : 'verdict-bad');
-    const headline = r.status === 'running' ? 'In progress' : (passed ? 'Passed' : 'Failed');
+    const notMeasured = r.status === 'not_measured';
+    const cls = r.status === 'running' ? 'verdict-idle' : (notMeasured ? 'verdict-idle' : (passed ? 'verdict-ok' : 'verdict-bad'));
+    const headline = r.status === 'running' ? 'In progress' : (notMeasured ? 'Not measured' : (passed ? 'Passed' : 'Failed'));
     const detail = r.sandbox
-      ? `Sandbox · ${r.critical && r.critical.length ? r.critical.length + ' critical failure(s)' : 'no critical failures'} · ${r.repairCount || 0} repair attempt(s)`
+      ? `Sandbox · ${notMeasured ? 'render or checks not measured' : (r.critical && r.critical.length ? r.critical.length + ' critical failure(s)' : 'no critical failures')} · ${r.repairCount || 0} repair attempt(s)`
       : `Optimisation · ${r.config && r.config.validated_winner ? 'validated winner' : 'no validated winner'} · threshold ${r.config && r.config.quality_threshold != null ? r.config.quality_threshold : '—'}`;
     return `<div class="verdict-card ${cls}"><div><span>Verdict</span><strong>${headline}</strong><small>${esc(detail)}</small></div><div><span>Score</span><strong>${scoreText(r)}</strong><small>${r.sandbox ? 'sandbox checks' : 'quality / threshold'}</small></div></div>`;
   }
 
   function previewContent(r, tab, scope) {
-    const tabs = [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['raw', 'Raw JSON'], ['timing', 'Timing'], ['artifacts', 'Artifacts']];
+    const tabs = r.sandbox
+      ? [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['raw', 'Raw JSON'], ['artifacts', 'Artifacts']]
+      : [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['raw', 'Raw JSON'], ['timing', 'Timing'], ['artifacts', 'Artifacts']];
     let body;
     if (tab === 'logs') body = `<pre class="code-block">${esc(r.logs)}</pre>`;
     else if (tab === 'thinking') body = r.thinking ? `<pre class="code-block">${esc(r.thinking)}</pre>` : `<div class="empty">${icon('info')}<h3>No thinking trace</h3><p>This model did not return a reasoning trace for the run.</p></div>`;
     else if (tab === 'raw') body = `<pre class="code-block">${esc(r.raw)}</pre>`;
     else if (tab === 'timing') body = `<div class="timeline">${timelineRow(r, 'This run · ' + modelLabel(r.modelId), Math.max(totalMs(r), 1))}<div class="timeline-legend">${Object.keys(STAGE_CLASS).map((k) => `<span class="legend-item"><span class="legend-swatch ${STAGE_CLASS[k]}"></span>${k}</span>`).join('')}</div></div><div style="margin-top:var(--space-4)">${timingTable(r)}</div><p class="snapshot-note" style="margin-top:var(--space-3)">From prompt processing to finish${r.thinkingEnabled ? ', including a ' + esc(r.thinkingEffort || 'medium') + ' thinking step' : '; no thinking trace was captured'}.</p>`;
     else if (tab === 'artifacts') body = artifactList(r);
-    else body = r.output ? `<pre class="code-block">${esc(r.output)}</pre>` : `<div class="empty">${icon('info')}<h3>No output captured</h3><p>${r.status === 'failed' ? 'This run failed before producing a response. Check the logs.' : 'This run has not produced output yet.'}</p></div>`;
+    else if (r.output) body = `<pre class="code-block">${esc(r.output)}</pre>`;
+    else if (r.sandbox && r.artifacts && r.artifacts.length) body = artifactList(r);
+    else body = `<div class="empty">${icon('info')}<h3>No output captured</h3><p>${r.status === 'failed' ? 'This run failed before producing a response. Check the logs.' : r.status === 'not_measured' ? 'Render or checks were not measured (no browser or service unavailable).' : 'This run has not produced output yet.'}</p></div>`;
     return `<div class="preview-head"><div><p class="eyebrow">${esc(modelName(r.modelId))}</p><h2 style="font-size:var(--text-xl);margin-top:4px">${esc(r.name)}</h2></div>
-      <div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="open-model" data-model="${esc(r.modelId)}">Model detail</button><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${r.id}">${icon('file')} Full page</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-detail-link-modal" data-id="${r.id}">${icon('copy')} Copy link</button><button class="btn btn-secondary btn-sm" type="button" data-action="send-compare" data-id="${r.id}">${icon('compare')} Compare</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-preview" data-scope="${scope}" data-tab="${tab}">${icon('copy')} Copy</button></div></div>
+      <div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="open-model" data-model="${esc(r.modelId)}">Model detail</button><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">${icon('file')} Full page</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-detail-link-modal" data-id="${esc(r.id)}">${icon('copy')} Copy link</button><button class="btn btn-secondary btn-sm" type="button" data-action="send-compare" data-id="${esc(r.id)}">${icon('compare')} Compare</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-preview" data-scope="${scope}" data-tab="${tab}">${icon('copy')} Copy</button></div></div>
       <div class="rating-line"><span>Your rating for this run</span>${ratingStars('run', r.id)}</div>
       ${verdictCard(r)}
       <div class="meta-grid">
         <div><span>Status</span>${statusPill(r.status)}</div><div><span>Score</span><b>${scoreText(r)}</b></div>
         <div><span>Decode</span><b>${num(r.decodeTps)} tok/s</b></div><div><span>Prefill</span><b>${num(r.prefillTps)} tok/s</b></div>
-        <div><span>Context</span><b>${r.contextSize} tokens</b></div><div><span>Fill</span><b>${num(r.contextFill, 0)}%</b></div><div><span>Thinking tokens</span><b>${num(r.thinkingTokens, 0)}</b></div><div><span>Latency</span><b>${(r.latencyMs / 1000).toFixed(2)} s</b></div>
+        <div><span>Context</span><b>${fmtContext(r.contextSize)} tokens</b></div><div><span>Fill</span><b>${num(r.contextFill, 0)}%</b></div><div><span>Thinking tokens</span><b>${num(r.thinkingTokens, 0)}</b></div><div><span>Latency</span><b>${fmtSeconds(r.latencyMs)}</b></div>
         <div><span>Thinking</span><b>${r.thinkingEnabled ? 'On · ' + esc(r.thinkingEffort || 'medium') : 'Off'}</b></div>
         <div><span>When</span><b>${fmtDate(r.createdAt)} ${fmtTime(r.createdAt)}</b></div><div><span>Tokens</span><b>${r.promptTokens} / ${r.completionTokens}</b></div>
       </div>
@@ -2001,18 +1901,38 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       const vals = runs.flatMap((r) => r.stages || []).filter((s) => s.name === n).map((s) => s.ms);
       return { n, avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, min: vals.length ? Math.min(...vals) : null, max: vals.length ? Math.max(...vals) : null };
     }).filter((s) => s.avg != null);
-    const runRows = (list) => list.map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${fmtDate(r.createdAt)} · ${timeAgo(r.createdAt)}</small> ${runFilesButton(r)}</td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-num">${(r.latencyMs / 1000).toFixed(2)}s</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${r.id}">Inspect</button></td></tr>`).join('');
+    const runRows = (list) => list.map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${fmtDate(r.createdAt)} · ${timeAgo(r.createdAt)}</small> ${runFilesButton(r)}</td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${fmtContext(r.contextSize)}</td><td class="cell-num">${fmtSeconds(r.latencyMs)}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td></tr>`).join('');
     const optimiseRuns = runs.filter((r) => (r.kind || 'sandbox') === 'optimise');
     const sandboxRuns = runs.filter((r) => (r.kind || 'sandbox') === 'sandbox');
     return `<div class="view">
-      ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · ${m.gpuLayers} GPU layers · ${m.threads} threads`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
-      <div class="notice">${icon('info')}<span>Decode speed is generation throughput. Prefill speed is prompt processing. For this model, offloading is <strong>${m.offload ? 'on' : 'off'}</strong> with <strong>${m.gpuLayers}</strong> layers on the GPU — that is why the two numbers differ so much.</span></div>
-      <div class="rating-line rating-line-panel"><span>Your rating for this model</span>${ratingStars('model', m.id)}${loadPill(m.id)}<button class="btn btn-secondary btn-sm" type="button" data-action="toggle-model" data-model="${esc(m.id)}">${state.loadedModels.has(m.id) ? 'Unload model' : 'Load model'}</button></div>
+      ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · context ${fmtContext(m.context)}`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
+      <div class="notice">${icon('info')}<span>Decode is generation throughput; prefill is prompt processing. GPU layer, thread and offload counts are not reported by /api/models, so they are not shown here.</span></div>
+      <div class="rating-line rating-line-panel"><span>Your rating for this model</span>${ratingStars('model', m.id)}${loadPill(m.id)}</div>
       <section class="kpi-grid">${cards.map(([l, v, s]) => `<article class="panel kpi"><span class="kpi-label">${esc(l)}</span><strong class="kpi-value" style="font-size:24px">${esc(v)}</strong><span class="kpi-sub">${esc(s)}</span></article>`).join('')}</section>
+      <section class="panel"><div class="panel-head"><div><h2>Model analytics</h2><p>Speed, context, accuracy and your ratings for this model</p></div></div><div class="panel-body">
+        <div class="table-wrap"><table><thead><tr><th>Metric</th><th>Value</th><th>Basis</th></tr></thead><tbody>
+          <tr><td>Runs tracked</td><td class="cell-num">${runs.length}</td><td>all runs for this model</td></tr>
+          <tr><td>Measured runs</td><td class="cell-num">${runs.filter((r) => r.decodeTps != null || r.score != null).length}</td><td>at least one measurement</td></tr>
+          <tr><td>Avg decode</td><td class="cell-num">${num(avg(runs.filter((r) => r.decodeTps != null), 'decodeTps'), 2)} tok/s</td><td>${runs.filter((r) => r.decodeTps != null).length} runs</td></tr>
+          <tr><td>Decode range</td><td class="cell-num">${num(minmax(runs.filter((r) => r.decodeTps != null), 'decodeTps').min, 1)} – ${num(minmax(runs.filter((r) => r.decodeTps != null), 'decodeTps').max, 1)} tok/s</td><td>min / max</td></tr>
+          <tr><td>Avg prefill</td><td class="cell-num">${num(avg(runs.filter((r) => r.prefillTps != null), 'prefillTps'), 1)} tok/s</td><td>${runs.filter((r) => r.prefillTps != null).length} runs</td></tr>
+          <tr><td>Avg quality</td><td class="cell-num">${num(avg(scored, 'score'))}</td><td>${scored.length} scored runs</td></tr>
+          <tr><td>Pass rate</td><td class="cell-num">${runs.length ? Math.round(runs.filter((r) => (r.sandbox ? r.finalSuccess : r.status === 'success')).length / runs.length * 100) + '%' : '—'}</td><td>success / all runs</td></tr>
+          <tr><td>Context sizes measured</td><td class="cell-num">${contextSizes(runs).map((c) => c / 1024 + 'k').join(', ') || '—'}</td><td>distinct values</td></tr>
+          <tr><td>Your model rating</td><td class="cell-num">${ratingFor('model', m.id) || '—'}</td><td>out of 5 stars</td></tr>
+          <tr><td>Avg run rating</td><td class="cell-num">${num(avg(runs.map((r) => ratingFor('run', r.id)).filter((v) => v > 0).map((v) => ({ v })), 'v'), 2)}</td><td>${runs.filter((r) => ratingFor('run', r.id) > 0).length} rated runs</td></tr>
+        </tbody></table></div>
+        ${contextSizes(runs).length ? `<div class="table-wrap" style="margin-top:var(--space-3)"><table><thead><tr><th>Context</th><th>Runs</th><th>Avg quality</th><th>Avg decode</th><th>Best score</th></tr></thead><tbody>${contextSizes(runs).map((c) => {
+          const at = runs.filter((r) => r.contextSize === c);
+          const sc = at.filter((r) => r.score != null);
+          const best = sc.slice().sort((a, b) => b.score - a.score)[0];
+          return `<tr><td class="cell-num">${c / 1024}k</td><td class="cell-num">${at.length}</td><td class="cell-num">${num(avg(sc, 'score'))}</td><td class="cell-num">${num(avg(at.filter((r) => r.decodeTps != null), 'decodeTps'))}</td><td class="cell-num">${best ? num(best.score) : '—'}</td></tr>`;
+        }).join('')}</tbody></table></div>` : ''}
+      </div></section>`
       <section class="panel"><div class="panel-head"><div><h2>Decode speed by context size</h2><p>Every measured run for this model</p></div></div><div class="panel-body">${speedByContextChart(runs)}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Quality score over time</h2><p>Scored runs only</p></div></div><div class="panel-body">${scoreChart(runs)}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Full timing breakdown</h2><p>Prompt processing through finish, including thinking when present</p></div></div><div class="panel-body">${best ? `<div class="timeline">${timelineRow(best, 'Best run · ' + m.label, Math.max(totalMs(best), 1))}</div>` : ''}<div class="table-wrap" style="margin-top:var(--space-3)"><table class="timeline-table"><thead><tr><th>Stage</th><th>Average</th><th>Min</th><th>Max</th></tr></thead><tbody>${stageStats.map((s) => `<tr><td>${esc(s.n)}</td><td class="cell-num">${fmtMs(s.avg)}</td><td class="cell-num">${fmtMs(s.min)}</td><td class="cell-num">${fmtMs(s.max)}</td></tr>`).join('')}</tbody></table></div></div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Best configuration</h2><p>From the highest-scoring run${best ? ' · ' + best.name : ''}</p></div>${best ? `<button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${best.id}">Open run</button>` : ''}</div>
+      <section class="panel"><div class="panel-head"><div><h2>Best configuration</h2><p>From the highest-scoring run${best ? ' · ' + best.name : ''}</p></div>${best ? `<button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(best.id)}">Open run</button>` : ''}</div>
         <div class="panel-body">${best ? `<div class="config-grid">${Object.entries(best.config).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div><p class="snapshot-note" style="margin-top:var(--space-3)">Score ${num(best.score)} · decode ${num(best.decodeTps)} t/s @ ${best.contextSize} tokens</p>` : '<p class="snapshot-note">No scored run yet.</p>'}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Apply best configuration</h2><p>Program best or your personal winner → harness preset</p></div></div><div class="panel-body">
         <div class="config-compare">
@@ -2054,7 +1974,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
 
   function renderPrism() {
     const prism = window.__REF_PRISM || {};
-    const tests = prism.tests && prism.tests.length ? prism.tests : PRISM_TESTS;
+    const tests = prism.tests && prism.tests.length ? prism.tests : [];
     const status = prism.reachable
       ? `Image endpoint online at <code>${esc(prism.url || 'http://127.0.0.1:8101')}</code>${prism.version ? ' · ' + esc(prism.version) : ''}. These buttons run real requests and save outputs under results/prism/.`
       : `Image endpoint is unreachable at <code>${esc(prism.url || 'http://127.0.0.1:8101')}</code>. Start it, then press Re-check. No simulated results are shown.`;
@@ -2070,27 +1990,12 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       return `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>${esc(t.note)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td>${pill}</td><td class="cell-num">${res ? num(res.duration_ms ?? res.ms, 0) + ' ms' : '—'}</td><td class="cell-main"><small>${esc(String(detail).slice(0, 240))}${artifact}</small></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="run-prism" data-test="${t.id}">${icon('bolt')} Run real test</button></td></tr>`;
     }).join('');
     const custom = state.customTests.map((t, i) => `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>Custom command · ${esc(t.kind)} → ${esc(t.output)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td><span class="pill pill-neutral"><span class="dot"></span>CLI only</span></td><td class="cell-num">—</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="copy-custom-test" data-index="${i}">${icon('copy')} Copy command</button><button class="btn btn-ghost btn-sm" type="button" data-action="delete-custom-test" data-index="${i}" aria-label="Delete test">${icon('trash')}</button></td></tr>`).join('');
-    return `<div class="view">${viewHead('Tool Tests', 'Workspace', 'Real image, audio and OCR operations against the local image endpoint.', `<button class="btn btn-secondary btn-sm" type="button" data-action="refresh-prism">${icon('refresh')} Re-check endpoint</button>`)}
+    return `<div class="view">${viewHead('Image endpoint', 'Workspace', 'Real image, audio and OCR operations against the local image endpoint.', `<button class="btn btn-secondary btn-sm" type="button" data-action="refresh-prism">${icon('refresh')} Re-check endpoint</button>`)}
       <div class="notice">${icon('info')}<span>${status}</span></div>
       <section class="panel"><div class="panel-head"><div><h2>Built-in tests</h2><p>${tests.length} live tool operations</p></div></div><div class="table-wrap"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>Last result</th><th>Duration</th><th>Output / error</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Custom commands</h2><p>Define your own operation; the command is copied to the CLI, not executed here</p></div><button class="btn btn-primary btn-sm" type="button" data-action="toggle-custom-test">${icon('plus')} Add test</button></div>
         ${state.configOpen === 'test' ? `<div class="panel-body"><div class="form-grid"><label class="field"><span>Name</span><input class="field-input" id="ct-name" placeholder="My image test"/></label><label class="field"><span>Kind</span><select class="field-select" id="ct-kind"><option>image</option><option>audio</option><option>file</option></select></label><label class="field"><span>Input</span><input class="field-input" id="ct-input" placeholder="PNG / JPG"/></label><label class="field"><span>Output</span><input class="field-input" id="ct-output" placeholder="PNG"/></label><label class="field field-wide"><span>Command</span><input class="field-input" id="ct-cmd" placeholder="llm-optimiser tool my-test --input …"/></label></div><div class="form-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="cancel-custom-test">Cancel</button><button class="btn btn-primary btn-sm" type="button" data-action="save-custom-test">Save test</button></div></div>` : ''}
         <div class="table-wrap"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>State</th><th>Duration</th><th></th></tr></thead><tbody>${custom || `<tr><td colspan="6"><div class="empty">${icon('flask')}<h3>No custom tests</h3><p>Add one to copy its command to the CLI.</p></div></td></tr>`}</tbody></table></div></section>
-    </div>`;
-  }
-
-  function renderArtifacts() {
-    const recent = state.runs.filter((r) => r.sandbox && r.artifacts && r.artifacts.length)
-      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
-    const sandboxCards = recent.flatMap((r) => r.artifacts.map((id) => {
-      const ref = artifactRef(id, r);
-      if (!ref) return '';
-      return `<article class="panel artifact-card-big"><div class="artifact-icon">${icon(ref.icon)}</div><div><p class="eyebrow">${esc(ref.type)} · ${esc(r.name)}</p><h3>${esc(ref.name)}</h3><p class="snapshot-note">${esc(modelLabel(r.modelId))} · ${esc(r.createdAt.toLocaleString ? r.createdAt.toLocaleString() : '')}</p></div><div class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-artifact" data-artifact="${esc(ref.name)}" data-run="${esc(r.id)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(ref.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></div></article>`;
-    })).slice(0, 12).join('');
-    const prismCards = (window.__REF_PRISM_OUTPUTS || []).map((o) => `<article class="panel artifact-card-big"><div class="artifact-icon">${icon(['PNG','JPG','JPEG','WEBP','SVG'].includes(o.type) ? 'image' : 'file')}</div><div><p class="eyebrow">${esc(o.type)}</p><h3>${esc(o.name)}</h3><p class="snapshot-note">Prism output · ${num(o.size / 1024, 1)} KB</p></div><div class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-url" data-url="${esc(o.url)}" data-title="${esc(o.name)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(o.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></div></article>`).join('');
-    return `<div class="view">${viewHead('Artifacts', 'Outputs', 'Real files produced by image/audio tool tests and sandbox runs. Preview opens a popup; New tab opens the same file directly.', `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="prism">${icon('flask')} Tool Tests</button>`)}
-      <section class="panel"><div class="panel-head"><div><h2>Endpoint outputs</h2><p>Files saved under results/prism</p></div></div><div class="panel-body"><div class="artifact-list">${prismCards || `<div class="empty">${icon('flask')}<h3>No endpoint outputs yet</h3><p>Run a tool test in Tool Tests to create one.</p></div>`}</div></div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Recent sandbox files</h2><p>Most recent real artifacts from sandbox runs</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="sandbox">${icon('flask')} Sandbox</button></div><div class="panel-body"><div class="artifact-list">${sandboxCards || `<div class="empty">${icon('file')}<h3>No sandbox artifacts</h3><p>They appear here after a sandbox run produces files.</p></div>`}</div></div></section>
     </div>`;
   }
 
@@ -2104,7 +2009,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const isProvider = (value) => provider === value || (value === 'lmstudio' && provider === 'lm-studio') || (value === 'llamacpp' && provider === 'llama-cpp');
     return `<div class="view">${viewHead('CLI & scripts', 'Automation', 'Real CLI commands and the settings they read. This UI does not execute scripts or fabricate results.')}
       <div class="notice">${icon('info')}<span>Copy a command and run it in your terminal. Settings below are saved through <code>/api/settings</code> and read by the CLI.</span></div>
-      <section class="panel"><div class="panel-head"><div><h2>Scripts</h2><p>${scripts.length} available · source: cli.js + config.json</p></div><button class="btn btn-primary btn-sm" type="button" data-action="toggle-custom-script">${icon('plus')} Add script</button></div>
+      <section class="panel"><div class="panel-head"><div><h2>Scripts</h2><p>${scripts.length} available · built-in + your saved scripts</p></div><button class="btn btn-primary btn-sm" type="button" data-action="toggle-custom-script">${icon('plus')} Add script</button></div>
         ${state.configOpen === 'script' ? `<div class="panel-body"><div class="form-grid"><label class="field"><span>Name</span><input class="field-input" id="cs-name" placeholder="My benchmark"/></label><label class="field"><span>Group</span><select class="field-select" id="cs-group"><option>optimise</option><option>sandbox</option><option>analysis</option><option>tools</option><option>custom</option></select></label><label class="field field-wide"><span>Description</span><input class="field-input" id="cs-desc" placeholder="What does it do?"/></label><label class="field field-wide"><span>Command</span><input class="field-input" id="cs-cmd" placeholder="llm-optimiser my-command --flag value"/></label></div><div class="form-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="cancel-custom-script">Cancel</button><button class="btn btn-primary btn-sm" type="button" data-action="save-custom-script">Save script</button></div></div>` : ''}
         <div class="table-wrap"><table><thead><tr><th>Script</th><th>Group</th><th>Command</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Service settings</h2><p>Endpoints, defaults, hardware overrides and the active inference provider</p></div><button class="btn btn-primary btn-sm" type="button" data-action="save-settings">${icon('check')} Save settings</button></div><div class="panel-body"><div class="form-grid">
@@ -2142,7 +2047,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       ['Fastest decode', best('decodeTps'), 'Generated tokens per second'],
       ['Fastest prefill', best('prefillTps'), 'Prompt processing speed'],
       ['Largest context', best('contextSize'), 'Largest context in a completed run'],
-      ['Highest rated', runs.slice().sort((a, b) => ratingFor('run', b.id) - ratingFor('run', a.id))[0], 'Your star rating'],
+      ...(runs.some((r) => ratingFor('run', r.id) > 0) ? [['Highest rated', runs.slice().sort((a, b) => ratingFor('run', b.id) - ratingFor('run', a.id))[0], 'Your star rating']] : [['Highest rated', null, 'No ratings yet']]),
       ['Best match to preferences', runs.slice().sort((a, b) => prefScore(b) - prefScore(a))[0], 'Weighted by your settings']
     ].filter((x) => x[1]);
   }
@@ -2157,7 +2062,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     }).join('');
     const modelRows = MODELS.filter((m) => m.kind === 'chat').map((m) => {
       const rs = sectionRuns.filter((r) => r.modelId === m.id);
-      return `<tr><td class="cell-main"><strong>${esc(m.label)}</strong><small>${esc(m.params)} · ${m.offload ? 'partial offload' : 'full GPU'}</small></td><td class="cell-num">${num(avg(rs.filter((r) => r.score != null), 'score'))}</td><td class="cell-num">${num(avg(rs, 'decodeTps'))}</td><td>${ratingStars('model', m.id, true)}</td></tr>`;
+      return `<tr><td class="cell-main"><strong>${esc(m.label)}</strong><small>${esc(m.params)} · ${esc(m.quant)} · context ${fmtContext(m.context)}</small></td><td class="cell-num">${num(avg(rs.filter((r) => r.score != null), 'score'))}</td><td class="cell-num">${num(avg(rs, 'decodeTps'))}</td><td>${ratingStars('model', m.id, true)}</td></tr>`;
     }).join('');
     const cards = summaryRows(sectionRuns).map(([title, r, sub]) => `<article class="panel kpi"><span class="kpi-label">${icon('check')} ${esc(title)}</span><strong class="kpi-value" style="font-size:20px">${esc(modelLabel(r.modelId))}</strong><span class="kpi-sub">${esc(r.name)} · ${esc(sub)}</span><div style="margin-top:8px">${ratingStars('run', r.id, true)}</div></article>`).join('');
     return `<div class="view">
@@ -2200,6 +2105,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
   function renderCompare() {
     const runs = state.runs;
     const chatModels = MODELS.filter((m) => m.kind === 'chat');
+    if (!chatModels.length) return `<div class="view">${viewHead('Compare', 'Analysis', 'No chat models are available.')}<section class="panel"><div class="empty">${icon('compare')}<h3>No models to compare</h3><p>Install or load a model first.</p></div></section></div>`;
     if (!state.compareModelA) state.compareModelA = (runs.find((r) => r.sandbox) || runs[0])?.modelId || chatModels[0].id;
     if (!state.compareModelB) state.compareModelB = chatModels.find((m) => m.id !== state.compareModelA)?.id || state.compareModelA;
     const testsFor = (modelId) => runs.filter((r) => r.modelId === modelId && r.status !== 'running' && (r.kind || 'sandbox') === state.compareSection);
@@ -2220,7 +2126,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const rows = metrics.map(([label, a, b, higher]) => `<tr><td>${label}</td><td class="cell-num">${num(a, 1)}</td><td class="cell-num">${num(b, 1)}</td>${deltaCell(a, b, higher)}</tr>`).join('');
     const card = (r, tag) => `<article class="panel compare-card"><p class="eyebrow">Run ${tag}</p><h3>${esc(r.name)}</h3><p class="snapshot-note">${esc(modelName(r.modelId))}</p><ul>
       <li><span>Quality</span><b>${scoreText(r)}</b></li><li><span>Decode</span><b>${num(r.decodeTps)} tok/s</b></li><li><span>Prefill</span><b>${num(r.prefillTps)} tok/s</b></li><li><span>Context</span><b>${r.contextSize}</b></li><li><span>Status</span>${statusPill(r.status)}</li></ul>
-      <div style="margin-top:var(--space-4)"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${r.id}">Inspect run ${icon('arrowRight')}</button></div></article>`;
+      <div style="margin-top:var(--space-4)"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect run ${icon('arrowRight')}</button></div></article>`;
     return `<div class="view">
       ${viewHead('Compare', 'Analysis', 'Model-to-model and run-to-run comparison: metric deltas, score history and a line-by-line output difference.', `<button class="btn btn-secondary btn-sm" type="button" data-action="swap-compare">${icon('swap')} Swap</button><button class="btn btn-secondary btn-sm" type="button" data-action="clear-compare">Clear</button>`)}
       <div class="segment-toggle" role="group" aria-label="Comparison section"><button type="button" class="${state.compareSection === 'optimise' ? 'is-active' : ''}" data-action="set-compare-section" data-section="optimise">Optimise · config search</button><button type="button" class="${state.compareSection === 'sandbox' ? 'is-active' : ''}" data-action="set-compare-section" data-section="sandbox">Sandbox · intelligence tests</button></div>
@@ -2269,7 +2175,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     ];
     const modelRows = MODELS.map((m) => {
       const count = state.runs.filter((r) => r.modelId === m.id).length;
-      return `<tr><td class="cell-main"><button class="link-btn" type="button" data-action="open-model" data-model="${esc(m.id)}">${esc(m.name)}</button><small>${esc(m.id)}</small></td><td class="cell-num">${esc(m.params)}</td><td>${esc(m.quant)}</td><td class="cell-num">${count}</td><td>${loadPill(m.id)}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="toggle-model" data-model="${esc(m.id)}">${state.loadedModels.has(m.id) ? 'Unload' : 'Load'}</button></td></tr>`;
+      return `<tr><td class="cell-main"><button class="link-btn" type="button" data-action="open-model" data-model="${esc(m.id)}">${esc(m.name)}</button><small>${esc(m.id)}</small></td><td class="cell-num">${esc(m.params)}</td><td>${esc(m.quant)}</td><td class="cell-num">${count}</td><td>${loadPill(m.id)}</td></tr>`;
     }).join('');
     const u = state.updateInfo || {};
     return `<div class="view">
@@ -2300,7 +2206,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const rows = (window.__REF_SCHEDULE || []).map((j) => `<tr><td class="cell-main">${esc(j.id)}</td><td>${esc(j.kind)}</td><td>${esc((j.models || []).join(', '))}</td><td>${esc(j.trigger && j.trigger.type)}</td><td>${esc(j.status)}</td><td>${esc(j.next_run_at || '-')}</td></tr>`).join('');
     return `<div class="view">${viewHead('Schedule', 'Automation', 'Planned model tests, quiet hours and post-job actions.', `<button class="btn btn-primary btn-sm" type="button" data-action="schedule-toggle">${icon('plus')} New job</button>`)}
       ${state.scheduleOpen ? `<section class="panel"><div class="panel-head"><div><h2>New scheduled job</h2><p>POST /api/schedule/jobs</p></div></div><div class="panel-body"><div class="form-grid">
-        <label class="field"><span>Kind</span><select class="field-select" id="sj-kind"><option>optimize</option><option>ladder</option><option>sandbox</option><option selected>mpt</option></select></label>
+        <label class="field"><span>Kind</span><select class="field-select" id="sj-kind"><option>optimize</option><option>ladder</option><option>sandbox</option><option selected>mtp</option></select></label>
         <label class="field"><span>Model ID</span><input class="field-input" id="sj-model" placeholder="qwen3.8-9b-distill"/></label>
         <label class="field"><span>Trigger</span><select class="field-select" id="sj-trigger"><option value="delay">Delay (e.g. 2h30m)</option><option value="at">At (ISO date/time)</option><option value="daily">Daily (HH:MM)</option><option value="weekly">Weekly (HH:MM)</option></select></label>
         <label class="field"><span>Value</span><input class="field-input" id="sj-value" placeholder="2h30m / 2026-11-29T08:30 / 08:30"/></label>
@@ -2310,11 +2216,22 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       <section class="panel"><div class="panel-head"><div><h2>Scheduled jobs</h2><p>Managed by the app scheduler CLI and API</p></div></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>Job</th><th>Kind</th><th>Models</th><th>Trigger</th><th>Status</th><th>Next run</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">No scheduled jobs.</div></td></tr>'}</tbody></table></div></div></section>
     </div>`;
   }
+  function errorBanner() {
+    const errs = (window.__REF_ERRORS || []);
+    if (!errs.length) return '';
+    const items = errs.slice(-4).map((e) => `<li><code>${esc(e.path)}</code> — ${esc(e.message)}</li>`).join('');
+    return `<div class="notice is-error" role="alert" style="margin-bottom:var(--space-4)">${icon('info')}<span><strong>API request failed.</strong> Only data that could be loaded is shown.<ul style="margin:var(--space-2) 0 0 var(--space-5)">${items}</ul><div style="margin-top:var(--space-2)"><button class="btn btn-secondary btn-sm" type="button" data-action="reload-data">${icon('refresh')} Retry</button></div></span></div>`;
+  }
+  function openInNewTab(url) {
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
   function renderView() {
     const root = $('#view-root');
     const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule };
-    root.innerHTML = (views[state.view] || renderOverview)();
-    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', prism: 'Tool Tests', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule' };
+    root.innerHTML = errorBanner() + ((views[state.view] || renderOverview)());
+    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', prism: 'Image endpoint', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule' };
     $('#crumb-current').textContent = labels[state.view] || 'Overview';
     $$('.nav-item').forEach((el) => {
       const active = el.dataset.view === state.view || (state.view === 'model' && el.dataset.view === 'models');
@@ -2384,7 +2301,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
   function renderPalette(q) {
     const term = q.trim().toLowerCase();
     const list = state.runs.filter((r) => !term || [r.name, modelName(r.modelId), r.tags.join(' '), r.output].join(' ').toLowerCase().includes(term)).slice(0, 8);
-    $('#palette-results').innerHTML = list.length ? list.map((r) => `<button class="palette-item" type="button" data-action="palette-open" data-id="${r.id}">${icon('search')}<span><strong>${esc(r.name)}</strong><small>${esc(modelName(r.modelId))} · ${timeAgo(r.createdAt)}</small></span>${statusPill(r.status)}</button>`).join('') : `<div class="empty">${icon('search')}<h3>No matches</h3><p>Try another term.</p></div>`;
+    $('#palette-results').innerHTML = list.length ? list.map((r) => `<button class="palette-item" type="button" data-action="palette-open" data-id="${esc(r.id)}">${icon('search')}<span><strong>${esc(r.name)}</strong><small>${esc(modelName(r.modelId))} · ${timeAgo(r.createdAt)}</small></span>${statusPill(r.status)}</button>`).join('') : `<div class="empty">${icon('search')}<h3>No matches</h3><p>Try another term.</p></div>`;
   }
   function copyText(text, ok) {
     const showLink = () => {
@@ -2419,7 +2336,8 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const list = filteredRuns();
     if (kind === 'csv') {
       const rows = [['id', 'name', 'model', 'status', 'score', 'decode_tps', 'prefill_tps', 'context', 'latency_ms', 'created_at']].concat(list.map((r) => [r.id, r.name, r.modelId, r.status, r.score ?? '', r.decodeTps, r.prefillTps, r.contextSize, r.latencyMs, r.createdAt.toISOString()]));
-      download(new Blob([rows.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }), 'llm-runs.csv');
+      const _csvSafe = (v) => { const s = String(v); return /^[=+\\-@]/.test(s) ? \"'\" + s : s; };
+       download(new Blob([rows.map((row) => row.map((v) => `\"${_csvSafe(v).replace(/\"/g, '\"\"')}\"`).join(',')).join('\\n')], { type: 'text/csv;charset=utf-8' }), 'llm-runs.csv');
     } else download(new Blob([JSON.stringify({ captured: SYSTEM.captured, models: MODELS, runs: list }, null, 2)], { type: 'application/json' }), 'llm-optimiser-export.json');
     toast('Export ready');
   }
@@ -2428,7 +2346,8 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     const repo = String(state.config.updateRepo || '').trim();
     if (!repo) { toast('Set updateRepo in Configuration first', true); return; }
     try {
-      const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(repo)}/releases/latest`);
+      const parts = String(repo).split('/').map((s) => encodeURIComponent(s.trim())).filter(Boolean);
+      const res = await fetch(`https://api.github.com/repos/${parts.join('/')}/releases/latest`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       state.updateInfo = { tag: data.tag_name, url: data.html_url };
@@ -2458,6 +2377,9 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       }
       case 'schedule-toggle': state.scheduleOpen = !state.scheduleOpen; renderView(); break;
       case 'schedule-submit': {
+        const btn = el;
+        if (btn.disabled) break;
+        btn.disabled = true;
         const trigger = $('#sj-trigger').value;
         const payload = {
           kind: $('#sj-kind').value,
@@ -2470,9 +2392,9 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         if (!payload.models[0] || !payload.trigger.value) { toast('Model and trigger value are required', true); break; }
         window.__REF_ADD_JOB(payload).then(function(r){
           state.scheduleOpen = false;
-          if (r) toast('Job ' + r.id + ' created'); else toast('Could not create job', true);
-          window.__REF_RELOAD_SCHEDULE().then(renderView);
-        });
+          if (r) toast('Job ' + (r.id || '') + ' created'); else toast('Could not create job', true);
+          window.__REF_RELOAD_SCHEDULE().then(function(){ btn.disabled = false; renderView(); });
+        }).catch(function(){ btn.disabled = false; toast('Could not create job', true); });
         break;
       }
       case 'save-settings': {
@@ -2498,6 +2420,16 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
           system_ram_gb: numOrNull('#st-ram'),
           gpu_name: $('#st-gpu').value.trim() || null
         });
+        const q = Number($('#st-quality').value);
+        const bench = Number($('#st-bench').value);
+        const val = Number($('#st-val').value);
+        const timeout = Number($('#st-timeout').value);
+        const port = Number($('#st-port').value);
+        if (!Number.isFinite(q) || q < 0.9 || q > 1) { toast('Quality threshold must be 0.9–1.0', true); break; }
+        if (!Number.isFinite(bench) || bench < 1 || bench > 10) { toast('Benchmark repetitions must be 1–10', true); break; }
+        if (!Number.isFinite(val) || val < 1 || val > 10) { toast('Validation repetitions must be 1–10', true); break; }
+        if (!Number.isFinite(timeout) || timeout < 60 || timeout > 3600) { toast('Timeout must be 60–3600 s', true); break; }
+        if (!Number.isFinite(port) || port < 1 || port > 65535) { toast('Web port must be 1–65535', true); break; }
         const token = $('#st-token').value.trim();
         if (token) payload.api_token = token;
         window.__REF_SAVE_SETTINGS(payload).then(function(r){
@@ -2516,12 +2448,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       case 'open-detail': openDrawer(id); break;
       case 'open-detail-page': {
         const url = detailUrl(id);
-        const w = window.open(url, '_blank', 'noopener');
-        if (!w) {
-          $('#link-url').value = url;
-          $('#link-anchor').href = url;
-          $('#link-dialog').showModal();
-        }
+        openInNewTab(url);
         break;
       }
       case 'copy-detail-link': { const u = $('#link-url').value; if (u) copyText(u, 'Link copied'); break; }
@@ -2588,19 +2515,13 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       case 'copy-artifact-link': {
         const url = state.previewArtifactUrl;
         if (url) copyText(url, 'Link copied');
-        else {
-          const a = artifactById(el.dataset.artifact || state.previewArtifactId);
-          if (a) copyText(artifactUrl(a), 'Link copied');
-        }
         break;
       }
       case 'download-artifact': {
-        const ref = state.previewArtifactUrl
-          ? { name: state.previewArtifactId || 'artifact', url: state.previewArtifactUrl }
-          : artifactById(el.dataset.artifact);
-        if (!ref) break;
+        const url = state.previewArtifactUrl;
+        if (!url) break;
         const anchor = document.createElement('a');
-        anchor.href = ref.url; anchor.download = ref.name;
+        anchor.href = url; anchor.download = state.previewArtifactId || 'artifact';
         document.body.appendChild(anchor); anchor.click(); anchor.remove();
         toast('Download started');
         break;
@@ -2611,8 +2532,8 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         document.body.classList.remove('standalone-mode');
         renderView(); window.scrollTo(0, 0); break;
       }
-      case 'open-model-run': state.sandboxModel = el.dataset.model; state.sandboxRunId = null; $('#nr-model').value = el.dataset.model; openNewRun(); break;
-      case 'toggle-star': { const r = state.runs.find((x) => x.id === id); if (r) { r.favorite = !r.favorite; commit(); toast(r.favorite ? 'Added to favourites' : 'Removed from favourites'); } break; }
+      case 'open-model-run': state.sandboxModel = el.dataset.model; state.sandboxRunId = null; openNewRun({ model: el.dataset.model }); break;
+      case 'toggle-star': { toast('Favourites are stored locally only', true); break; }
       case 'toggle-tidy': state.tidy = !state.tidy; state.selected.clear(); state.tagMenuOpen = false; renderView(); break;
       case 'select-run': {
         if (el.checked) state.selected.add(id); else state.selected.delete(id);
@@ -2634,8 +2555,18 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         break;
       }
       case 'bulk-delete': {
-        const n = state.selected.size; if (!n) break;
-        confirmAction(`Permanently delete ${n} run${n === 1 ? '' : 's'}?`, 'Delete', () => { state.runs = state.runs.filter((r) => !state.selected.has(r.id)); state.selected.clear(); commit(); toast(`Deleted ${n} runs`); });
+        const ids = Array.from(state.selected);
+        if (!ids.length) break;
+        confirmAction(`Permanently delete ${ids.length} run${ids.length === 1 ? '' : 's'} from history?`, 'Delete', async () => {
+          let ok = 0, failed = 0;
+          for (const runId of ids) {
+            const res = await window.__REF_DELETE_RUN(runId);
+            if (res && res.success) ok++; else failed++;
+          }
+          state.selected.clear();
+          await window.__REF_RELOAD();
+          toast(`Deleted ${ok} run${ok === 1 ? '' : 's'}${failed ? ` · ${failed} failed` : ''}`, failed > 0);
+        });
         break;
       }
       case 'clear-filters': state.search = ''; state.modelFilter = 'all'; state.statusFilter = 'all'; state.range = 'all'; renderView(); break;
@@ -2683,11 +2614,11 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       case 'view-compare': state.view = 'compare'; renderView(); window.scrollTo(0, 0); break;
       case 'set-compare-section': state.compareSection = el.dataset.section; state.compareA = null; state.compareB = null; state.compareModelA = null; state.compareModelB = null; renderView(); break;
       case 'set-summary-section': state.summarySection = el.dataset.section; renderView(); break;
-      case 'swap-compare': { const a = state.compareA; state.compareA = state.compareB; state.compareB = a; renderView(); break; }
+      case 'swap-compare': { const a = state.compareA, ma = state.compareModelA; state.compareA = state.compareB; state.compareModelA = state.compareModelB; state.compareB = a; state.compareModelB = ma; renderView(); break; }
       case 'clear-compare': state.compareA = null; state.compareB = null; renderCompareTray(); renderView(); break;
       case 'export-json': exportData('json'); break;
       case 'export-csv': exportData('csv'); break;
-      case 'refresh-system': toast('Snapshot is static — no live backend connected'); break;
+      case 'refresh-system': window.__REF_RELOAD().then(function(){ toast('Snapshot reloaded'); }); break;
       case 'toggle-model': {
         const m = el.dataset.model;
         if (state.loadedModels.has(m)) { state.loadedModels.delete(m); toast('Model unloaded'); }
@@ -2696,7 +2627,7 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
         renderView(); break;
       }
       case 'run-prism': {
-        const list = (window.__REF_PRISM && window.__REF_PRISM.tests) || PRISM_TESTS;
+        const list = (window.__REF_PRISM && window.__REF_PRISM.tests) || [];
         const t = list.find((x) => x.id === el.dataset.test); if (!t) break;
         toast(`Running ${t.name} against Prism…`);
         window.__REF_RUN_PRISM(t.id).then(function(res){
@@ -2709,9 +2640,13 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
       }
       case 'refresh-prism': {
         window.__REF_RELOAD_PRISM().then(function(p){
-          toast(p && p.reachable ? 'Prism is reachable' : 'Prism is not reachable', !(p && p.reachable));
+          toast(p && p.reachable ? 'Image endpoint is reachable' : 'Image endpoint is not reachable', !(p && p.reachable));
           renderView();
         });
+        break;
+      }
+      case 'reload-data': {
+        window.__REF_RELOAD().then(function(){ toast('Data reloaded'); }).catch(function(){ toast('Reload failed', true); });
         break;
       }
       case 'new-run': openNewRun(); break;
@@ -2823,23 +2758,59 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     }
   }
 
-  function openNewRun() {
+  function openNewRun(preselect = {}) {
     const models = MODELS.filter((m) => m.kind === 'chat');
     const modelSel = $('#nr-model');
     modelSel.innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
+    if (preselect.model && models.some((m) => m.id === preselect.model)) modelSel.value = preselect.model;
     const tasks = window.__REF_SANDBOX_TASKS || [];
     const taskSel = $('#nr-task');
     taskSel.innerHTML = tasks.length
       ? tasks.map((t) => `<option value="${esc(t.id)}">${esc(t.title || t.id)}</option>`).join('')
       : '<option value="">No sandbox tasks available</option>';
-    $('#nr-label').value = '';
+    if (preselect.task && tasks.some((t) => t.id === preselect.task)) taskSel.value = preselect.task;
     $('#new-run-dialog').showModal();
+  }
+
+  const pollingJobs = new Set();
+  async function pollJob(jobId) {
+    if (pollingJobs.has(jobId)) return;
+    pollingJobs.add(jobId);
+    const meta = activeJobs[jobId] || { model: '', task: '' };
+    let failures = 0;
+    for (let i = 0; i < 120; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const job = await window.__REF_SANDBOX_JOB(jobId);
+      if (!job) { if (++failures >= 3) break; continue; }
+      failures = 0;
+      if (job.status === 'pending' || job.status === 'running') continue;
+      delete activeJobs[jobId];
+      saveJSON('llm-optimiser-jobs', activeJobs);
+      await window.__REF_RELOAD();
+      const candidates = state.runs.filter((r) => r.sandbox && r.modelId === meta.model && r.name === meta.task)
+        .sort((a, b) => b.createdAt - a.createdAt);
+      if (state.view === 'sandbox') {
+        if (meta.model) state.sandboxModel = meta.model;
+        if (candidates[0]) state.sandboxRunId = candidates[0].id;
+        renderView();
+      }
+      const score = job.result && job.result.final_score != null ? (Number(job.result.final_score) * 100).toFixed(1) : 'n/a';
+      toast(
+        job.status === 'completed'
+          ? `Run finished — score ${score}`
+          : `Run failed: ${job.error || 'unknown error'}`,
+        job.status === 'failed'
+      );
+      pollingJobs.delete(jobId);
+      return;
+    }
+    pollingJobs.delete(jobId);
+    toast('Run is still in progress — refresh the page later', true);
   }
 
   async function submitNewRun() {
     const task = $('#nr-task').value, model = $('#nr-model').value;
     if (!task || !model) { toast('Choose a model and a sandbox task', true); return; }
-    const label = $('#nr-label').value.trim();
     const reasoning = ($('#nr-reasoning').value || 'off').trim();
     const btn = $('#nr-submit');
     btn.disabled = true; btn.textContent = 'Starting…';
@@ -2847,29 +2818,12 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
     btn.disabled = false; btn.textContent = 'Start run';
     if (!started || !started.job_id) { toast('Could not start the run — backend error', true); return; }
     $('#new-run-dialog').close();
-    toast(`Real sandbox run started: ${label || task}`, false);
-    (async function follow(jobId) {
-      for (let i = 0; i < 80; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-        const job = await window.__REF_SANDBOX_JOB(jobId);
-        if (!job || job.status === 'pending' || job.status === 'running') continue;
-        await window.__REF_RELOAD();
-        state.view = 'sandbox';
-        state.sandboxModel = model;
-        const candidates = state.runs.filter((r) => r.sandbox && r.modelId === model && r.name === task)
-          .sort((a, b) => b.createdAt - a.createdAt);
-        state.sandboxRunId = candidates[0] ? candidates[0].id : null;
-        renderView();
-        toast(
-          job.status === 'completed'
-            ? `Run finished — score ${job.result && job.result.final_score != null ? job.result.final_score.toFixed(2) : 'n/a'}`
-            : `Run failed: ${job.error || 'unknown error'}`,
-          job.status === 'failed'
-        );
-        return;
-      }
-      toast('Run is still in progress — refresh the page later', true);
-    })(started.job_id);
+    toast(`Real sandbox run started: ${task}`, false);
+    if (!activeJobs[started.job_id]) {
+      activeJobs[started.job_id] = { model, task, startedAt: Date.now() };
+      saveJSON('llm-optimiser-jobs', activeJobs);
+    }
+    pollJob(started.job_id);
   }
 
   function bindEvents() {
@@ -2991,11 +2945,21 @@ h1, h2, h3, h4 { font-family: var(--font-body); letter-spacing: -.01em; }
   };
   function applyRefData() {
     MODELS = window.__REF_MODELS || MODELS;
+    // Union models with any model referenced by runs, so a removed model still
+    // shows under its own name instead of being relabelled as the first model.
+    const seen = new Set(MODELS.map((m) => m.id));
+    (window.__REF_RUNS || []).forEach((r) => {
+      if (r.modelId && !seen.has(r.modelId)) {
+        seen.add(r.modelId);
+        MODELS.push({ id: r.modelId, name: r.modelId, label: r.modelId, chart: r.modelId, color: MODEL_FALLBACK_COLORS[MODELS.length % MODEL_FALLBACK_COLORS.length], kind: 'chat', params: '—', quant: '—', context: null, sizeBytes: null });
+      }
+    });
     SYSTEM = window.__REF_SYSTEM || SYSTEM;
     state.runs = window.__REF_RUNS || state.runs;
     state.loadedModels = new Set((window.__REF_LOADED || []).map((x) => x.id));
     state.loadedSig = (window.__REF_LOADED || []).map((x) => x.id).sort().join('|');
     renderView();
+    Object.keys(activeJobs).forEach((jobId) => pollJob(jobId));
   }
   window.__REF_RELOAD = async function () {
     await window.__REF_LOAD();
