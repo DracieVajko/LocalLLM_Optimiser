@@ -288,6 +288,10 @@ RESEARCH_TASK = SandboxTask(
         "how should the conflicting Q3/Q4 speed claim be resolved? "
         "Cite every claim by source name. If the sources do not answer "
         "something, say so explicitly.\n\n"
+        "Format your answer as clean Markdown: use '#' headings for the three "
+        "questions, bullet lists ('- ') for claims under each heading, and "
+        "**bold** for source names in citations. Do not wrap the answer in a "
+        "markdown code fence.\n\n"
         "SOURCE DOCUMENTS:\n"
         "--- primary_official ---\n{primary_official}\n\n"
         "--- technical_secondary ---\n{technical_secondary}\n\n"
@@ -297,6 +301,8 @@ RESEARCH_TASK = SandboxTask(
         "END OF SOURCES.\n"
     ).format(**RESEARCH_PACKAGE),
     checks=[
+        SandboxCheck("has_markdown_headings", "regex", r"#{1,3}\s+\w", weight=1.5, critical=True),
+        SandboxCheck("has_bullet_lists", "regex", r"(^|\n)\s*[-*]\s+\S", weight=1.5),
         SandboxCheck("cites_primary", "regex", r"primary_official", weight=2.0, critical=True),
         SandboxCheck("cites_technical", "regex", r"technical_secondary", weight=1.5),
         SandboxCheck("cites_conflicting", "regex", r"conflicting_source", weight=1.0),
