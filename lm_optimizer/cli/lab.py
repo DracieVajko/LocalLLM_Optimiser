@@ -1268,7 +1268,7 @@ def _run_sandbox_one(
                         )
                         b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
                         images = [f"data:{mime};base64,{b64}"]
-                return await _chat(
+                produced = await _chat(
                     client,
                     lease.model,
                     prompt,
@@ -1276,6 +1276,30 @@ def _run_sandbox_one(
                     reasoning=reasoning,
                     images=images,
                 )
+                # Continuation: if the reply looks truncated, keep asking.
+                max_cont = 3
+                for _ in range(max_cont):
+                    if produced.strip().endswith("</html>") or produced.strip().endswith("```"):
+                        break
+                    if not produced.strip():
+                        break
+                    try:
+                        extra = await _chat(
+                            client,
+                            lease.model,
+                            "Continue the previous response from exactly where it "
+                            "stopped. Output ONLY the remaining code/text, no "
+                            "repetition. Previous output ended with:\n" + produced[-200:],
+                            definition.max_output_tokens,
+                            reasoning=reasoning,
+                            images=None,
+                        )
+                        if not extra.strip():
+                            break
+                        produced = produced + extra
+                    except Exception:
+                        break
+                return produced
 
             try:
                 return await runner.run_async(_generate)
