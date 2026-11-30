@@ -1154,6 +1154,7 @@ def _run_sandbox_one(
     image_description: str = "",
     blender: str = "",
     watchdog_priority: bool = False,
+    min_speed: float = 1.0,
 ) -> dict:
     """Execute one sandbox task for one model and return the result dict."""
     from dataclasses import replace as _replace
@@ -1195,10 +1196,15 @@ def _run_sandbox_one(
     model_slug = (model or "none").replace("/", "_").replace(":", "_").replace(" ", "_")
     base_dir = Path("results") / "sandbox" / task_id
     workdir = base_dir / f"{stamp}_{model_slug}"
+    if min_speed and min_speed > 0:
+        calc_timeout = definition.max_output_tokens / min_speed + 900.0
+        effective_timeout = max(definition.timeout_s, calc_timeout)
+    else:
+        effective_timeout = definition.timeout_s
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
-        timeout_s=definition.timeout_s,
+        timeout_s=effective_timeout,
         allowed_executables=definition.allowed_executables,
     )
     runner = SandboxRunner(
@@ -1378,6 +1384,9 @@ def sandbox(
         "--kv-quant",
         help="KV-cache quantization you set in LM Studio (q4|q5|q8|f16). Label only.",
     ),
+    min_speed: float = typer.Option(
+        1.0, "--min-speed", help="Minimum expected tok/s for timeout calc (0 = use task default)"
+    ),
     threads: str = typer.Option(
         "",
         "--threads",
@@ -1420,19 +1429,20 @@ def sandbox(
         custom_prompt = build_minecraft_prompt(scene)
     try:
         payload = _run_sandbox_one(
-            task,
-            model,
-            custom_prompt=custom_prompt,
-            context_length=context_length,
-            reasoning=reasoning,
-            origin=origin,
-            kv_quant=kv_quant or None,
-            threads=threads or None,
-            image=image,
-            image_description=image_description,
-            blender=blender,
-            watchdog_priority=watchdog_priority,
-        )
+        task,
+        model,
+        custom_prompt=custom_prompt,
+        context_length=context_length,
+        reasoning=reasoning,
+        origin=origin,
+        kv_quant=kv_quant or None,
+        threads=threads or None,
+        image=image,
+        image_description=image_description,
+        blender=blender,
+        watchdog_priority=watchdog_priority,
+        min_speed=min_speed,
+    )
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         sys.exit(2)
@@ -1760,6 +1770,9 @@ def sandbox_matrix(
         "--reasoning",
         help="Reasoning level: off|on|low|medium|high|xhigh|default",
     ),
+    min_speed: float = typer.Option(
+        1.0, "--min-speed", help="Minimum expected tok/s for timeout calc (0 = use task default)"
+    ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print the matrix without running anything"
     ),
@@ -1905,6 +1918,9 @@ def bakeoff(
         "--kv-quant",
         help="KV-cache quantization you set in LM Studio (q4|q5|q8|f16). Label only.",
     ),
+    min_speed: float = typer.Option(
+        1.0, "--min-speed", help="Minimum expected tok/s for timeout calc (0 = use task default)"
+    ),
     threads: str = typer.Option(
         "",
         "--threads",
@@ -1990,10 +2006,15 @@ def score_report(
         / task
         / _dt.now().strftime("%Y%m%d_%H%M%S")
     )
+    if min_speed and min_speed > 0:
+        calc_timeout = definition.max_output_tokens / min_speed + 900.0
+        effective_timeout = max(definition.timeout_s, calc_timeout)
+    else:
+        effective_timeout = definition.timeout_s
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
-        timeout_s=definition.timeout_s,
+        timeout_s=effective_timeout,
         allowed_executables=definition.allowed_executables,
     )
     runner = SandboxRunner(
