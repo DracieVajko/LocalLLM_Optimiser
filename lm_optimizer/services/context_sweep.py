@@ -174,6 +174,7 @@ async def sweep(
 async def refine_retrieval(
     probe: Callable[[int, float], Awaitable[dict]],
     max_ctx: int,
+    min_ctx: int = 2048,
     step: int = 1024,
     max_probes: int = 12,
     fill_ratios: tuple[float, ...] = (0.1, 0.5, 0.9),
@@ -195,10 +196,10 @@ async def refine_retrieval(
                 return False
         return True
 
-    lo, hi = 0, int(max_ctx)
+    lo, hi = max(1, int(min_ctx)), int(max_ctx)
     # Exponential search upward for the first failure.
-    if await _check(lo or step):
-        last_pass = lo or step
+    if await _check(lo):
+        last_pass = lo
         # Double until failure or cap.
         probe_ctx = last_pass * 2
         first_fail = None
@@ -217,7 +218,7 @@ async def refine_retrieval(
                 "probes": probes,
             }
     else:
-        return {"max_retrieval_context": None, "failed_boundary": lo or step, "probes": probes}
+        return {"max_retrieval_context": None, "failed_boundary": lo, "probes": probes}
 
     # Bisect between last pass and first fail.
     while first_fail - last_pass > step and len(probes) < max_probes * 3:

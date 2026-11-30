@@ -4628,7 +4628,7 @@ def ctx(
     model: str = typer.Argument(..., help="Model ID to probe"),
     min_context: int = typer.Option(2048, "--min-context", help="Minimum context"),
     max_context: int = typer.Option(65536, "--max-context", help="Maximum context"),
-    step: int = typer.Option(1000, "--step", help="Refinement granularity (500/1000)"),
+    step: int = typer.Option(1000, "--step", help="Refinement granularity (e.g. 500/1000/1024/2048)"),
     factor: float = typer.Option(
         2.0, "--factor", help="Geometric growth factor (1.5 for spec-compliant bracketing)"
     ),
@@ -4689,8 +4689,8 @@ def ctx(
 
     setup_logging()
 
-    if step not in (500, 1000):
-        console.print("[red]Invalid --step (use 500 or 1000)[/red]")
+    if step < 128 or step > 8192:
+        console.print("[red]Invalid --step (use 128-8192, e.g. 500/1000/1024)[/red]")
 
         sys.exit(2)
 
@@ -4971,7 +4971,8 @@ def ctx(
                             log_best_effort("best-effort operation failed", exc)
 
                 rr = await _refine_retrieval(
-                    _retrieval_probe, cap, step=step, fill_ratios=(0.1, 0.5, 0.9)
+                    _retrieval_probe, cap, min_ctx=min_context, step=step,
+                    fill_ratios=(0.1, 0.5, 0.9)
                 )
                 console.print(
                     f"\nMax retrieval-passing context: {rr['max_retrieval_context']}"

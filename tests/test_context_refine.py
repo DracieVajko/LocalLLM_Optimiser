@@ -30,7 +30,7 @@ async def test_refine_finds_exact_boundary():
     # Every context that passed retrieval was checked at all three fill depths.
     from collections import Counter
     by_ctx = Counter(ctx for ctx, _ in calls)
-    assert by_ctx[1024] == 3  # a passing context must be fully checked
+    assert by_ctx[2048] == 3  # a passing context must be fully checked (min_ctx default 2048)
 
 
 @pytest.mark.asyncio
