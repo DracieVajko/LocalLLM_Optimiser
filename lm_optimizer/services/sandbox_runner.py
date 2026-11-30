@@ -1086,6 +1086,22 @@ async def run_manual_prompt(
     }
 
 
+def _looks_complete(text: str, task) -> bool:
+    """Heuristic: does the model output look finished?"""
+    t = (text or "").strip()
+    if not t:
+        return False
+    low = t.lower()
+    # Web/HTML tasks should end with a closing html tag.
+    if getattr(task, "kind", None) is not None and str(task.kind.value).lower() in ("web",):
+        return "</html>" in low
+    # Code tasks should end with a closing fence.
+    if "```" in t:
+        return t.count("```") >= 2
+    # Text tasks: accept any non-empty ending.
+    return len(t) > 50
+
+
 async def run_sandbox_task(
     client,
     model_id: str,
@@ -1182,7 +1198,38 @@ async def run_sandbox_task(
                 if not choices:
                     return ""
                 message = choices[0].get("message") or {}
-                return str(message.get("content") or "")
+                produced = str(message.get("content") or "")
+                # Continuation: if the reply looks truncated (no closing tag /
+                # fence), keep asking the model to continue until it finishes or
+                # we hit a small cap. This works around tight output-token limits
+                # on slow local models.
+                max_continuations = 3
+                for _ in range(max_continuations):
+                    if _looks_complete(produced, task):
+                        break
+                    try:
+                        cont = await client.chat_completion(
+                            model=model_id,
+                            input_text=(
+                                "Continue the previous response from exactly where "
+                                "it stopped. Output ONLY the remaining code/text, "
+                                "no repetition of what was already written. "
+                                "Previous output ended with:\n" + produced[-200:]
+                            ),
+                            temperature=temperature,
+                            max_output_tokens=max_output_tokens,
+                        )
+                        cont_choices = cont.get("choices") or []
+                        if not cont_choices:
+                            break
+                        cont_msg = cont_choices[0].get("message") or {}
+                        cont_text = str(cont_msg.get("content") or "")
+                        if not cont_text.strip():
+                            break
+                        produced = produced + cont_text
+                    except Exception:
+                        break
+                return produced
 
             result = await runner.run_async(_generate)
             out = {
