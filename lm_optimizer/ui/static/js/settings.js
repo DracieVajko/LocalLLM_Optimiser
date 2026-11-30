@@ -1,7 +1,7 @@
 // LM Studio Auto Optimizer - Settings Page
 
-import { API } from './api.js?v=35';
-import { UI } from './ui.js?v=35';
+import { API } from './api.js?v=36';
+import { UI } from './ui.js?v=36';
 
 const SettingsPage = {
     state: {

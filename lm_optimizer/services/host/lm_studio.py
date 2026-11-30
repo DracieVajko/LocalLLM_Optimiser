@@ -139,10 +139,16 @@ class LMStudioClient:
         base_url: str | None = None,
         timeout: float | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        ram_watchdog_enabled: bool = True,
+        ram_watchdog_threshold_pct: float = 0.95,
     ):
         self.base_url = (base_url or config.lm_studio.base_url).rstrip("/")
         self.timeout = timeout or config.lm_studio.timeout
         self._transport = transport
+        self._ram_watchdog_enabled = bool(ram_watchdog_enabled)
+        self._ram_watchdog_threshold = float(ram_watchdog_threshold_pct)
+        self._watchdog = None
+        self._watchdog_triggered = False
         self._client: httpx.AsyncClient | None = None
         self._capabilities: LMStudioCapabilities | None = None
         self._models_cache: list[ModelIdentity] = []
@@ -152,6 +158,8 @@ class LMStudioClient:
         # full range). Skips only values already proven rejected server-side.
         self._bad_reasoning_values: dict[str, set[str]] = {}
         self._echo_probed: bool = False
+        self._watchdog = None
+        self._watchdog_triggered = False
 
     async def __aenter__(self) -> "LMStudioClient":
         await self.connect()
@@ -199,6 +207,7 @@ class LMStudioClient:
         )
 
     async def close(self) -> None:
+        self._stop_ram_watchdog()
         """Close the client connection."""
         if self._client:
             await self._client.aclose()
@@ -591,6 +600,7 @@ class LMStudioClient:
                 logger.warning(
                     "Requested vs applied mismatch", model=model_id, mismatches=mismatches
                 )
+            self._start_ram_watchdog()
             return LoadModelResult(
                 success=True,
                 identifier=identifier,
@@ -635,6 +645,7 @@ class LMStudioClient:
             model=model_id,
             identifier=identifier,
         )
+        self._start_ram_watchdog()
         return LoadModelResult(
             success=True,
             identifier=identifier,
@@ -683,6 +694,7 @@ class LMStudioClient:
         except Exception:
             return False
 
+        self._stop_ram_watchdog()
         if model_id and model_id in self._loaded_models:
             del self._loaded_models[model_id]
         else:
@@ -691,6 +703,42 @@ class LMStudioClient:
                 if iid == identifier:
                     del self._loaded_models[mid]
         return True
+
+    def _start_ram_watchdog(self) -> None:
+        if not self._ram_watchdog_enabled or self._ram_watchdog_threshold <= 0:
+            return
+        self._stop_ram_watchdog()
+        try:
+            from lm_optimizer.services.ram_watchdog import RamWatchdog
+        except Exception:
+            return
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            return
+
+        def _trigger() -> None:
+            self._watchdog_triggered = True
+            try:
+                asyncio.run_coroutine_threadsafe(self.unload_all(), loop)
+            except Exception:
+                pass
+
+        wd = RamWatchdog(
+            threshold_pct=self._ram_watchdog_threshold,
+            enabled=True,
+            on_trigger=_trigger,
+        )
+        wd.start()
+        self._watchdog = wd
+
+    def _stop_ram_watchdog(self) -> None:
+        if self._watchdog is not None:
+            try:
+                self._watchdog.stop()
+            except Exception:
+                pass
+            self._watchdog = None
 
     async def unload_all(self) -> dict[str, bool]:
         """Unload all currently loaded models (server state wins)."""

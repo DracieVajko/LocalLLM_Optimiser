@@ -49,7 +49,19 @@ async def create_backend_client(
     resolved = normalize_provider(provider)
 
     if resolved == "lm-studio":
-        client = LMStudioClient(base_url=base_url)
+        try:
+            from lm_optimizer.database.repositories import settings_repo
+            s = settings_repo.get_all()
+            wd_enabled = str(s.get("ram_watchdog_enabled", {}).get("value", "1")).lower() in ("1", "true", "yes")
+            wd_threshold = float(s.get("ram_watchdog_threshold_pct", {}).get("value", "0.95") or 0.95)
+        except Exception:
+            wd_enabled = True
+            wd_threshold = 0.95
+        client = LMStudioClient(
+            base_url=base_url,
+            ram_watchdog_enabled=wd_enabled,
+            ram_watchdog_threshold_pct=wd_threshold,
+        )
         await client.connect(echo_probe=echo_probe)
         return client
 

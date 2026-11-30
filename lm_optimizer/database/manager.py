@@ -221,6 +221,8 @@ class DatabaseManager:
             "default_benchmark_repetitions": "3",
             "default_validation_repetitions": "5",
             "auto_unload_after_tests": "1",
+            "ram_watchdog_enabled": "1",
+            "ram_watchdog_threshold_pct": "0.95",
             "timeout_seconds": "300",
         }
         for key, value in defaults.items():

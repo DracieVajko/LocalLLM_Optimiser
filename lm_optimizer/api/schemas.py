@@ -313,6 +313,8 @@ class SettingsSchema(BaseModel):
     default_benchmark_repetitions: int = 3
     default_validation_repetitions: int = 5
     auto_unload_after_tests: bool = True
+    ram_watchdog_enabled: bool = True
+    ram_watchdog_threshold_pct: float = 0.95
     timeout_seconds: int = 300
     gpu_vram_gb: float | None = None
     system_ram_gb: float | None = None
