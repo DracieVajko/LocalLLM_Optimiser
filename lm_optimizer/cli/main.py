@@ -4658,6 +4658,16 @@ def ctx(
         "--retrieval/--no-retrieval",
         help="Validate needle retrieval on the largest stable rung (spec 8.6)",
     ),
+    refine_retrieval: bool = typer.Option(
+        False,
+        "--refine-retrieval",
+        help="Binary-search the max context where retrieval passes at 10/50/90% fill",
+    ),
+    max_search: int | None = typer.Option(
+        None,
+        "--max-search",
+        help="Upper bound for retrieval refinement (default: model context limit)",
+    ),
     detailed_fill: bool = typer.Option(
         False,
         "--detailed-fill",
@@ -4903,6 +4913,70 @@ def ctx(
 
                             except Exception as exc:
                                 log_best_effort("best-effort operation failed", exc)
+
+            # --- Optional: refine the max context where retrieval actually passes ---
+            if refine_retrieval:
+                from lm_optimizer.services.context_explorer import (
+                    build_filler,
+                    build_needles,
+                    score_retrieval,
+                )
+                from lm_optimizer.services.context_sweep import (
+                    refine_retrieval as _refine_retrieval,
+                )
+
+                cap = max_search or (model_info.context_limit or max_context)
+                console.print(
+                    f"\n[dim]Refining max retrieval-passing context up to {cap} "
+                    f"(fill 10/50/90%)[/dim]"
+                )
+
+                async def _retrieval_probe(ctx_len: int, fill_ratio: float) -> dict:
+                    filler_tokens = max(256, int(ctx_len * fill_ratio))
+                    filler = build_filler(filler_tokens, kind="mixed", seed=42)
+                    needles = build_needles(filler)
+                    if not needles:
+                        return {"ok": False, "retrieval": False, "error": "no needles"}
+                    needle = needles[-1]
+                    cfg = LoadConfiguration(
+                        context_length=ctx_len,
+                        gpu_ratio=gpu_ratio,
+                        flash_attention=flash,
+                        offload_kv_cache_to_gpu=kv_gpu,
+                        eval_batch_size=batch,
+                    )
+                    ok_load, _i, _l, _ch, _ap, err = await svc._channel_load(model, cfg)
+                    if not ok_load:
+                        return {"ok": False, "retrieval": False, "error": str(err)[:160]}
+                    try:
+                        prompt = needle.prompt + "\n\n" + needle.question
+                        response = await client.chat_completion(
+                            model=model,
+                            input_text=prompt,
+                            temperature=0.0,
+                            max_output_tokens=64,
+                        )
+                        text = ""
+                        choices = response.get("choices") or []
+                        if choices:
+                            text = choices[0].get("message", {}).get("content", "")
+                        passed = score_retrieval(text, needle.key)
+                        return {"ok": True, "retrieval": passed, "answer": text[:120]}
+                    except Exception as e:  # noqa: BLE001
+                        return {"ok": False, "retrieval": False, "error": str(e)[:160]}
+                    finally:
+                        try:
+                            await svc.ensure_unloaded(model)
+                        except Exception as exc:
+                            log_best_effort("best-effort operation failed", exc)
+
+                rr = await _refine_retrieval(
+                    _retrieval_probe, cap, step=step, fill_ratios=(0.1, 0.5, 0.9)
+                )
+                console.print(
+                    f"\nMax retrieval-passing context: {rr['max_retrieval_context']}"
+                )
+                console.print(f"Failed boundary: {rr['failed_boundary']}")
 
             if quality_rungs > 0:
                 if not 0 <= warmup_runs <= 5:

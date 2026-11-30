@@ -171,6 +171,70 @@ async def sweep(
     }
 
 
+async def refine_retrieval(
+    probe: Callable[[int, float], Awaitable[dict]],
+    max_ctx: int,
+    step: int = 1024,
+    max_probes: int = 12,
+    fill_ratios: tuple[float, ...] = (0.1, 0.5, 0.9),
+) -> dict:
+    """Binary-search the largest context where retrieval passes.
+
+    `probe(ctx, fill_ratio)` must return {"ok": bool, "retrieval": bool, ...}.
+    A context is a retrieval PASS only when it loads AND the needle is found
+    at every requested fill depth. Bisection narrows between the last passing
+    and first failing context at `step` granularity.
+    """
+    probes: list[dict] = []
+
+    async def _check(ctx: int) -> bool:
+        for ratio in fill_ratios:
+            res = await probe(ctx, ratio)
+            probes.append({"ctx": ctx, "fill": ratio, **res})
+            if not (res.get("ok") and res.get("retrieval")):
+                return False
+        return True
+
+    lo, hi = 0, int(max_ctx)
+    # Exponential search upward for the first failure.
+    if await _check(lo or step):
+        last_pass = lo or step
+        # Double until failure or cap.
+        probe_ctx = last_pass * 2
+        first_fail = None
+        while probe_ctx <= hi and len(probes) < max_probes * 3:
+            if await _check(probe_ctx):
+                last_pass = probe_ctx
+                probe_ctx *= 2
+            else:
+                first_fail = probe_ctx
+                break
+        if first_fail is None:
+            # All checked contexts passed up to cap.
+            return {
+                "max_retrieval_context": min(last_pass, hi),
+                "failed_boundary": None,
+                "probes": probes,
+            }
+    else:
+        return {"max_retrieval_context": None, "failed_boundary": lo or step, "probes": probes}
+
+    # Bisect between last pass and first fail.
+    while first_fail - last_pass > step and len(probes) < max_probes * 3:
+        cand = _mid(last_pass, first_fail, step)
+        if cand <= last_pass or cand >= first_fail:
+            break
+        if await _check(cand):
+            last_pass = cand
+        else:
+            first_fail = cand
+    return {
+        "max_retrieval_context": last_pass,
+        "failed_boundary": first_fail,
+        "probes": probes,
+    }
+
+
 def pick_quality_rungs(report: dict, n: int) -> list[int]:
     """Top-N empirically stable contexts, descending (for quality suites).
 
