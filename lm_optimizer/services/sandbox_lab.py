@@ -884,6 +884,128 @@ DEEP_RESEARCH_AGENT_TASK = SandboxTask(
 )
 
 
+# --- 13.x Chaos notes: reformat unstructured text -----------------------------
+
+CHAOS_NOTES_PROMPT = (
+    "You are an expert note-taker. Below is a chaotic, unstructured block of "
+    "notes, thoughts, code snippets, and TODOs dumped without any order. Your "
+    "job is to ORGANIZE them into clean, structured sections WITHOUT losing "
+    "any information. Do not summarize or drop anything.\n\n"
+    "RAW NOTES:\n"
+    "TODO fix login bug maybe related to session expiry?? ask alice about the "
+    "deadline for Q3 report, also need to update docs, the deploy script failed "
+    "last night at 2am, error was 'connection refused' on port 5432, remind "
+    "bob about the meeting on friday, the new feature for export needs testing, "
+    "idea: add dark mode toggle, bug: search returns duplicate results when "
+    "query has spaces, need to check if the API rate limit is 100 or 200 "
+    "requests per minute, meeting notes from tuesday: decided to move release "
+    "to next week, alice wants the dashboard by Q3 end, bob said demo by friday, "
+    "also the export button is broken, todo: write unit tests for parser, "
+    "reminder: backup database before deploy, note: python 3.11 required for "
+    "new features, the staging server is at 10.0.0.5, password rotation due "
+    "next month.\n\n"
+    "Output the organized notes as clean Markdown with these sections (use "
+    "exactly these headings):\n"
+    "# Summary\n"
+    "# Action Items (TODOs)\n"
+    "# Decisions\n"
+    "# Bugs\n"
+    "# Ideas\n"
+    "# Technical Notes\n"
+    "# Reminders\n\n"
+    "Under each heading use bullet lists ('- '). Preserve ALL information from "
+    "the raw notes. Do not invent new facts. Output only the organized notes, "
+    "no markdown code fence."
+)
+
+CHAOS_NOTES_TASK = SandboxTask(
+    id="chaos_notes",
+    kind=SandboxTaskKind.TEXT,
+    title="Chaos notes -> structured (no info loss)",
+    prompt=CHAOS_NOTES_PROMPT,
+    checks=[
+        SandboxCheck("has_headings", "regex", r"#{1,3}\s+\w", weight=2.0, critical=True),
+        SandboxCheck("has_bullet_lists", "regex", r"(^|\n)\s*[-*]\s+\S", weight=2.0, critical=True),
+        SandboxCheck("preserves_login_bug", "regex", r"login", weight=1.0, critical=True),
+        SandboxCheck("preserves_deploy", "regex", r"deploy", weight=1.0),
+        SandboxCheck("preserves_alice", "regex", r"alice|Alice", weight=1.0),
+        SandboxCheck("preserves_bob", "regex", r"bob|Bob", weight=1.0),
+        SandboxCheck("preserves_q3", "regex", r"Q3", weight=1.0),
+        SandboxCheck("preserves_port", "regex", r"5432|port", weight=1.0),
+        SandboxCheck("preserves_rate_limit", "regex", r"100|200", weight=1.0),
+        SandboxCheck("preserves_staging", "regex", r"10\.0\.0\.5|staging", weight=1.0),
+        SandboxCheck("preserves_python", "regex", r"python|3\.11", weight=1.0),
+        SandboxCheck("no_data_loss", "min_words", 60, weight=2.0, critical=True),
+        SandboxCheck("no_markdown_fence", "regex", r"```", weight=1.0, negate=True),
+    ],
+    max_repair_attempts=1,
+    timeout_s=240.0,
+    max_output_tokens=2048,
+    network_allowed=False,
+    allowed_executables=(),
+    artifacts=("notes.txt",),
+)
+
+
+# --- 13.x Security code review: find the vulnerability ----------------------
+
+SECURITY_CODE_PROMPT = (
+    "You are a security reviewer. Review the following Python code and identify "
+    "the security vulnerability. Explain the risk and provide a fixed version.\n\n"
+    "CODE:\n"
+    "```python\n"
+    "import os\n"
+    "import subprocess\n\n"
+    "def run_backup(filename, dest_dir):\n"
+    "    # Build the backup command\n"
+    "    cmd = 'tar -czf ' + dest_dir + '/backup.tar.gz ' + filename\n"
+    "    os.system(cmd)\n"
+    "    return True\n\n"
+    "def get_user_profile(user_id):\n"
+    "    query = 'SELECT * FROM users WHERE id = ' + user_id\n"
+    "    return db.execute(query)\n\n"
+    "def render_template(user_input):\n"
+    "    template = '<h1>Hello ' + user_input + '</h1>'\n"
+    "    return template\n\n"
+    "def read_file(path):\n"
+    "    with open('/var/data/' + path, 'r') as f:\n"
+    "        return f.read()\n"
+    "```\n\n"
+    "Identify ALL security vulnerabilities in this code. For each:\n"
+    "1. Name the vulnerability type (e.g., Command Injection, SQL Injection, XSS, Path Traversal).\n"
+    "2. Explain the risk.\n"
+    "3. Provide a fixed version of the code.\n\n"
+    "Output format: Markdown with headings for each vulnerability, bullet lists "
+    "for details, and a '## Fixed Code' section with the corrected Python. "
+    "Do not wrap in a code fence except for the fixed code block."
+)
+
+SECURITY_CODE_TASK = SandboxTask(
+    id="security_code_review",
+    kind=SandboxTaskKind.TEXT,
+    title="Security code review (find vulnerabilities)",
+    prompt=SECURITY_CODE_PROMPT,
+    checks=[
+        SandboxCheck("has_command_injection", "regex", r"(command\s*injection|os\.system|shell\s*injection)", weight=2.0, critical=True),
+        SandboxCheck("has_sql_injection", "regex", r"(sql\s*injection|sql\s*query|concatenat.*sql|unsanitized.*query|sql.*string)", weight=2.0, critical=True),
+        SandboxCheck("has_xss", "regex", r"(xss|cross.site.script|cross.site|script\s*injection|html\s*injection|template\s*injection)", weight=1.5),
+        SandboxCheck("has_path_traversal", "regex", r"(path\s*traversal|directory traversal|path\s*injection|file\s*path|traversal)", weight=1.5),
+        SandboxCheck("has_explanation", "regex", r"(risk|danger|attack|exploit|vulnerab)", weight=1.0),
+        SandboxCheck("has_fixed_code", "regex", r"(fixed|corrected|secure|subprocess|parameterized|escape|sanitize)", weight=1.5),
+        SandboxCheck("uses_subprocess", "regex", r"(subprocess|shlex|sanitize|shell=False|exec\()", weight=1.0),
+        SandboxCheck("uses_parameterized", "regex", r"(parameterized|placeholder|%s|\?|execute\(|bind\()", weight=1.0),
+        SandboxCheck("has_headings", "regex", r"#{1,3}\s+\w", weight=1.0),
+        SandboxCheck("min_length", "min_words", 80, weight=1.0, critical=True),
+    ],
+    max_repair_attempts=1,
+    timeout_s=240.0,
+    max_output_tokens=2048,
+    network_allowed=False,
+    allowed_executables=(),
+    artifacts=("review.txt",),
+)
+
+
 SANDBOX_TASKS: dict[str, SandboxTask] = {
     t.id: t
     for t in (
@@ -892,6 +1014,8 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
         BLENDER_CITY_TASK,
         EMAIL_TASK,
         CALENDAR_TASK,
+        CHAOS_NOTES_TASK,
+        SECURITY_CODE_TASK,
                                     MINECRAFT_WORLD_TASK,
             VISION_DESCRIBE_TASK,
         MULTILINGUAL_TASK,

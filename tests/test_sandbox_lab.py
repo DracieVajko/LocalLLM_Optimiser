@@ -36,7 +36,8 @@ def test_all_sandbox_tasks_exist():
         "vision_dense_market_street",
         "vision_dense_city_traffic",
         "vision_ui_confluence_page",
-        "language_puzzle",
+        "chaos_notes",
+        "security_code_review",
     }
     kinds = {t.kind for t in SANDBOX_TASKS.values()}
     assert kinds == {
