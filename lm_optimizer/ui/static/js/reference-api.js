@@ -293,9 +293,10 @@
     }, 10000);
   };
 
-  window.__REF_START_SANDBOX_RUN = async function (task, model, reasoning) {
+  window.__REF_START_SANDBOX_RUN = async function (task, model, reasoning, minSpeed) {
     return req('/api/lab/sandbox-run', 'POST', {
-      task: task, model: model, reasoning: reasoning || 'off'
+      task: task, model: model, reasoning: reasoning || 'off',
+      min_speed: (minSpeed == null ? (window.__REF_SETTINGS && window.__REF_SETTINGS.min_speed_tok_s) : minSpeed) || 1.0
     });
   };
 

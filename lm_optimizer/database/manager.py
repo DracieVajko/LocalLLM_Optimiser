@@ -223,6 +223,7 @@ class DatabaseManager:
             "auto_unload_after_tests": "1",
             "ram_watchdog_enabled": "1",
             "ram_watchdog_threshold_pct": "0.95",
+            "vision_model": "",
             "timeout_seconds": "300",
         }
         for key, value in defaults.items():

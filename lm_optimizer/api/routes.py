@@ -3208,6 +3208,8 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     reasoning = str(payload.get("reasoning") or "off")
 
+    min_speed = float(payload.get("min_speed") or 1.0)
+
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
 
@@ -3217,10 +3219,11 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
     job_id = str(_uuid.uuid4())
 
     _sandbox_jobs[job_id] = {
-        "status": "pending", "result": None, "error": None, "reasoning": reasoning
+        "status": "pending", "result": None, "error": None, "reasoning": reasoning,
+        "min_speed": min_speed,
     }
 
-    background.add_task(_run_sandbox_job, job_id, task_id, model, reasoning)
+    background.add_task(_run_sandbox_job, job_id, task_id, model, reasoning, min_speed)
 
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
 
@@ -3238,7 +3241,8 @@ def lab_sandbox_status(job_id: str) -> dict[str, Any]:
 
 
 async def _run_sandbox_job(
-    job_id: str, task_id: str, model: str, reasoning: str = "off"
+    job_id: str, task_id: str, model: str, reasoning: str = "off",
+    min_speed: float = 1.0,
 ) -> None:
     """Background worker: run the sandbox task with the repair loop."""
 
@@ -3257,10 +3261,15 @@ async def _run_sandbox_job(
 
     workdir = base_dir / stamp
 
+    if min_speed and min_speed > 0:
+        _calc = definition.max_output_tokens / min_speed + 900.0
+        _eff = max(definition.timeout_s, _calc)
+    else:
+        _eff = definition.timeout_s
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
-        timeout_s=definition.timeout_s,
+        timeout_s=_eff,
         allowed_executables=definition.allowed_executables,
     )
 

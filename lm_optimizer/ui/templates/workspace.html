@@ -2032,6 +2032,8 @@ body.has-compare .toast-stack { bottom: 104px; }
         <label class="field checkbox-field"><span><input type="checkbox" id="st-autounload" ${s.auto_unload_after_tests ? 'checked' : ''}/> Auto unload after each test</span></label>
         <label class="field checkbox-field"><span><input type="checkbox" id="st-wd-enabled" ${s.ram_watchdog_enabled !== false ? 'checked' : ''}/> RAM watchdog (unload model on high memory)</span></label>
         <label class="field"><span>RAM watchdog threshold (0.5–0.99)</span><input class="field-input" id="st-wd-threshold" type="number" step="0.01" min="0.5" max="0.99" value="${esc(s.ram_watchdog_threshold_pct ?? 0.95)}"/></label>
+        <label class="field"><span>Min speed for sandbox timeout (tok/s, 0 = default)</span><input class="field-input" id="st-min-speed" type="number" step="0.1" min="0" max="100" value="${esc(s.min_speed_tok_s ?? 1.0)}"/></label>
+        <label class="field"><span>Vision model for HTML verification (empty = disabled)</span><input class="field-input" id="st-vision-model" value="${esc(s.vision_model || '')}" placeholder="qwythos-9b-claude-mythos-5-1m"/></label>
       </div><p class="snapshot-note">Saved through /api/settings. The provider override selects which backend the API and status pages use; empty means the config default (LM Studio).</p></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Configuration</h2><p>Endpoints, thresholds, defaults and update source</p></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="reset-config">Reset</button><button class="btn btn-primary btn-sm" type="button" data-action="save-config">${icon('check')} Save config</button></div></div>
         <div class="panel-body"><label class="field"><span>App link — full address of index.html from your browser's address bar</span><input class="field-input" id="app-base-url" placeholder="file:///C:/.../index.html" value="${esc((state.config.app && state.config.app.baseUrl) || '')}"/></label><p class="snapshot-note">Used for copied run links and artifact links. Leave empty to use a relative link when opening the project from disk.</p><label class="field"><span>JSON configuration (saved locally and read by cli.js)</span><textarea id="config-text" rows="14" spellcheck="false">${configText}</textarea></label><p class="snapshot-note" id="config-error" hidden style="color:var(--bad-fg)"></p></div></section>
@@ -2420,6 +2422,8 @@ body.has-compare .toast-stack { bottom: 104px; }
           auto_unload_after_tests: $('#st-autounload').checked,
           ram_watchdog_enabled: $('#st-wd-enabled').checked,
           ram_watchdog_threshold_pct: Number($('#st-wd-threshold').value),
+          min_speed_tok_s: Number($('#st-min-speed').value),
+          vision_model: $('#st-vision-model').value.trim(),
           gpu_vram_gb: numOrNull('#st-vram'),
           system_ram_gb: numOrNull('#st-ram'),
           gpu_name: $('#st-gpu').value.trim() || null

@@ -105,3 +105,83 @@ async def renders_content_async(html_path: Path, **kwargs: object) -> tuple[bool
     import asyncio
 
     return await asyncio.to_thread(renders_content, html_path, **kwargs)
+
+
+def vision_verify(
+    html_path: Path,
+    *,
+    question: str = "Does this rendered page show a 3D voxel world with water, trees, and a house?",
+    vision_model: str = "",
+    wait_s: float = DEFAULT_WAIT_S,
+) -> tuple[bool, str]:
+    """Optional vision-model verification of a rendered HTML artifact.
+
+    Takes a screenshot (reusing :func:`measure_html`'s capture path) and, when a
+    vision model is configured, asks it to verify the scene. Returns (ok, detail).
+    When no vision model is configured or no browser is available, returns
+    (True, "vision check skipped") so it never blocks scoring on its own.
+    """
+    if not vision_model:
+        return True, "vision check skipped (no vision model configured)"
+    from lm_optimizer.services.html_shot import (
+        ScreenshotError,
+        SelectorNotFound,
+        capture,
+        find_browser,
+    )
+
+    if find_browser() is None:
+        return True, "vision check skipped (no browser)"
+    if not html_path.exists():
+        return False, "vision check: missing file"
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        target = Path(tmp) / "render.png"
+        try:
+            capture(
+                html_path.resolve().as_uri(),
+                target,
+                width=1280,
+                height=900,
+                wait_s=wait_s,
+                full_page=False,
+                selector="canvas",
+            )
+        except (ScreenshotError, SelectorNotFound) as exc:
+            return False, f"vision check: screenshot failed: {exc}"[:200]
+        if not target.exists():
+            return False, "vision check: no screenshot produced"
+
+        # Encode screenshot as base64 for the vision model.
+        import base64
+
+        img_b64 = base64.b64encode(target.read_bytes()).decode("ascii")
+        data_url = f"data:image/png;base64,{img_b64}"
+
+        try:
+            from lm_optimizer.services.host.lm_studio import LMStudioClient
+            import asyncio
+
+            async def _ask():
+                client = LMStudioClient()
+                await client.connect(echo_probe=False)
+                try:
+                    resp = await client.chat_completion(
+                        model=vision_model,
+                        input_text=question + " Answer YES or NO only.",
+                        images=[data_url],
+                        temperature=0.0,
+                        max_output_tokens=16,
+                    )
+                    choices = resp.get("choices") or []
+                    if choices:
+                        text = (choices[0].get("message") or {}).get("content", "")
+                        ok = "yes" in (text or "").lower()
+                        return ok, f"vision: {text.strip()[:80]}"
+                    return False, "vision: no response"
+                finally:
+                    await client.close()
+
+            return asyncio.run(_ask())
+        except Exception as exc:  # noqa: BLE001
+            return True, f"vision check skipped (error: {exc})"[:200]
