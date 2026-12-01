@@ -260,6 +260,7 @@ MINECRAFT_WORLD_TASK = SandboxTask(
         SandboxCheck("no_external_assets", "regex", r'(src=["\x27][^"\x27]*\.(png|jpg|jpeg|gif|zip)|url\([^)]*\.(png|jpg|jpeg|gif))', weight=1.0, negate=True),
         SandboxCheck("js_parses", "custom", None, weight=1.5, critical=True),
         SandboxCheck("renders_content", "custom", "canvas", weight=2.0, critical=True),
+        SandboxCheck("vision_verify", "custom", None, weight=1.0),
     ],
     max_repair_attempts=2,
     timeout_s=600.0,

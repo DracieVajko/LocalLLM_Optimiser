@@ -604,6 +604,26 @@ class SandboxRunner:
                         self.workdir / html_name, require=required
                     )
                     custom["renders_content"] = (ok, detail)
+                    # Optional vision-model verification of the same render.
+                    # Disabled unless a vision model is configured in settings;
+                    # it never overrides renders_content.
+                    if any(check.name == "vision_verify" for check in self.task.checks):
+                        import asyncio as _asyncio
+
+                        try:
+                            from lm_optimizer.database.repositories import settings_repo
+
+                            vision_model = (settings_repo.get("vision_model", "") or "").strip()
+                        except Exception:
+                            vision_model = ""
+                        from lm_optimizer.services.render_check import vision_verify
+
+                        v_ok, v_detail = await _asyncio.to_thread(
+                            vision_verify,
+                            self.workdir / html_name,
+                            vision_model=vision_model,
+                        )
+                        custom["vision_verify"] = (v_ok, v_detail)
             if self.task.kind.value == "web":
                 try:
                     from lm_optimizer.services.web_validator import (
@@ -1134,8 +1154,13 @@ async def run_sandbox_task(
     import time as _time
     from datetime import datetime as _dt
 
+    from dataclasses import replace as _replace_task
+
     from lm_optimizer.services.sandbox_lab import SandboxPolicy, compute_sandbox_timeout
 
+    # The timeout must reflect the token budget actually requested, not the
+    # task's static default (run_sandbox_task can override it).
+    timeout_task = _replace_task(task, max_output_tokens=max_output_tokens)
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
     root = base_dir or (Path("results") / "sandbox")
     safe_run = str(run_id or "adhoc").replace("/", "_").replace("\\", "_")
@@ -1145,7 +1170,7 @@ async def run_sandbox_task(
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
-        timeout_s=compute_sandbox_timeout(task, min_speed),
+        timeout_s=compute_sandbox_timeout(timeout_task, min_speed),
         allowed_executables=task.allowed_executables,
     )
     runner = SandboxRunner(
