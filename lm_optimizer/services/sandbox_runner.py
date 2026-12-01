@@ -571,7 +571,7 @@ class SandboxRunner:
                             script=exec_script.name,
                         )
                 execution = run_command(
-                    command, self.workdir, self.policy, self.task.timeout_s
+                    command, self.workdir, self.policy, self.policy.timeout_s
                 )
 
             files = self._scoring_files(read_workdir_files(self.workdir))
@@ -958,11 +958,16 @@ class SandboxRunner:
             log_best_effort("best-effort operation failed", exc)
 
 
-def _blender_version(command: str) -> str | None:
+def _blender_version(command: str | list[str]) -> str | None:
     """Best-effort Blender version string from a runner command."""
     if not command:
         return None
-    exe = command.split()[0].strip('\"')
+    if isinstance(command, (list, tuple)):
+        exe = str(command[0]).strip('"') if command else ""
+    else:
+        exe = command.split()[0].strip('"')
+    if not exe:
+        return None
     try:
         import subprocess
         out = subprocess.run(
@@ -1111,6 +1116,7 @@ async def run_sandbox_task(
     base_dir: Path | None = None,
     max_output_tokens: int = 4096,
     temperature: float = 0.2,
+    min_speed: float = 1.0,
 ) -> dict:
     """Run one sandbox task against the EXACT optimizer configuration.
 
@@ -1128,7 +1134,7 @@ async def run_sandbox_task(
     import time as _time
     from datetime import datetime as _dt
 
-    from lm_optimizer.services.sandbox_lab import SandboxPolicy
+    from lm_optimizer.services.sandbox_lab import SandboxPolicy, compute_sandbox_timeout
 
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
     root = base_dir or (Path("results") / "sandbox")
@@ -1139,7 +1145,7 @@ async def run_sandbox_task(
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
-        timeout_s=task.timeout_s,
+        timeout_s=compute_sandbox_timeout(task, min_speed),
         allowed_executables=task.allowed_executables,
     )
     runner = SandboxRunner(
