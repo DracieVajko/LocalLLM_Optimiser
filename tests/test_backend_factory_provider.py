@@ -8,8 +8,10 @@ from lm_optimizer.services import backend_factory
 
 
 class FakeClient:
-    def __init__(self, base_url=None):
+    def __init__(self, base_url=None, ram_watchdog_enabled=True, ram_watchdog_threshold_pct=0.95):
         self.base_url = base_url
+        self.ram_watchdog_enabled = ram_watchdog_enabled
+        self.ram_watchdog_threshold_pct = ram_watchdog_threshold_pct
         self.calls = []
 
 
@@ -56,11 +58,25 @@ def test_create_backend_client_dispatches_and_uses_base_url(monkeypatch):
     monkeypatch.setattr(backend_factory, "OllamaClient", FakeOllama)
     monkeypatch.setattr(backend_factory, "LlamaCppClient", FakeLlama)
 
+    # Mock settings repository so the factory's watchdog forwarding is
+    # deterministic and does not depend on a real database.
+    class _Repo:
+        def get_all(self):
+            return {
+                "ram_watchdog_enabled": {"value": "0"},
+                "ram_watchdog_threshold_pct": {"value": "0.8"},
+            }
+
+    import lm_optimizer.database.repositories as _repos
+    monkeypatch.setattr(_repos, "settings_repo", _Repo())
+
     lm = asyncio.run(
         backend_factory.create_backend_client("lmstudio", "http://lm:1", echo_probe=False)
     )
     assert isinstance(lm, FakeLM)
     assert lm.base_url == "http://lm:1"
+    assert lm.ram_watchdog_enabled is False
+    assert lm.ram_watchdog_threshold_pct == 0.8
     assert lm.calls == [("connect", False)]
 
     ollama = asyncio.run(

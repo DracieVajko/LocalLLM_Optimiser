@@ -1961,6 +1961,7 @@ def bakeoff(
             origin=origin,
             kv_quant=kv_quant or None,
             threads=threads or None,
+            min_speed=min_speed,
         )
     )
     if code != 0:
@@ -1980,6 +1981,9 @@ def score_report(
         "",
         "--blender",
         help="Path to blender executable/dir (overrides auto-detect).",
+    ),
+    min_speed: float = typer.Option(
+        1.0, "--min-speed", help="Minimum expected tok/s for timeout calc (0 = use task default)"
     ),
 ):
     """Score an external report with the same checks as the sandbox task."""

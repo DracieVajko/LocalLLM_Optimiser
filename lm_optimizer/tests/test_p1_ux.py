@@ -574,8 +574,19 @@ class TestCli:
         from typer.testing import CliRunner
         from lm_optimizer.cli.main import app
 
-        r = CliRunner().invoke(app, ["ctx", "m", "--step", "700"])
+        # 64 is below the minimum refinement granularity, so validation
+        # (which runs before any LM Studio connection) must reject it.
+        r = CliRunner().invoke(app, ["ctx", "m", "--step", "64"])
         assert r.exit_code == 2
+
+    def test_ctx_accepts_step_700_dry_run(self):
+        from typer.testing import CliRunner
+        from lm_optimizer.cli.main import app
+
+        r = CliRunner().invoke(
+            app, ["ctx", "m", "--step", "700", "--dry-run"]
+        )
+        assert r.exit_code == 0
 
     def test_checkpoints_command(self):
         from typer.testing import CliRunner

@@ -93,6 +93,7 @@ def task_settings(
     safe: bool,
     kv_quant: str | None = None,
     threads: str | int | None = None,
+    min_speed: float = 1.0,
 ) -> dict:
     """Settings that decide whether two bakeoff runs are the same test.
 
@@ -210,6 +211,7 @@ async def _run_task(
     origin: str = "local",
     kv_quant: str | None = None,
     threads: str | int | None = None,
+    min_speed: float = 1.0,
 ) -> dict:
     definition = SANDBOX_TASKS[task_id]
 
@@ -222,6 +224,7 @@ async def _run_task(
         safe=safe,
         kv_quant=kv_quant,
         threads=threads,
+        min_speed=min_speed,
     )
     run_key = fingerprint(model, task_id, definition.prompt, settings, origin, task_version=_task_version(task_id))
     # The model must receive exactly the reasoning value the fingerprint assumes.
@@ -229,10 +232,15 @@ async def _run_task(
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base_dir = root / _slug(model) / task_id
     workdir = base_dir / stamp
+    if min_speed and min_speed > 0:
+        _calc = definition.max_output_tokens / min_speed + 900.0
+        _eff = max(definition.timeout_s, _calc)
+    else:
+        _eff = definition.timeout_s
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
-        timeout_s=definition.timeout_s,
+        timeout_s=_eff,
         allowed_executables=definition.allowed_executables,
     )
     metrics: dict = {"attempts": [], "gen_s": 0.0, "tokens": 0, "thinking_chars": 0}
@@ -360,6 +368,7 @@ async def _run_model(
     origin: str = "local",
     kv_quant: str | None = None,
     threads: str | int | None = None,
+    min_speed: float = 1.0,
 ) -> list[dict]:
     from lm_optimizer.cli.main import get_client
     from lm_optimizer.services.lmstudio_defaults import read_load_defaults
@@ -589,6 +598,7 @@ async def run_bakeoff(
     origin: str = "local",
     kv_quant: str | None = None,
     threads: str | int | None = None,
+    min_speed: float = 1.0,
 ) -> int:
     unknown = [t for t in tasks if t not in SANDBOX_TASKS]
     if unknown:
@@ -612,6 +622,7 @@ async def run_bakeoff(
                 origin=origin,
                 kv_quant=kv_quant,
                 threads=threads,
+                min_speed=min_speed,
             )
         except Exception as exc:  # one bad model must not stop the sweep
             print(f"[model] {model} crashed: {type(exc).__name__}: {exc}", flush=True)

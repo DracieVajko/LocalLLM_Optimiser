@@ -1,5 +1,7 @@
 Using ONLY the provided source documents below, answer: which load parameters does the LM Studio REST API v1 accept, what is the measured effect of MTP speculative decoding on a dense 27B, and how should the conflicting Q3/Q4 speed claim be resolved? Cite every claim by source name. If the sources do not answer something, say so explicitly.
 
+Format your answer as clean Markdown: use '#' headings for the three questions, bullet lists ('- ') for claims under each heading, and **bold** for source names in citations. Do not wrap the answer in a markdown code fence.
+
 SOURCE DOCUMENTS:
 --- primary_official ---
 The LM Studio REST API v1 exposes POST /api/v1/models/load with the parameters context_length, flash_attention, offload_kv_cache_to_gpu, eval_batch_size, physical_batch_size, parallel, context_checkpoints, num_experts and speculative_draft_max_tokens. Unknown keys are rejected with HTTP 400 unrecognized_keys before the model is loaded.

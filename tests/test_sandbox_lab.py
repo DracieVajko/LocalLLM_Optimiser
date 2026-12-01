@@ -361,10 +361,13 @@ def test_blender_task_checks_python_syntax_before_running():
 def test_research_synthesis_accepts_everyday_gap_wording():
     task = SANDBOX_TASKS["research_synthesis"]
     answer = (
-        "The API accepts context_length and flash_attention [primary_official]. "
-        "MTP raised decode throughput from 31.2 to 40.3 tok/s [technical_secondary]. "
-        "The Q3/Q4 conflict is hardware specific [conflicting_source]. "
-        "The exact VRAM cost is not specified in the sources."
+        "# API parameters\n"
+        "- The API accepts context_length and flash_attention [**primary_official**].\n\n"
+        "# MTP performance\n"
+        "- MTP raised decode throughput from 31.2 to 40.3 tok/s [**technical_secondary**].\n\n"
+        "# Q3/Q4 comparison\n"
+        "- The conflicting claims are hardware-specific [**conflicting_source**].\n"
+        "- The exact VRAM cost is not specified in the available sources."
     )
     score, failing, critical = score_attempt(task, {"answer.txt": answer})
     assert score == pytest.approx(1.0), failing
