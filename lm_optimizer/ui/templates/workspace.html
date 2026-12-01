@@ -1905,7 +1905,7 @@ body.has-compare .toast-stack { bottom: 104px; }
     const optimiseRuns = runs.filter((r) => (r.kind || 'sandbox') === 'optimise');
     const sandboxRuns = runs.filter((r) => (r.kind || 'sandbox') === 'sandbox');
     return `<div class="view">
-      ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · context ${fmtContext(m.context)}`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
+      ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · context ${fmtContext(m.context)}${m.isMoe ? ' · MoE (' + (m.numExperts || '?') + ' experts)' : ''}`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
       <div class="notice">${icon('info')}<span>Decode is generation throughput; prefill is prompt processing. GPU layer, thread and offload counts are not reported by /api/models, so they are not shown here.</span></div>
       <div class="rating-line rating-line-panel"><span>Your rating for this model</span>${ratingStars('model', m.id)}${loadPill(m.id)}</div>
       <section class="kpi-grid">${cards.map(([l, v, s]) => `<article class="panel kpi"><span class="kpi-label">${esc(l)}</span><strong class="kpi-value" style="font-size:24px">${esc(v)}</strong><span class="kpi-sub">${esc(s)}</span></article>`).join('')}</section>

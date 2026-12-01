@@ -97,6 +97,8 @@
       // "not reported" instead of inventing 0 layers / 0 threads / no offload.
       gen: null, prefill: null, offload: null, gpuLayers: null, threads: null,
       context: m.context_limit == null ? null : Number(m.context_limit),
+      numExperts: m.num_experts == null ? null : Number(m.num_experts),
+      isMoe: Boolean(m.is_moe),
       sizeBytes: m.size_bytes == null ? null : Number(m.size_bytes)
     };
   }
