@@ -943,7 +943,7 @@ CHAOS_NOTES_TASK = SandboxTask(
     max_output_tokens=2048,
     network_allowed=False,
     allowed_executables=(),
-    artifacts=("notes.txt",),
+    artifacts=("notes.md",),
 )
 
 
