@@ -84,8 +84,26 @@ class SandboxTask:
     artifacts: tuple[str, ...] = ()
     image_path: str = ""
     max_output_tokens: int = 2048
-    network_allowed: bool = False
     experimental: bool = False
+
+
+def compute_sandbox_timeout(task: "SandboxTask", min_speed: float = 1.0) -> float:
+    """Timeout for one sandbox task.
+
+    A positive *min_speed* (tok/s) gives the task enough time to emit
+    ``max_output_tokens`` at that speed plus a 15-minute reserve. The result is
+    never shorter than the task's own default timeout. ``min_speed <= 0`` keeps
+    the task default, and malformed values fall back to it too.
+    """
+    default = float(task.timeout_s)
+    try:
+        speed = float(min_speed)
+    except (TypeError, ValueError):
+        return default
+    if speed > 0:
+        calc = task.max_output_tokens / speed + 900.0
+        return max(default, calc)
+    return default
 
 
 # --- 13.1 Web task: company marketing site ---------------------------------

@@ -86,7 +86,7 @@ from lm_optimizer.services.backend_factory import (
     normalize_provider,
     unload_backend_model,
 )
-from lm_optimizer.services.host.lm_studio import LMStudioClient, create_client
+from lm_optimizer.services.host.lm_studio import create_client
 
 from lm_optimizer.storage.run_checkpoint import checkpoint_dir, load_checkpoint
 
@@ -3261,11 +3261,8 @@ async def _run_sandbox_job(
 
     workdir = base_dir / stamp
 
-    if min_speed and min_speed > 0:
-        _calc = definition.max_output_tokens / min_speed + 900.0
-        _eff = max(definition.timeout_s, _calc)
-    else:
-        _eff = definition.timeout_s
+    from lm_optimizer.services.sandbox_lab import compute_sandbox_timeout
+    _eff = compute_sandbox_timeout(definition, min_speed)
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,

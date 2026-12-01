@@ -232,11 +232,8 @@ async def _run_task(
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base_dir = root / _slug(model) / task_id
     workdir = base_dir / stamp
-    if min_speed and min_speed > 0:
-        _calc = definition.max_output_tokens / min_speed + 900.0
-        _eff = max(definition.timeout_s, _calc)
-    else:
-        _eff = definition.timeout_s
+    from lm_optimizer.services.sandbox_lab import compute_sandbox_timeout
+    _eff = compute_sandbox_timeout(definition, min_speed)
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,

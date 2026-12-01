@@ -1196,11 +1196,8 @@ def _run_sandbox_one(
     model_slug = (model or "none").replace("/", "_").replace(":", "_").replace(" ", "_")
     base_dir = Path("results") / "sandbox" / task_id
     workdir = base_dir / f"{stamp}_{model_slug}"
-    if min_speed and min_speed > 0:
-        calc_timeout = definition.max_output_tokens / min_speed + 900.0
-        effective_timeout = max(definition.timeout_s, calc_timeout)
-    else:
-        effective_timeout = definition.timeout_s
+    from lm_optimizer.services.sandbox_lab import compute_sandbox_timeout
+    effective_timeout = compute_sandbox_timeout(definition, min_speed)
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
@@ -2010,11 +2007,8 @@ def score_report(
         / task
         / _dt.now().strftime("%Y%m%d_%H%M%S")
     )
-    if min_speed and min_speed > 0:
-        calc_timeout = definition.max_output_tokens / min_speed + 900.0
-        effective_timeout = max(definition.timeout_s, calc_timeout)
-    else:
-        effective_timeout = definition.timeout_s
+    from lm_optimizer.services.sandbox_lab import compute_sandbox_timeout
+    effective_timeout = compute_sandbox_timeout(definition, min_speed)
     policy = SandboxPolicy(
         workdir=workdir,
         network_enabled=False,
