@@ -160,6 +160,7 @@
 
   function mapSandboxRun(r) {
     const raw = String(r.status || '').toLowerCase();
+    const measured = raw === 'measured' && r.final_score != null;
     let status;
     if (raw === 'cancelled' || raw === 'canceled') status = 'interrupted';
     else if (raw === 'running' || raw === 'pending' || raw === 'resumed') status = 'running';
