@@ -21,7 +21,7 @@ def test_endpoint_passes_reasoning_to_worker():
     )
     assert response["status"] == "pending"
     _, args = background.calls[0]
-    assert args[1:] == ("email_write", "m", "xhigh")
+    assert args[1:] == ("email_write", "m", "xhigh", 1.0)
 
 
 def test_worker_sends_reasoning_to_backend(monkeypatch):

@@ -63,10 +63,8 @@ def test_lab_sandbox_tasks_endpoint(client):
         "company_website",
         "research_synthesis",
         "blender_city",
-        
         "email_write",
         "calendar_event",
-
         "minecraft_world",
         "language_puzzle",
         "vision_describe",
@@ -78,6 +76,8 @@ def test_lab_sandbox_tasks_endpoint(client):
         "vision_dense_market_street",
         "vision_dense_city_traffic",
         "vision_ui_confluence_page",
+        "chaos_notes",
+        "security_code_review",
     } == ids
     for task in tasks:
         assert task["checks"]
