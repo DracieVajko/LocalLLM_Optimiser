@@ -59,9 +59,17 @@ def build_lmstudio_preset(
     """
     if not config:
         raise ValueError("Cannot export preset: empty winning configuration")
-    applied = {k: v for k, v in config.items() if k not in REST_UNSUPPORTED and v is not None}
+    from lm_optimizer.domain.models import LoadConfiguration
+
+    applied = {
+        k: v
+        for k, v in config.items()
+        if k in LoadConfiguration.API_KEYS and v is not None
+    }
     recorded_only = {
-        k: config.get(k) for k in REST_UNSUPPORTED if config.get(k) is not None
+        k: config.get(k)
+        for k in REST_UNSUPPORTED
+        if config.get(k) is not None
     }
     ctx = context_length if context_length is not None else config.get("context_length")
     if ctx is not None:
@@ -110,6 +118,23 @@ def parse_lmstudio_preset(text: str) -> dict:
     if applied.get("context_length") is None:
         raise ValueError("preset is missing applied context_length")
     return data
+
+
+def load_config_from_preset(preset: dict):
+    """Build ``LoadConfiguration`` from a stored preset, ignoring metadata.
+
+    The stored config also carries a ``generation`` block and recorded-only
+    values; those are not constructor fields and must not make Apply fail.
+    """
+    from lm_optimizer.domain.models import LoadConfiguration
+
+    fields = LoadConfiguration.__dataclass_fields__
+    params = {
+        key: value
+        for key, value in (preset.get("config") or {}).items()
+        if key in fields
+    }
+    return LoadConfiguration(**params)
 
 
 def write_lmstudio_preset(

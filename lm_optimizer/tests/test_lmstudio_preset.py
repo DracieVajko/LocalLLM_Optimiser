@@ -26,6 +26,7 @@ from lm_optimizer.services.preset_export import (
     PRESET_FORMAT,
     build_lmstudio_preset,
     default_preset_filename,
+    load_config_from_preset,
     parse_lmstudio_preset,
     preset_from_run,
     render_lmstudio_preset,
@@ -96,6 +97,18 @@ class TestBuild:
     def test_empty_config_raises(self):
         with pytest.raises(ValueError):
             build_lmstudio_preset(model_id="m", profile="balanced", config={})
+
+    def test_generation_metadata_is_not_a_load_param(self):
+        cfg = _winner().config.to_dict()
+        cfg["generation"] = {"style": "balanced", "load_verification": {"x": 1}}
+        preset = build_lmstudio_preset(
+            model_id="m", profile="balanced", config=cfg, context_length=32768
+        )
+        assert "generation" not in preset["applied_params"]
+
+        loaded = load_config_from_preset({"config": cfg})
+        assert loaded.context_length == 32768
+        assert loaded.eval_batch_size == 512
 
 
 class TestRoundTrip:

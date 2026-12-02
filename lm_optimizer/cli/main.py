@@ -2459,7 +2459,9 @@ def apply(
         try:
             await client.connect()
 
-            load_config = LoadConfiguration(**preset["config"])
+            from lm_optimizer.services.preset_export import load_config_from_preset
+
+            load_config = load_config_from_preset(preset)
 
             with console.status("Loading model with optimized config..."):
                 result = await client.load_model(model, load_config)

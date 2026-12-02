@@ -1710,7 +1710,11 @@ async def apply_preset(preset_id: UUID) -> dict[str, Any]:
     client = await get_lm_client()
 
     try:
-        result = await client.load_model(preset["model_id"], LoadConfiguration(**preset["config"]))
+        from lm_optimizer.services.preset_export import load_config_from_preset
+
+        result = await client.load_model(
+            preset["model_id"], load_config_from_preset(preset)
+        )
 
         if not result.success:
             raise HTTPException(status_code=400, detail=result.error or "Failed to load model")
