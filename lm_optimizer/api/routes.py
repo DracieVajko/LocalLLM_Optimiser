@@ -2309,13 +2309,42 @@ def generation_profiles(model_id: str, architecture: str | None = None) -> dict[
     return {"model_id": model_id, "profiles": profiles_for(model_id, architecture)}
 
 
+def _filter_existing_artifacts(row: dict[str, Any]) -> dict[str, Any]:
+    """Hide artifact names whose files were pruned from the workdir.
+
+    Sandbox history keeps the artifact names for provenance even after the
+    retention policy deletes an old run directory. Linking those names opens a
+    404 (the old UI even tried a modal preview), so the API returns only the
+    files that still exist and records the rest under ``artifacts_missing``.
+    """
+    workdir = Path(str(row.get("workdir") or ""))
+    if not workdir.is_absolute():
+        workdir = Path.cwd() / workdir
+    artifacts = list(row.get("artifacts") or [])
+    if not artifacts:
+        return row
+    existing: list[str] = []
+    missing: list[str] = []
+    for name in artifacts:
+        if (workdir / str(name)).is_file():
+            existing.append(name)
+        else:
+            missing.append(name)
+    if not missing:
+        return row
+    out = dict(row)
+    out["artifacts"] = existing
+    out["artifacts_missing"] = missing
+    return out
+
+
 @router.get("/sandbox/runs")
 def list_sandbox_task_runs(limit: int = 100) -> dict[str, Any]:
     """Recent single-model sandbox task runs (CLI `lab sandbox` history)."""
 
     from lm_optimizer.services.sandbox_history import list_runs
 
-    return {"runs": list_runs(limit)}
+    return {"runs": [_filter_existing_artifacts(r) for r in list_runs(limit)]}
 
 
 @router.get("/sandbox/run/{index}")
@@ -2329,7 +2358,7 @@ def get_sandbox_task_run(index: int) -> dict[str, Any]:
     if index < 0 or index >= len(runs):
         raise HTTPException(status_code=404, detail="Sandbox run not found")
 
-    return runs[index]
+    return _filter_existing_artifacts(runs[index])
 
 
 @router.get("/sandbox/run-id/{run_identifier}")
@@ -2340,7 +2369,7 @@ def get_sandbox_task_run_by_id(run_identifier: str) -> dict[str, Any]:
     row = find_run(run_identifier)
     if row is None:
         raise HTTPException(status_code=404, detail="Sandbox run not found")
-    return row
+    return _filter_existing_artifacts(row)
 
 
 @router.post("/sandbox/runs/clear-failed")

@@ -192,7 +192,7 @@
       decodeTps: null, prefillTps: null,
       contextSize: settings.context_length == null ? null : Number(settings.context_length),
       contextFill: null, thinkingTokens: null,
-      stages: [], artifacts: r.artifacts || [],
+      stages: [], artifacts: r.artifacts || [], artifactsMissing: r.artifacts_missing || [],
       thinkingEnabled: settings.thinking == null ? null : Boolean(settings.thinking),
       thinkingEffort: settings.reasoning_effort || '',
       promptTokens: null, completionTokens: null,
