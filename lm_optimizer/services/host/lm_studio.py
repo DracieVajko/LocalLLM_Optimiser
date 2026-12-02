@@ -934,6 +934,16 @@ class LMStudioClient:
                         )
                     body.pop("reasoning", None)
                     continue
+                try:
+                    _detail = e.response.text[:1000]
+                except Exception:
+                    _detail = ""
+                logger.warning(
+                    "Chat request failed",
+                    model=model,
+                    status=e.response.status_code,
+                    detail=_detail,
+                )
                 raise
         if response is None:
             raise RuntimeError("Chat retry loop exhausted without a response")

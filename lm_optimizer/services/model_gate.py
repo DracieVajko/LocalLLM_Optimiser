@@ -28,6 +28,11 @@ from lm_optimizer.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+#: Wait for the previous engine to settle before retrying a load that applied a
+#: different context than requested. LM Studio can briefly report an instance
+#: with its default context while the previous engine is still shutting down.
+CONTEXT_RETRY_SETTLE_S = 2.0
+
 
 @dataclass(frozen=True)
 class LoadedModel:
@@ -268,30 +273,99 @@ class ModelGate:
             return "no models loaded"
         return ", ".join(f"{m.backend}:{m.model}" for m in loaded)
 
-    async def _load(
-        self, model_id: str, load_config: Any, *, fallback: bool = False
-    ) -> ModelLease:
-        started = self._clock()
+    @staticmethod
+    def _response_field(response: Any, name: str, default: Any = None) -> Any:
+        if isinstance(response, dict):
+            return response.get(name, default)
+        return getattr(response, name, default)
+
+    @staticmethod
+    def _applied_context(response: Any) -> int | None:
+        loaded = ModelGate._response_field(response, "loaded_config")
+        if loaded is None:
+            return None
+        if isinstance(loaded, dict):
+            value = loaded.get("context_length")
+        else:
+            value = getattr(loaded, "context_length", None)
+        return value if isinstance(value, int) else None
+
+    def _context_mismatch(
+        self, response: Any, load_config: Any
+    ) -> tuple[int, int] | None:
+        """Return (requested, applied) when the loaded context differs."""
+        requested = getattr(load_config, "context_length", None)
+        if not requested:
+            return None
+        applied = self._applied_context(response)
+        if applied is None:
+            return None
         try:
-            response = await self.client.load_model(model_id, load_config)
+            if int(requested) != int(applied):
+                return int(requested), int(applied)
+        except (TypeError, ValueError):
+            return None
+        return None
+
+    async def _try_load(self, model_id: str, load_config: Any) -> Any:
+        try:
+            return await self.client.load_model(model_id, load_config)
         except Exception as exc:  # noqa: BLE001 - surface as a gate error
             raise ModelGateTimeout(
                 f"load failed for {model_id!r}: {type(exc).__name__}: {exc}"
             ) from exc
 
-        success = getattr(response, "success", None)
-        error = getattr(response, "error", None)
-        response_received = getattr(response, "response_received", True)
-        if isinstance(response, dict):
-            if success is None:
-                success = response.get("success", True)
-            if error is None:
-                error = response.get("error")
-            response_received = response.get("response_received", True)
+    async def _load(
+        self, model_id: str, load_config: Any, *, fallback: bool = False
+    ) -> ModelLease:
+        started = self._clock()
+        response = await self._try_load(model_id, load_config)
+        success = self._response_field(response, "success", None)
         if success is False:
+            error = self._response_field(response, "error", None)
             raise ModelGateTimeout(
                 f"load failed for {model_id!r}: {error or 'unknown error'}"
             )
+
+        # A lost load response can leave the server running its default
+        # context. Never report a result for a config that was not applied:
+        # unload, let the engine settle and retry once.
+        mismatch = self._context_mismatch(response, load_config)
+        if mismatch is not None:
+            requested, applied = mismatch
+            logger.warning(
+                "model gate: applied context differs; reloading",
+                model=model_id,
+                requested_context=requested,
+                applied_context=applied,
+            )
+            unload = getattr(self.client, "ensure_unloaded", None)
+            if callable(unload):
+                try:
+                    await unload(model_id)
+                except Exception as exc:  # noqa: BLE001 - best effort
+                    logger.warning(
+                        "model gate: pre-reload unload failed",
+                        model=model_id,
+                        error=str(exc),
+                    )
+            await self._sleep(CONTEXT_RETRY_SETTLE_S)
+            response = await self._try_load(model_id, load_config)
+            success = self._response_field(response, "success", None)
+            if success is False:
+                error = self._response_field(response, "error", None)
+                raise ModelGateTimeout(
+                    f"load failed for {model_id!r}: {error or 'unknown error'}"
+                )
+            mismatch = self._context_mismatch(response, load_config)
+            if mismatch is not None:
+                requested, applied = mismatch
+                raise ModelGateTimeout(
+                    f"loaded context {applied} != requested {requested} "
+                    f"for {model_id!r}"
+                )
+
+        response_received = self._response_field(response, "response_received", True)
         return ModelLease(
             model=model_id,
             loaded_by_gate=True,
@@ -334,11 +408,10 @@ class ModelGate:
                     and existing.context_length
                     and int(requested_ctx) != int(existing.context_length)
                 ):
-                    logger.warning(
-                        "model gate: reusing model with a different context",
-                        model=model_id,
-                        requested_context=requested_ctx,
-                        loaded_context=existing.context_length,
+                    raise ModelGateTimeout(
+                        f"model {model_id!r} is already loaded with context "
+                        f"{existing.context_length}, requested {requested_ctx}; "
+                        "unload it or reuse the loaded context"
                     )
                 logger.info(
                     "model gate: reusing loaded model",

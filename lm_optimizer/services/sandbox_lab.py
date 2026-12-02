@@ -87,6 +87,31 @@ class SandboxTask:
     experimental: bool = False
 
 
+#: Sandbox prompts and artifacts need at least this much context. A caller may
+#: request a larger value, but never a smaller one: models loaded below this
+#: reject the task prompts or truncate the artifacts.
+MIN_SANDBOX_CONTEXT = 4096
+
+
+def resolve_sandbox_context(
+    best_context: int | None,
+    requested: int | None,
+    minimum: int = MIN_SANDBOX_CONTEXT,
+) -> int:
+    """Pick the context for a sandbox run.
+
+    An explicit request always wins (up or down), clamped to *minimum*. Without
+    a request the optimizer's winning context is used, again clamped. The old
+    inline logic only ever raised the context, so ``--context 4096`` against an
+    8192 winner silently ran at 8192 and a smaller-than-minimum request leaked
+    through when no winner existed.
+    """
+    floor = max(int(minimum), 1)
+    if requested is not None and int(requested) > 0:
+        return max(floor, int(requested))
+    return max(floor, int(best_context or 0))
+
+
 def compute_sandbox_timeout(task: "SandboxTask", min_speed: float = 1.0) -> float:
     """Timeout for one sandbox task.
 

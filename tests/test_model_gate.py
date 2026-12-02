@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from lm_optimizer.config import ModelGateConfig
+from lm_optimizer.domain.models import LoadConfiguration
 from lm_optimizer.services.model_gate import (
     BackendProbe,
     LoadedModel,
@@ -254,3 +256,97 @@ async def test_probe_backends_parses_lmstudio_ollama_and_llamacpp():
         ("ollama", "ollama-model"),
     ]
     assert all(probe.reachable for probe in probes)
+
+
+@dataclass
+class _ContextClient(FakeClient):
+    """Return a scripted applied context for each load call."""
+
+    contexts: list[int | None] = field(default_factory=list)
+    calls: int = 0
+
+    async def load_model(self, model_id, config=None):
+        self.load_calls.append(model_id)
+        ctx = self.contexts[min(self.calls, len(self.contexts) - 1)]
+        self.calls += 1
+        return {
+            "success": True,
+            "loaded_config": SimpleNamespace(context_length=ctx),
+        }
+
+
+@pytest.mark.asyncio
+async def test_acquire_reloads_when_applied_context_differs():
+    client = _ContextClient(contexts=[8192, 4096])
+    gate = ModelGate(client, _settings(enabled=False), sleep=_no_sleep)
+
+    lease = await gate.acquire("needed", LoadConfiguration(context_length=4096))
+
+    assert lease.loaded_by_gate is True
+    assert client.load_calls == ["needed", "needed"]
+    assert client.unload_calls == ["needed"]
+
+
+@pytest.mark.asyncio
+async def test_acquire_rejects_persistent_context_mismatch():
+    client = _ContextClient(contexts=[8192, 8192])
+    gate = ModelGate(client, _settings(enabled=False), sleep=_no_sleep)
+
+    with pytest.raises(ModelGateTimeout, match="loaded context 8192"):
+        await gate.acquire("needed", LoadConfiguration(context_length=4096))
+
+    assert client.load_calls == ["needed", "needed"]
+
+
+class _ContextProbe:
+    def __init__(self, model: str, context_length: int):
+        self.model = model
+        self.context_length = context_length
+
+    async def __call__(self):
+        return [
+            BackendProbe(
+                "lm-studio",
+                "http://fake",
+                True,
+                [
+                    LoadedModel(
+                        "lm-studio",
+                        self.model,
+                        context_length=self.context_length,
+                    )
+                ],
+            )
+        ]
+
+
+@pytest.mark.asyncio
+async def test_acquire_rejects_reusing_model_with_a_different_context():
+    client = FakeClient(loaded=["needed"])
+    gate = ModelGate(
+        client,
+        _settings(),
+        probe=_ContextProbe("needed", 8192),
+        sleep=_no_sleep,
+    )
+
+    with pytest.raises(ModelGateTimeout, match="already loaded with context"):
+        await gate.acquire("needed", LoadConfiguration(context_length=4096))
+
+    assert client.load_calls == []
+
+
+@pytest.mark.asyncio
+async def test_acquire_reuses_model_with_the_same_context():
+    client = FakeClient(loaded=["needed"])
+    gate = ModelGate(
+        client,
+        _settings(),
+        probe=_ContextProbe("needed", 8192),
+        sleep=_no_sleep,
+    )
+
+    lease = await gate.acquire("needed", LoadConfiguration(context_length=8192))
+
+    assert lease.reused is True
+    assert client.load_calls == []

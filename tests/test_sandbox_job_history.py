@@ -13,6 +13,7 @@ import pytest
 
 from lm_optimizer.api import routes
 from lm_optimizer.services import sandbox_history as sh
+from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS
 
 
 class _FakeClient:
@@ -81,7 +82,10 @@ def test_web_sandbox_job_completes_and_records_one_row(web_job, tmp_path):
     assert rows[0]["model"] == "model-x"
     assert rows[0]["task"] == "email_write"
     assert rows[0]["settings"]["temperature"] == pytest.approx(0.2)
-    assert rows[0]["settings"]["max_output_tokens"] == 2048
+    assert (
+        rows[0]["settings"]["max_output_tokens"]
+        == SANDBOX_TASKS["email_write"].max_output_tokens
+    )
     assert rows[0]["run_key"]
 
 

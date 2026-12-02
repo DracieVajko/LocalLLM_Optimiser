@@ -44,7 +44,10 @@ from lm_optimizer.services.quality_lab import (
     run_task_with_seeds,
 )
 from lm_optimizer.services.best_effort import log_best_effort
-from lm_optimizer.services.sandbox_lab import SandboxTask
+from lm_optimizer.services.sandbox_lab import (
+    SandboxTask,
+    resolve_sandbox_context,
+)
 logger = get_logger(__name__)
 console = Console()
 app = typer.Typer(
@@ -1019,7 +1022,6 @@ def duel_matrix(
 
 
 # --- P4 Sandbox -----------------------------------------------------------
-MIN_SANDBOX_CONTEXT = 4096
 
 
 def _available_model_ids() -> list[str]:
@@ -1225,17 +1227,19 @@ def _run_sandbox_one(
         client = _client()
         await client.connect(echo_probe=False)
         try:
-            effective = context_length or MIN_SANDBOX_CONTEXT
             try:
                 cfg, ctx = _load_best_config(model)
-                effective = context_length or max(MIN_SANDBOX_CONTEXT, ctx or 0)
-                if ctx is not None and ctx < effective:
+                effective = resolve_sandbox_context(ctx, context_length)
+                if ctx != effective:
                     cfg = _replace_cfg(cfg, context_length=effective)
-                    console.print(
-                        f"[yellow]context_length raised from {ctx} to "
-                        f"{effective} for sandbox run[/yellow]"
-                    )
+                    if ctx is not None:
+                        direction = "lowered" if effective < ctx else "raised"
+                        console.print(
+                            f"[yellow]context_length {direction} from {ctx} to "
+                            f"{effective} for sandbox run[/yellow]"
+                        )
             except ValueError:
+                effective = resolve_sandbox_context(None, context_length)
                 cfg = LoadConfiguration(context_length=effective)
             run_meta["settings"] = settings_from_reasoning(
                 reasoning,
@@ -1244,6 +1248,11 @@ def _run_sandbox_one(
                 kv_quant=kv_quant,
                 threads=threads,
             )
+
+            try:
+                await client.ensure_unloaded(model)
+            except Exception as exc:
+                log_best_effort("best-effort operation failed", exc)
 
             gate = ModelGate(client)
             try:

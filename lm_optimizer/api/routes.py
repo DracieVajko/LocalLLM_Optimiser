@@ -3282,6 +3282,12 @@ async def _run_sandbox_job(
 
         # The API job must load the model itself; chat_completion alone cannot
         # guarantee a resident model and used to hang forever on a cold server.
+        # Unload first so a stale instance with a different context can never
+        # be mistaken for this run's config.
+        try:
+            await client.ensure_unloaded(model)
+        except Exception as exc:
+            log_best_effort("best-effort operation failed", exc)
         try:
             lease = await ModelGate(client).acquire(
                 model, LoadConfiguration(context_length=8192)
@@ -3304,11 +3310,27 @@ async def _run_sandbox_job(
             reasoning_value = (
                 None if reasoning.strip().lower() in ("", "default") else reasoning
             )
+            images = None
+            image_path = getattr(definition, "image_path", "")
+            if image_path:
+                from pathlib import Path as _Path
+                import base64
+
+                img_path = _Path(image_path)
+                if img_path.exists():
+                    mime = (
+                        "image/png"
+                        if img_path.suffix.lower() == ".png"
+                        else "image/jpeg"
+                    )
+                    b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+                    images = [f"data:{mime};base64,{b64}"]
             response = await client.chat_completion(
                 model=model,
                 input_text=prompt,
+                images=images,
                 temperature=0.2,
-                max_output_tokens=2048,
+                max_output_tokens=definition.max_output_tokens,
                 reasoning=reasoning_value,
             )
 
@@ -3350,7 +3372,7 @@ async def _run_sandbox_job(
             settings=_settings_from_reasoning(
                 reasoning,
                 context_length=8192,
-                max_output_tokens=2048,
+                max_output_tokens=definition.max_output_tokens,
                 temperature=0.2,
             ),
         )
