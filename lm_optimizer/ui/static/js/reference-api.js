@@ -117,7 +117,7 @@
       id: r.id,
       name: `${r.profile || 'run'} · ${modelId || 'unknown'}`,
       modelId,
-      kind: 'optimise',
+      kind: 'optimize',
       createdAt: (r.started_at || r.created_at) ? new Date(r.started_at || r.created_at) : null,
       status: mapOptimizeStatus(r.status),
       score: score100(r.best_quality),

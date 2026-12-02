@@ -18,7 +18,6 @@ from lm_optimizer.services.context_explorer import (
     format_report,
     geometric_contexts,
     needs_repeat,
-    refine_boundary,
     score_retrieval,
 )
 
@@ -48,20 +47,6 @@ def test_geometric_rounds_to_settable_resolution():
 def test_geometric_handles_degenerate_range():
     assert geometric_contexts(4096, 4096) == [4096]
     assert geometric_contexts(0, 0)[0] > 0
-
-
-def test_refine_can_find_non_power_of_two_boundary():
-    # A PASS at 65536 and a FAIL at 131072: refinement should land on
-    # values like 76288 / 98304, not only powers of two.
-    cands = refine_boundary(65536, 131072, step=512)
-    assert cands
-    assert all(65536 < c < 131072 for c in cands)
-    assert not all(c & (c - 1) == 0 for c in cands)
-
-
-def test_refine_stops_at_step_granularity():
-    cands = refine_boundary(1000, 1024, step=512)
-    assert cands == []
 
 
 # --- 8.2 speed threshold with hysteresis ---

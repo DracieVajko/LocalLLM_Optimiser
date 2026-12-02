@@ -13,12 +13,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 CHROME_CANDIDATES = (
     Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
@@ -61,6 +64,7 @@ def find_browser() -> Path | None:
         p = Path(env_path)
         if p.exists():
             return p
+        logger.warning("CHROME_PATH/BROWSER_PATH does not exist: %s", env_path)
 
     for name in BROWSER_BINARY_NAMES:
         resolved = shutil.which(name)
@@ -103,12 +107,21 @@ def capture(
                 str(browser),
                 "--headless=new",
                 "--hide-scrollbars",
-                "--allow-file-access-from-files",
                 "--enable-unsafe-swiftshader",
                 "--use-angle=swiftshader",
                 "--ignore-gpu-blocklist",
                 "--disable-background-timer-throttling",
                 "--disable-renderer-backgrounding",
+                "--disable-background-networking",
+                "--disable-sync",
+                "--no-first-run",
+                "--disable-default-apps",
+                # Model-written HTML is untrusted. Keep it away from local
+                # files and from arbitrary network hosts; only the CDN hosts
+                # used by the Three.js task remain reachable.
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, "
+                "EXCLUDE localhost, EXCLUDE cdn.jsdelivr.net, "
+                "EXCLUDE unpkg.com, EXCLUDE cdnjs.cloudflare.com",
                 "--remote-debugging-port=0",
                 f"--user-data-dir={profile}",
                 f"--window-size={width},{height}",

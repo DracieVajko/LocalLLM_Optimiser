@@ -12,6 +12,7 @@ failing every model on a machine without a browser.
 
 from __future__ import annotations
 
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,10 +55,10 @@ def measure_html(
     )
 
     if not html_path.exists():
-        return RenderVerdict(False, True, f"missing {html_path.name}")
+        return RenderVerdict(False, False, f"missing {html_path.name}")
     if find_browser() is None:
-        # An unverified render must never count as a pass: a page that cannot
-        # be displayed is a failed artifact, not a free point.
+        # Chrome is a host capability. A run that cannot be rendered is
+        # skipped, never a pass and never a measured 0.0.
         return RenderVerdict(False, True, "no browser installed; render not verified")
 
     selector = "canvas" if require == "canvas" else None
@@ -76,11 +77,11 @@ def measure_html(
         except SelectorNotFound:
             return RenderVerdict(False, False, f"no <{selector}> element rendered")
         except ScreenshotError as exc:
-            return RenderVerdict(False, True, f"screenshot failed: {exc}"[:200])
+            return RenderVerdict(False, False, f"screenshot failed: {exc}"[:200])
         try:
             stats = measure_png(target)
         except (OSError, ValueError) as exc:
-            return RenderVerdict(False, True, f"could not measure pixels: {exc}"[:200])
+            return RenderVerdict(False, False, f"could not measure pixels: {exc}"[:200])
 
     if require in ("ok", "canvas"):
         ok = stats.verdict == "ok"
@@ -89,11 +90,17 @@ def measure_html(
     return RenderVerdict(ok, False, stats.detail(), stats)
 
 
-def renders_content(html_path: Path, **kwargs: object) -> tuple[bool, str]:
-    """Sandbox custom-check signature: (passed, detail)."""
+def renders_content(html_path: Path, **kwargs: object) -> tuple[bool | None, str]:
+    """Sandbox custom-check signature: (passed, detail).
+
+    ``None`` means the check could not run on this host (no browser); the
+    scorer must drop it from the weight denominator and the runner must mark
+    the run ``not_measured`` when a critical render check is unavailable.
+    """
     verdict = measure_html(html_path, **kwargs)  # type: ignore[arg-type]
-    prefix = "skipped: " if verdict.skipped else ""
-    return verdict.ok, prefix + verdict.detail
+    if verdict.skipped:
+        return None, "skipped: " + verdict.detail
+    return verdict.ok, verdict.detail
 
 
 async def renders_content_async(html_path: Path, **kwargs: object) -> tuple[bool, str]:
@@ -113,16 +120,16 @@ def vision_verify(
     question: str = "Does this rendered page show a 3D voxel world with water, trees, and a house?",
     vision_model: str = "",
     wait_s: float = DEFAULT_WAIT_S,
-) -> tuple[bool, str]:
+) -> tuple[bool | None, str]:
     """Optional vision-model verification of a rendered HTML artifact.
 
-    Takes a screenshot (reusing :func:`measure_html`'s capture path) and, when a
-    vision model is configured, asks it to verify the scene. Returns (ok, detail).
-    When no vision model is configured or no browser is available, returns
-    (True, "vision check skipped") so it never blocks scoring on its own.
+    Takes a screenshot and, when a vision model is configured, asks it to
+    verify the scene. Returns ``(None, detail)`` when the check cannot run
+    (no vision model or no browser) so the scorer excludes it. When a vision
+    model *is* configured, screenshot and model errors fail closed.
     """
     if not vision_model:
-        return True, "vision check skipped (no vision model configured)"
+        return None, "vision check skipped (no vision model configured)"
     from lm_optimizer.services.html_shot import (
         ScreenshotError,
         SelectorNotFound,
@@ -131,7 +138,7 @@ def vision_verify(
     )
 
     if find_browser() is None:
-        return True, "vision check skipped (no browser)"
+        return None, "vision check skipped (no browser)"
     if not html_path.exists():
         return False, "vision check: missing file"
 
@@ -152,7 +159,6 @@ def vision_verify(
         if not target.exists():
             return False, "vision check: no screenshot produced"
 
-        # Encode screenshot as base64 for the vision model.
         import base64
 
         img_b64 = base64.b64encode(target.read_bytes()).decode("ascii")
@@ -176,7 +182,7 @@ def vision_verify(
                     choices = resp.get("choices") or []
                     if choices:
                         text = (choices[0].get("message") or {}).get("content", "")
-                        ok = "yes" in (text or "").lower()
+                        ok = re.match(r"^\W*yes\b", (text or "").lower()) is not None
                         return ok, f"vision: {text.strip()[:80]}"
                     return False, "vision: no response"
                 finally:
@@ -184,4 +190,4 @@ def vision_verify(
 
             return asyncio.run(_ask())
         except Exception as exc:  # noqa: BLE001
-            return True, f"vision check skipped (error: {exc})"[:200]
+            return False, f"vision check failed: {exc}"[:200]

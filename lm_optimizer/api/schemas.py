@@ -314,9 +314,9 @@ class SettingsSchema(BaseModel):
     default_validation_repetitions: int = 5
     auto_unload_after_tests: bool = True
     ram_watchdog_enabled: bool = True
-    min_speed_tok_s: float = 1.0
+    min_speed_tok_s: float = Field(default=1.0, ge=0.0, le=100.0)
     vision_model: str = ""
-    ram_watchdog_threshold_pct: float = 0.95
+    ram_watchdog_threshold_pct: float = Field(default=0.95, ge=0.5, le=0.99)
     timeout_seconds: int = 300
     gpu_vram_gb: float | None = None
     system_ram_gb: float | None = None

@@ -939,7 +939,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .tabs {padding-bottom: 2px;}
 
 </style>
-      <script src="/static/js/reference-api.js?v=39"></script>
+      <script src="/static/js/reference-api.js?v=40"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1244,8 +1244,8 @@ body.has-compare .content { padding-bottom: 120px; }
   const DEFAULT_SCRIPTS = [
     { id: 'status', name: 'Connection status', group: 'inspect', desc: 'Check LM Studio, hardware and the active backend', cmd: 'python -m lm_optimizer status --quick' },
     { id: 'models', name: 'List models', group: 'inspect', desc: 'List installed models reported by LM Studio', cmd: 'python -m lm_optimizer models' },
-    { id: 'bench', name: 'Benchmark model', group: 'optimise', desc: 'Repeat measurements at a fixed context size', cmd: 'python -m lm_optimizer benchmark <model> --context 8192 --repetitions 3' },
-    { id: 'optimize', name: 'Optimise model', group: 'optimise', desc: 'Search runtime configs and keep a validated winner', cmd: 'python -m lm_optimizer optimize <model> --profile balanced --quality 0.97' },
+    { id: 'bench', name: 'Benchmark model', group: 'optimize', desc: 'Repeat measurements at a fixed context size', cmd: 'python -m lm_optimizer benchmark <model> --context 8192 --repetitions 3' },
+    { id: 'optimize', name: 'Optimise model', group: 'optimize', desc: 'Search runtime configs and keep a validated winner', cmd: 'python -m lm_optimizer optimize <model> --profile balanced --quality 0.97' },
     { id: 'sandbox', name: 'Sandbox task', group: 'sandbox', desc: 'Run one sandbox task and score its artifacts', cmd: 'python -m lm_optimizer lab sandbox --task company_website --model <model> --reasoning off' },
     { id: 'matrix', name: 'Sandbox matrix', group: 'sandbox', desc: 'Dry-run a model x task sweep before running it', cmd: 'python -m lm_optimizer lab sandbox-matrix --models all --tasks all --dry-run' },
     { id: 'runs', name: 'Recent runs', group: 'analysis', desc: 'List recent optimisation runs', cmd: 'python -m lm_optimizer runs --limit 20' },
@@ -1831,7 +1831,7 @@ body.has-compare .content { padding-bottom: 120px; }
       ['Avg quality', num(avg(scores, 'score')), `${runs.length} runs tracked`],
       ['Best quality', best ? num(best.score) : '—', best ? best.name : 'No scored run'],
       ['Context sizes', [...new Set(runs.map((r) => r.contextSize))].sort((a, b) => a - b).map((c) => c / 1024 + 'k').join(' · ') || '—', 'measured per run'],
-      ['Load state', state.loadedModels.has(m.id) ? 'Loaded' : 'Available', m.offload ? 'Partial GPU offload' : 'Full GPU residency']
+      ['Load state', state.loadedModels.has(m.id) ? 'Loaded' : 'Available', m.offload == null ? 'Not reported' : (m.offload ? 'Partial GPU offload' : 'Full GPU residency')]
     ];
     const personal = state.personalConfigs[m.id] || null;
     const editor = personal || (best ? best.config : {});
@@ -1840,7 +1840,7 @@ body.has-compare .content { padding-bottom: 120px; }
       return { n, avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, min: vals.length ? Math.min(...vals) : null, max: vals.length ? Math.max(...vals) : null };
     }).filter((s) => s.avg != null);
     const runRows = (list) => list.map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${fmtDate(r.createdAt)} · ${timeAgo(r.createdAt)}</small> ${runFilesButton(r)}</td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${fmtContext(r.contextSize)}</td><td class="cell-num">${fmtSeconds(r.latencyMs)}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td></tr>`).join('');
-    const optimiseRuns = runs.filter((r) => (r.kind || 'sandbox') === 'optimise');
+    const optimiseRuns = runs.filter((r) => (r.kind || 'sandbox') === 'optimize');
     const sandboxRuns = runs.filter((r) => (r.kind || 'sandbox') === 'sandbox');
     return `<div class="view">
       ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · context ${fmtContext(m.context)}${m.isMoe ? ' · MoE (' + (m.numExperts || '?') + ' experts)' : ''}`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
@@ -1925,7 +1925,7 @@ body.has-compare .content { padding-bottom: 120px; }
       const pill = res
         ? `<span class="pill ${res.ok ? 'pill-ok' : 'pill-bad'}"><span class="dot"></span>${res.ok ? 'Passed' : 'Failed'}</span>`
         : '<span class="pill pill-neutral"><span class="dot"></span>Not run</span>';
-      return `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>${esc(t.note)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td>${pill}</td><td class="cell-num">${res ? num(res.duration_ms ?? res.ms, 0) + ' ms' : '—'}</td><td class="cell-main"><small>${esc(String(detail).slice(0, 240))}${artifact}</small></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="run-prism" data-test="${t.id}">${icon('bolt')} Run real test</button></td></tr>`;
+      return `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>${esc(t.note)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td>${pill}</td><td class="cell-num">${res ? num(res.duration_ms ?? res.ms, 0) + ' ms' : '—'}</td><td class="cell-main"><small>${esc(String(detail).slice(0, 240))}${artifact}</small></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="run-prism" data-test="${esc(t.id)}">${icon('bolt')} Run real test</button></td></tr>`;
     }).join('');
     const custom = state.customTests.map((t, i) => `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>Custom command · ${esc(t.kind)} → ${esc(t.output)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td><span class="pill pill-neutral"><span class="dot"></span>CLI only</span></td><td class="cell-num">—</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="copy-custom-test" data-index="${i}">${icon('copy')} Copy command</button><button class="btn btn-ghost btn-sm" type="button" data-action="delete-custom-test" data-index="${i}" aria-label="Delete test">${icon('trash')}</button></td></tr>`).join('');
     return `<div class="view">${viewHead('Image endpoint', 'Workspace', 'Real image, audio and OCR operations against the local image endpoint.', `<button class="btn btn-secondary btn-sm" type="button" data-action="refresh-prism">${icon('refresh')} Re-check endpoint</button>`)}
@@ -2009,7 +2009,7 @@ body.has-compare .content { padding-bottom: 120px; }
     const cards = summaryRows(sectionRuns).map(([title, r, sub]) => `<article class="panel kpi"><span class="kpi-label">${icon('check')} ${esc(title)}</span><strong class="kpi-value" style="font-size:20px">${esc(modelLabel(r.modelId))}</strong><span class="kpi-sub">${esc(r.name)} · ${esc(sub)}</span><div style="margin-top:8px">${ratingStars('run', r.id, true)}</div></article>`).join('');
     return `<div class="view">
       ${viewHead('Summaries', 'Insights', 'Pre-defined summaries plus your own ratings and preferences, so you can pick a model quickly.', `<a class="btn btn-primary btn-sm" href="summaries/summary.html" target="_blank" rel="noopener">${icon('file')} Python summary</a>`)}
-      <div class="segment-toggle" role="group" aria-label="Result section">${[['all', 'All'], ['optimise', 'Optimise'], ['sandbox', 'Sandbox']].map(([v, l]) => `<button type="button" class="${state.summarySection === v ? 'is-active' : ''}" data-action="set-summary-section" data-section="${v}">${l}</button>`).join('')}</div>
+      <div class="segment-toggle" role="group" aria-label="Result section">${[['all', 'All'], ['optimize', 'Optimise'], ['sandbox', 'Sandbox']].map(([v, l]) => `<button type="button" class="${state.summarySection === v ? 'is-active' : ''}" data-action="set-summary-section" data-section="${v}">${l}</button>`).join('')}</div>
       <div class="notice">${icon('info')}<span>The full report is generated by <code>summaries.py</code>. Star ratings are stored locally and feed both the live cards here and the Python report when you re-run it with your exported data.</span></div>
       <section class="panel"><div class="panel-head"><div><h2>Your preferences</h2><p>Weights used for the “best match” summary</p></div><button class="btn btn-primary btn-sm" type="button" data-action="save-preferences">${icon('check')} Save preferences</button></div>
         <div class="panel-body"><div class="pref-grid">
@@ -2071,16 +2071,16 @@ body.has-compare .content { padding-bottom: 120px; }
       <div style="margin-top:var(--space-4)"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect run ${icon('arrowRight')}</button></div></article>`;
     return `<div class="view">
       ${viewHead('Compare', 'Analysis', 'Model-to-model and run-to-run comparison: metric deltas, score history and a line-by-line output difference.', `<button class="btn btn-secondary btn-sm" type="button" data-action="swap-compare">${icon('swap')} Swap</button><button class="btn btn-secondary btn-sm" type="button" data-action="clear-compare">Clear</button>`)}
-      <div class="segment-toggle" role="group" aria-label="Comparison section"><button type="button" class="${state.compareSection === 'optimise' ? 'is-active' : ''}" data-action="set-compare-section" data-section="optimise">Optimise · config search</button><button type="button" class="${state.compareSection === 'sandbox' ? 'is-active' : ''}" data-action="set-compare-section" data-section="sandbox">Sandbox · intelligence tests</button></div>
+      <div class="segment-toggle" role="group" aria-label="Comparison section"><button type="button" class="${state.compareSection === 'optimize' ? 'is-active' : ''}" data-action="set-compare-section" data-section="optimize">Optimise · config search</button><button type="button" class="${state.compareSection === 'sandbox' ? 'is-active' : ''}" data-action="set-compare-section" data-section="sandbox">Sandbox · intelligence tests</button></div>
       <section class="panel"><div class="panel-body"><div class="compare-pickers compare-pickers-5">
         <div class="picker"><label for="cm-a">Model A</label><select class="field-select" id="cm-a" data-bind="compare-model-a">${modelOptions(state.compareModelA)}</select></div>
         <div class="picker"><label for="cmp-a">Its test</label><select class="field-select" id="cmp-a" data-bind="compare-a">${runOptions(state.compareModelA, A.id)}</select></div>
         <button class="icon-btn swap-btn" type="button" data-action="swap-compare" aria-label="Swap runs">${icon('swap')}</button>
         <div class="picker"><label for="cm-b">Model B</label><select class="field-select" id="cm-b" data-bind="compare-model-b">${modelOptions(state.compareModelB)}</select></div>
         <div class="picker"><label for="cmp-b">Its test</label><select class="field-select" id="cmp-b" data-bind="compare-b">${runOptions(state.compareModelB, B.id)}</select></div>
-      </div><p class="snapshot-note" style="margin-top:var(--space-3)">${state.compareSection === 'optimise' ? 'Optimise runs are configuration searches on this hardware. Compare them by score, speed and timing — not as intelligence benchmarks.' : 'Sandbox tests are where intelligence is compared: writing, deep research, vision, Minecraft and other outputs, with ratings and artifacts.'}</p></div></section>
+      </div><p class="snapshot-note" style="margin-top:var(--space-3)">${state.compareSection === 'optimize' ? 'Optimise runs are configuration searches on this hardware. Compare them by score, speed and timing — not as intelligence benchmarks.' : 'Sandbox tests are where intelligence is compared: writing, deep research, vision, Minecraft and other outputs, with ratings and artifacts.'}</p></div></section>
       <section class="compare-cards">${card(A, 'A')}${card(B, 'B')}</section>
-      ${state.compareSection === 'optimise' ? `<section class="panel"><div class="panel-head"><div><h2>Metrics by context</h2><p>Quality, decode and prefill at each context size — click a point to open the run</p></div></div><div class="panel-body">${contextMetricsChart(state.runs.filter((r) => (r.kind || 'sandbox') === 'optimise'))}<div style="margin-top:var(--space-4)">${contextMetricsTable(state.runs.filter((r) => (r.kind || 'sandbox') === 'optimise'))}</div></div></section>` : ''}
+      ${state.compareSection === 'optimize' ? `<section class="panel"><div class="panel-head"><div><h2>Metrics by context</h2><p>Quality, decode and prefill at each context size — click a point to open the run</p></div></div><div class="panel-body">${contextMetricsChart(state.runs.filter((r) => (r.kind || 'sandbox') === 'optimize'))}<div style="margin-top:var(--space-4)">${contextMetricsTable(state.runs.filter((r) => (r.kind || 'sandbox') === 'optimize'))}</div></div></section>` : ''}
       <section class="panel"><div class="panel-head"><div><h2>Timing from prompt to finish</h2><p>Load → Prefill → Thinking (if present) → Decode → Evaluate → Export</p></div></div><div class="panel-body">${timelineCompare(A, B)}<div class="diff" style="margin-top:var(--space-4)"><div><h3>A · ${esc(modelLabel(A.modelId))}</h3>${timingTable(A)}</div><div><h3>B · ${esc(modelLabel(B.modelId))}</h3>${timingTable(B)}</div></div></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Metric delta</h2><p>B relative to A — green favours B, red favours A</p></div></div><div class="table-wrap"><table><thead><tr><th>Metric</th><th>A</th><th>B</th><th>Delta</th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Score history</h2><p>Recent scored runs for each selected model</p></div></div><div class="panel-body">${overlayChart(A, B)}</div></section>
@@ -2198,6 +2198,18 @@ body.has-compare .content { padding-bottom: 120px; }
     if (document.body.classList.contains('standalone-mode')) renderStandaloneDetail(state.pageRunId);
     else { renderView(); refreshDrawer(); }
   }
+  let lastFocused = null;
+  function rememberFocus() { lastFocused = document.activeElement; }
+  function restoreFocus() {
+    const trigger = lastFocused;
+    lastFocused = null;
+    if (trigger && document.contains(trigger)) trigger.focus();
+    else if ($('#view-root')) $('#view-root').focus();
+  }
+  function setAppInert(on) {
+    const app = document.querySelector('.app-shell');
+    if (app) app.inert = !!on;
+  }
   function openDrawer(id, tab = 'output') {
     const r = state.runs.find((x) => x.id === id);
     if (!r) return;
@@ -2205,13 +2217,15 @@ body.has-compare .content { padding-bottom: 120px; }
     $('#drawer-eyebrow').textContent = modelName(r.modelId);
     $('#drawer-title').textContent = r.name;
     $('#drawer-body').innerHTML = previewContent(r, tab, 'drawer');
+    rememberFocus();
+    setAppInert(true);
     $('#drawer-scrim').hidden = false; $('#detail-drawer').hidden = false;
     $('#drawer-close').focus();
   }
   function closeDrawer() {
-    const trigger = document.activeElement;
     $('#drawer-scrim').hidden = true; $('#detail-drawer').hidden = true;
-    if (trigger && document.contains(trigger)) trigger.focus(); else $('#view-root').focus();
+    setAppInert(false);
+    restoreFocus();
     state.drawerId = null;
   }
   function refreshDrawer() {
@@ -2236,10 +2250,16 @@ body.has-compare .content { padding-bottom: 120px; }
     $('#confirm-dialog').showModal();
   }
   function openPalette() {
+    rememberFocus();
+    setAppInert(true);
     $('#palette-scrim').hidden = false; $('#palette').hidden = false;
     $('#palette-input').value = ''; renderPalette(''); $('#palette-input').focus();
   }
-  function closePalette() { $('#palette-scrim').hidden = true; $('#palette').hidden = true; }
+  function closePalette() {
+    $('#palette-scrim').hidden = true; $('#palette').hidden = true;
+    setAppInert(false);
+    restoreFocus();
+  }
   function renderPalette(q) {
     const term = q.trim().toLowerCase();
     const list = state.runs.filter((r) => !term || [r.name, modelName(r.modelId), r.tags.join(' '), r.output].join(' ').toLowerCase().includes(term)).slice(0, 8);
@@ -2490,11 +2510,11 @@ body.has-compare .content { padding-bottom: 120px; }
       case 'apply-tag': {
         if (!state.selected.size) { toast('Select runs first', true); break; }
         state.runs.filter((r) => state.selected.has(r.id)).forEach((r) => { if (!r.tags.includes(el.dataset.tag)) r.tags.push(el.dataset.tag); });
-        state.tagMenuOpen = false; commit(); toast(`Tagged ${state.selected.size} runs`); break;
+        state.tagMenuOpen = false; commit(); toast(`Tagged ${state.selected.size} runs (local only)`); break;
       }
       case 'bulk-archive': {
         const n = state.selected.size; if (!n) break;
-        confirmAction(`Archive ${n} run${n === 1 ? '' : 's'}?`, 'Archive', () => { state.runs.filter((r) => state.selected.has(r.id)).forEach((r) => { r.status = 'archived'; }); state.selected.clear(); commit(); toast(`Archived ${n} runs`); });
+        confirmAction(`Archive ${n} run${n === 1 ? '' : 's'}?`, 'Archive', () => { state.runs.filter((r) => state.selected.has(r.id)).forEach((r) => { r.status = 'archived'; }); state.selected.clear(); commit(); toast(`Archived ${n} runs (local only)`); });
         break;
       }
       case 'bulk-delete': {
@@ -2562,13 +2582,6 @@ body.has-compare .content { padding-bottom: 120px; }
       case 'export-json': exportData('json'); break;
       case 'export-csv': exportData('csv'); break;
       case 'refresh-system': window.__REF_RELOAD().then(function(){ toast('Snapshot reloaded'); }); break;
-      case 'toggle-model': {
-        const m = el.dataset.model;
-        if (state.loadedModels.has(m)) { state.loadedModels.delete(m); toast('Model unloaded'); }
-        else { state.loadedModels.add(m); toast('Model loaded'); }
-        saveJSON('llm-optimiser-loaded-models', Array.from(state.loadedModels));
-        renderView(); break;
-      }
       case 'run-prism': {
         const list = (window.__REF_PRISM && window.__REF_PRISM.tests) || [];
         const t = list.find((x) => x.id === el.dataset.test); if (!t) break;

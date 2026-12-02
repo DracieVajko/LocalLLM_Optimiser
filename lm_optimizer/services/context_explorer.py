@@ -124,39 +124,6 @@ def geometric_contexts(
     return sorted(set(out))
 
 
-def refine_boundary(
-    last_pass: int,
-    first_fail: int,
-    step: int = 512,
-    max_probes: int = 12,
-) -> list[int]:
-    """Bisection candidate order between a PASS and a FAIL point.
-
-    Returns the contexts to probe, most-informative first, so the caller
-    can stop as soon as the interval is narrow enough. The result can be a
-    non-power-of-two boundary (e.g. 76288), which is the point.
-    """
-    step = max(1, int(step or 1))
-    lo, hi = int(last_pass), int(first_fail)
-    out: list[int] = []
-    guard = 0
-    while hi - lo > step and len(out) < max_probes and guard < 64:
-        guard += 1
-        mid = (lo + hi) // 2
-        snapped = (mid // step) * step
-        if snapped <= lo:
-            snapped = lo + step
-        if snapped >= hi:
-            snapped = hi - step
-            snapped = (snapped // step) * step
-        if snapped <= lo or snapped >= hi:
-            break
-        out.append(snapped)
-        # Probe the midpoint; the caller updates lo/hi accordingly.
-        lo = snapped if snapped in out else lo
-    return out
-
-
 # --- 8.4 Fill ratios ------------------------------------------------------
 
 #: Fast mode: allocation + one deep fill + one near-limit fill.

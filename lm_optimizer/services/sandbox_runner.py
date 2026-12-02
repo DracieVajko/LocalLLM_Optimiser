@@ -488,6 +488,7 @@ class SandboxRunner:
         result = SandboxResult(task_id=self.task.id)
         feedback = ""
         debug_attempts: list[dict] = []
+        render_unverified = ""
         for attempt in range(self.task.max_repair_attempts + 1):
             started = time.perf_counter()
             gen_started = time.perf_counter()
@@ -603,6 +604,8 @@ class SandboxRunner:
                     ok, detail = await renders_content_async(
                         self.workdir / html_name, require=required
                     )
+                    if ok is None:
+                        render_unverified = detail
                     custom["renders_content"] = (ok, detail)
                     # Optional vision-model verification of the same render.
                     # Disabled unless a vision model is configured in settings;
@@ -877,6 +880,15 @@ class SandboxRunner:
                 failing_checks=failing,
             )
         result.artifacts = sorted(read_workdir_files(self.workdir).keys())
+        if render_unverified:
+            # A critical render check that could not run on this host is not a
+            # quality result. Keep the artifacts for inspection, but never let
+            # the missing-browser case become a measured 0.0 or a free pass.
+            result.status = "not_measured"
+            result.final_success = False
+            result.final_score = 0.0
+            result.penalized_score = 0.0
+            result.error = result.error or render_unverified
         if self.task.kind.value == "blender":
             result.blend_file = collect_blend(self.workdir, self.model, self.task.id)
         if self.debug:

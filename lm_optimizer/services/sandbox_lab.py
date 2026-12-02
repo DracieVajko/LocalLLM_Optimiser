@@ -749,7 +749,7 @@ DEEP_RESEARCH_TASK = SandboxTask(
     max_output_tokens=3072,
     network_allowed=False,
     allowed_executables=(),
-    artifacts=("deep_research.txt",),
+    artifacts=("deep_research.md",),
 )
 
 
@@ -1394,7 +1394,7 @@ def score_attempt(
     stdout: str = "",
     stderr: str = "",
     exit_code: int | None = 0,
-    custom_results: dict[str, tuple[bool, str]] | None = None,
+    custom_results: dict[str, tuple[bool | None, str]] | None = None,
 ) -> tuple[float, list[SandboxCheck], list[SandboxCheck]]:
     """Evaluate one attempt against the task's checks.
 
@@ -1524,6 +1524,11 @@ def score_attempt(
         detail = ""
         if custom_results and check.name in custom_results:
             ok, detail = custom_results[check.name]
+            if ok is None:
+                # The check could not run on this host (for example no
+                # browser for renders_content). Exclude it from the
+                # denominator instead of granting a free pass or a failure.
+                continue
         elif check.kind == "files":
             required = [str(f) for f in (check.value or [])]
             ok = all(f in files for f in required)

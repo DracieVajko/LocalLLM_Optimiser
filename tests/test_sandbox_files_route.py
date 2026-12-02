@@ -96,6 +96,7 @@ def test_html_artifact_stays_raw(tmp_path, monkeypatch):
     )
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
+    assert "connect-src 'none'" in response.headers["content-security-policy"]
     assert '<div class="bar">' not in response.text  # the browser renders it
 
 

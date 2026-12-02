@@ -10,7 +10,7 @@ from lm_optimizer.services import html_shot, render_check
 def test_missing_html_is_a_failed_check(tmp_path):
     verdict = render_check.measure_html(tmp_path / "missing.html")
     assert verdict.ok is False
-    assert verdict.skipped is True
+    assert verdict.skipped is False
     assert "missing" in verdict.detail
 
 

@@ -124,3 +124,18 @@ def test_experiments_page_still_available(client):
     response = client.get("/experiments")
     assert response.status_code == 200
     assert "Experiment" in response.text
+
+
+def test_lab_sandbox_run_rejects_invalid_min_speed(client):
+    for bad in (-1, "abc", 1000):
+        response = client.post(
+            "/api/lab/sandbox-run",
+            json={"task": "email_write", "model": "m", "min_speed": bad},
+        )
+        assert response.status_code == 400, (bad, response.text)
+
+
+def test_min_speed_zero_means_task_default():
+    from lm_optimizer.api.routes import _parse_min_speed
+
+    assert _parse_min_speed({"min_speed": 0}) == 0

@@ -1739,6 +1739,23 @@ def get_settings() -> dict[str, Any]:
     for key in ("gpu_vram_gb", "system_ram_gb"):
         if values.get(key) == "":
             values[key] = None
+    # Older builds stored the watchdog threshold as a percent (95). Normalise
+    # it so the bounded schema can load the value and the trigger actually fires.
+    if values.get("min_speed_tok_s") in (None, ""):
+        values["min_speed_tok_s"] = 1.0
+    if values.get("ram_watchdog_threshold_pct") in (None, ""):
+        values["ram_watchdog_threshold_pct"] = 0.95
+    pct = values.get("ram_watchdog_threshold_pct")
+    try:
+        pct_f = float(pct)
+        if 1 < pct_f <= 100:
+            values["ram_watchdog_threshold_pct"] = min(pct_f / 100.0, 0.99)
+        elif pct_f >= 1:
+            values["ram_watchdog_threshold_pct"] = 0.99
+        elif pct_f == 0:
+            values["ram_watchdog_threshold_pct"] = 0.95
+    except (TypeError, ValueError):
+        pass
     values["api_token"] = ""
     return SettingsSchema(**values)
 
@@ -2421,14 +2438,16 @@ def _artifact_headers() -> dict[str, str]:
     """
 
     return {
-        "Content-Security-Policy": "sandbox allow-scripts",
+        "Content-Security-Policy": (
+            "sandbox allow-scripts; connect-src 'none'; form-action 'none'"
+        ),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",
     }
 
 
 @router.get("/sandbox/files")
-def get_sandbox_file(file_path: str) -> dict[str, Any]:
+def get_sandbox_file(file_path: str) -> Response:
     """Serve a file produced by a sandbox task (HTML, JSON, TXT, PY, etc.).
 
 
@@ -3213,6 +3232,24 @@ def lab_sandbox_tasks() -> dict[str, Any]:
     }
 
 
+def _parse_min_speed(payload: dict[str, Any]) -> float:
+    """Validate the sandbox speed floor and fall back to the saved setting."""
+    raw = payload.get("min_speed")
+    if raw is None or raw == "":
+        raw = settings_repo.get("min_speed_tok_s", 1.0)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=400, detail="min_speed must be a number between 0 and 100"
+        ) from None
+    if not 0 <= value <= 100:
+        raise HTTPException(
+            status_code=400, detail="min_speed must be between 0 and 100"
+        )
+    return value
+
+
 @router.post("/lab/sandbox-run")
 def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any]:
     """Start a sandbox task in the background (P4).
@@ -3237,7 +3274,7 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     reasoning = str(payload.get("reasoning") or "off")
 
-    min_speed = float(payload.get("min_speed") or 1.0)
+    min_speed = _parse_min_speed(payload)
 
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")

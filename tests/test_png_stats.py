@@ -75,8 +75,8 @@ def test_render_check_skips_without_browser(monkeypatch, tmp_path: Path) -> None
 
     ok, detail = render_check.renders_content(html)
 
-    # An unverified render must not score as a pass.
-    assert ok is False
+    # An unverified render must not score as a pass; it is skipped.
+    assert ok is None
     assert detail.startswith("skipped:")
 
 def test_pure_white_frame_is_flat(tmp_path):
