@@ -31,6 +31,26 @@ class RenderVerdict:
     stats: ImageStats | None = None
 
 
+def _console_detail(target: Path) -> str:
+    """Short browser-console evidence captured next to a screenshot."""
+    sidecar = target.with_name(target.name + ".console.txt")
+    if not sidecar.is_file():
+        return ""
+    try:
+        lines = [
+            line.strip()
+            for line in sidecar.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines()
+            if line.strip()
+        ]
+    except OSError:
+        return ""
+    if not lines:
+        return ""
+    return " | console: " + "; ".join(lines[:2])[:300]
+
+
 def measure_html(
     html_path: Path,
     *,
@@ -75,19 +95,29 @@ def measure_html(
                 selector=selector,
             )
         except SelectorNotFound:
-            return RenderVerdict(False, False, f"no <{selector}> element rendered")
+            return RenderVerdict(
+                False,
+                False,
+                f"no <{selector}> element rendered" + _console_detail(target),
+            )
         except ScreenshotError as exc:
-            return RenderVerdict(False, False, f"screenshot failed: {exc}"[:200])
+            return RenderVerdict(
+                False,
+                False,
+                (f"screenshot failed: {exc}"[:200]) + _console_detail(target),
+            )
         try:
             stats = measure_png(target)
         except (OSError, ValueError) as exc:
             return RenderVerdict(False, False, f"could not measure pixels: {exc}"[:200])
 
+        console_detail = _console_detail(target)
+
     if require in ("ok", "canvas"):
         ok = stats.verdict == "ok"
     else:
         ok = stats.has_content
-    return RenderVerdict(ok, False, stats.detail(), stats)
+    return RenderVerdict(ok, False, stats.detail() + console_detail, stats)
 
 
 def renders_content(html_path: Path, **kwargs: object) -> tuple[bool | None, str]:

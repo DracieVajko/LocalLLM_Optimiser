@@ -6,8 +6,8 @@
     'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)',
     '#7c3aed', '#db2777', '#0891b2', '#65a30d', '#ea580c', '#475569', '#9333ea', '#0f766e'
   ];
-  // Explicitly out of scope for every workflow (benchmarks, ladders, lab).
-  const EXCLUDED_MODELS = new Set(['thinkingmachines/inkling-2-mini']);
+  // No model is hidden from the UI. Blender is excluded at the task level.
+  const EXCLUDED_MODELS = new Set();
 
   // null must survive the adapter: the UI shows "—", never a measured zero.
   const round2 = (x) => {

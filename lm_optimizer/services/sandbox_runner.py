@@ -106,6 +106,7 @@ from lm_optimizer.services.sandbox_lab import (
     SandboxResult,
     SandboxTask,
     build_repair_feedback,
+    postprocess_sandbox_output,
     repair_penalty,
     score_attempt,
 )
@@ -133,6 +134,14 @@ class GeneratedText(str):
         obj = str.__new__(cls, content or "")
         obj.thinking = thinking or ""
         return obj
+
+
+def _postprocess_generated(task_id: str, produced) -> str:
+    """Apply task-owned output post-processing while keeping ``GeneratedText``."""
+    text = postprocess_sandbox_output(task_id, str(produced))
+    if isinstance(produced, GeneratedText):
+        return GeneratedText(text, thinking=getattr(produced, "thinking", ""))
+    return text
 
 
 @dataclass
@@ -550,7 +559,10 @@ class SandboxRunner:
                 break
 
             # The model returns the file contents; write them into the
-            # isolated workdir.
+            # isolated workdir. Task-owned post-processing (Minecraft atlas
+            # injection) must run before materialisation and scoring, but
+            # after the raw sidecar so debugging keeps the unmodified reply.
+            produced = _postprocess_generated(self.task.id, produced)
             self._materialise(produced)
             if self.task.kind.value == "blender":
                 # A repair attempt must be judged on its own output, not on
@@ -1123,10 +1135,34 @@ async def run_manual_prompt(
     }
 
 
+def _is_continuation_refusal(text: str) -> bool:
+    """True when a model answered the continuation prompt with a refusal.
+
+    A continuation request must carry the original task and the previous
+    output. When it does not, small models answer "I cannot continue the
+    previous response..." and that prose used to be appended to the artifact,
+    corrupting otherwise valid HTML.
+    """
+    low = (text or "").lower()
+    markers = (
+        "cannot continue",
+        "can't continue",
+        "no prior conversation",
+        "no previous conversation",
+        "don't have access to any previous",
+        "do not have access to any previous",
+        "there is no prior",
+        "i cannot access",
+    )
+    return any(marker in low for marker in markers)
+
+
 def _looks_complete(text: str, task) -> bool:
     """Heuristic: does the model output look finished?"""
     t = (text or "").strip()
     if not t:
+        return False
+    if _is_continuation_refusal(t):
         return False
     low = t.lower()
     # Web/HTML tasks should end with a closing html tag.
@@ -1243,9 +1279,10 @@ async def run_sandbox_task(
                 message = choices[0].get("message") or {}
                 produced = str(message.get("content") or "")
                 # Continuation: if the reply looks truncated (no closing tag /
-                # fence), keep asking the model to continue until it finishes or
-                # we hit a small cap. This works around tight output-token limits
-                # on slow local models.
+                # fence), ask the model to continue. The continuation request
+                # MUST carry the original task and the full previous output;
+                # a tail-only prompt makes small models answer "I cannot
+                # continue..." and that prose used to corrupt the artifact.
                 max_continuations = 3
                 for _ in range(max_continuations):
                     if _looks_complete(produced, task):
@@ -1254,10 +1291,13 @@ async def run_sandbox_task(
                         cont = await client.chat_completion(
                             model=model_id,
                             input_text=(
-                                "Continue the previous response from exactly where "
-                                "it stopped. Output ONLY the remaining code/text, "
-                                "no repetition of what was already written. "
-                                "Previous output ended with:\n" + produced[-200:]
+                                "You are continuing a single artifact generation task.\n\n"
+                                "ORIGINAL TASK:\n" + task.prompt + "\n\n"
+                                "YOUR PREVIOUS OUTPUT (so far):\n" + produced + "\n\n"
+                                "Continue from exactly where the previous output stopped. "
+                                "Output ONLY the remaining code/text, no repetition of "
+                                "what was already written, no apology, and never mention "
+                                "missing context."
                             ),
                             temperature=temperature,
                             max_output_tokens=max_output_tokens,
@@ -1267,7 +1307,7 @@ async def run_sandbox_task(
                             break
                         cont_msg = cont_choices[0].get("message") or {}
                         cont_text = str(cont_msg.get("content") or "")
-                        if not cont_text.strip():
+                        if not cont_text.strip() or _is_continuation_refusal(cont_text):
                             break
                         produced = produced + cont_text
                     except Exception:

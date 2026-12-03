@@ -790,6 +790,26 @@ class TestSidebarBackendStatus:
             "sidebar backend status updater is never called"
         )
 
+    def test_pruned_artifacts_have_their_own_message(self):
+        """A success whose files were pruned must not say 'No output captured'."""
+        from pathlib import Path
+
+        base = Path(__file__).parent.parent
+        html = (base / "ui" / "templates" / "workspace.html").read_text(encoding="utf-8")
+        assert "Artifacts pruned" in html
+        assert "removed by the retention policy" in html
+
+    def test_no_model_is_hidden_from_the_ui(self):
+        """Inkling and every other installed model must be visible."""
+        from pathlib import Path
+
+        base = Path(__file__).parent.parent
+        js = (base / "ui" / "static" / "js" / "reference-api.js").read_text(
+            encoding="utf-8"
+        )
+        assert "'thinkingmachines/inkling-2-mini'" not in js
+        assert "EXCLUDED_MODELS = new Set()" in js
+
 
 class TestJsSyntax:
     def test_all_ui_scripts_parse(self):

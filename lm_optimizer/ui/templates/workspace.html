@@ -1801,6 +1801,10 @@ body.has-compare .content { padding-bottom: 120px; }
     else if (tab === 'artifacts') body = artifactList(r);
     else if (r.output) body = `<pre class="code-block">${esc(r.output)}</pre>`;
     else if (r.sandbox && r.artifacts && r.artifacts.length) body = artifactList(r);
+    else if (r.artifactsMissing && r.artifactsMissing.length) {
+      const n = r.artifactsMissing.length;
+      body = `<div class="empty">${icon('file')}<h3>Artifacts pruned</h3><p>${n} file${n === 1 ? '' : 's'} were removed by the retention policy. The run result and score are kept; only the files are gone.</p></div>`;
+    }
     else body = `<div class="empty">${icon('info')}<h3>No output captured</h3><p>${r.status === 'failed' ? 'This run failed before producing a response. Check the logs.' : r.status === 'not_measured' ? 'Render or checks were not measured (no browser or service unavailable).' : 'This run has not produced output yet.'}</p></div>`;
     return `<div class="preview-head"><div><p class="eyebrow">${esc(modelName(r.modelId))}</p><h2 style="font-size:var(--text-xl);margin-top:4px">${esc(r.name)}</h2></div>
       <div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="open-model" data-model="${esc(r.modelId)}">Model detail</button><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">${icon('file')} Full page</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-detail-link-modal" data-id="${esc(r.id)}">${icon('copy')} Copy link</button><button class="btn btn-secondary btn-sm" type="button" data-action="send-compare" data-id="${esc(r.id)}">${icon('compare')} Compare</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-preview" data-scope="${scope}" data-tab="${tab}">${icon('copy')} Copy</button></div></div>

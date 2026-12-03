@@ -215,13 +215,40 @@ MINECRAFT_ATLAS_BASE64 = (
     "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"
 )
 
+MINECRAFT_ATLAS_PLACEHOLDER = "__MINECRAFT_ATLAS_URI__"
+
+
+def inject_minecraft_atlas(text: str) -> str:
+    """Replace the prompt placeholder with the real texture-atlas data URI.
+
+    The model must not be asked to reproduce a ~5 KB base64 blob: small
+    models spend their whole output budget on it and then emit garbage. The
+    harness owns the atlas and substitutes it after generation.
+    """
+    if not text or MINECRAFT_ATLAS_PLACEHOLDER not in text:
+        return text
+    uri = "data:image/png;base64," + MINECRAFT_ATLAS_BASE64
+    return text.replace(MINECRAFT_ATLAS_PLACEHOLDER, uri)
+
+
+def postprocess_sandbox_output(task_id: str, text: str) -> str:
+    """Apply task-owned post-processing that must run before scoring."""
+    if task_id == "minecraft_world":
+        return inject_minecraft_atlas(text)
+    return text
+
+
 MINECRAFT_BASE_PROMPT = (
     "Create one single HTML file named index.html - a Minecraft-style voxel "
-    "skyblock island rendered with Three.js loaded from a CDN. No build step, "
-    "no bundler, no server, no external image files; everything except Three.js "
-    "must be inside this one file.\n\n"
+    "skyblock island rendered with Three.js. Load Three.js from this exact "
+    "verified CDN URL with a regular script tag and do not use another version "
+    "or path:\n"
+    "<script src=\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js\"></script>\n"
+    "No build step, no bundler, no server, no external image files; everything "
+    "except Three.js must be inside this one file.\n\n"
     "Use the provided Minecraft texture atlas (Pixel Perfection, CC BY-SA 4.0). "
-    "It is embedded below as a base64 PNG data URI. Load it in JS with "
+    "The harness injects it after generation; do NOT paste base64. In your JS "
+    "write exactly const ATLAS_URI = \"__MINECRAFT_ATLAS_URI__\"; and load it with "
     "THREE.TextureLoader().load(ATLAS_URI) and set magFilter/minFilter to "
     "THREE.NearestFilter. Map cube faces to tiles with per-face UVs. Do NOT "
     "use flat colored cubes. Tile layout (col,row): grass top(0,0),grass "
@@ -229,7 +256,12 @@ MINECRAFT_BASE_PROMPT = (
     "leaves(2,1),water(3,1),sand(4,1),chest front(0,2),chest side(1,2),"
     "chest top(2,2),planks(3,2),brick(4,2),furnace front(0,3),furnace "
     "side(1,3),furnace top(2,3),glass(3,3).\n"
-    "ATLAS_URI = \"data:image/png;base64," + MINECRAFT_ATLAS_BASE64 + "\"\n\n"
+    "The harness replaces __MINECRAFT_ATLAS_URI__ with the real data URI.\n\n"
+    "Keep the scene robust: declare every variable before use, add an "
+    "AmbientLight and a DirectionalLight, and do not mutate meshes from inside "
+    "a texture-load callback. Build the blocks immediately with a placeholder "
+    "material and update it when the texture arrives; never skip the scene "
+    "while waiting for the texture.\n\n"
     "The scene must contain:\n"
     "- A floating skyblock island of textured grass/dirt/stone blocks.\n"
     "- A pond with a waterfall flowing off the edge.\n"
@@ -270,8 +302,15 @@ MINECRAFT_WORLD_TASK = SandboxTask(
         SandboxCheck("html_document", "custom", None, weight=2.0, critical=True),
         SandboxCheck("html_not_empty", "regex", r"<html[\s\S]{50,}", weight=1.0, critical=True),
         SandboxCheck("single_file_html", "regex", r"<!DOCTYPE\s+html|<html\b", weight=1.0, critical=True),
-        SandboxCheck("has_threejs", "regex", r"(<script[^>]+src=[\"'][^\"']*three|three\.module\.js|import\s*\(\s*[\"'][^\"']*three|[\"']three[\"']\s*:\s*[\"'])", weight=1.0),
-        SandboxCheck("has_voxel_cubes", "regex", r"(BoxGeometry\s*\(|InstancedMesh\s*\()", weight=1.5, critical=True),
+        SandboxCheck("has_threejs", "regex", r"(<script[^>]+src=[\"'][^\"']*three|three\.module\.js|import\s*\(\s*[\"'][^\"']*three|[\"']three[\"']\s*:\s*[\"'])", weight=1.0, hint="Load the exact Three.js URL from the prompt; a dead CDN path leaves THREE undefined."),
+        SandboxCheck(
+            "has_voxel_cubes",
+            "regex",
+            r"(BoxGeometry\s*\(|InstancedMesh\s*\()",
+            weight=1.5,
+            critical=True,
+            hint="Build the terrain from BoxGeometry or InstancedMesh blocks, not flat planes.",
+        ),
         SandboxCheck("uses_texture_atlas", "regex", r"(ATLAS_URI|TextureLoader|NearestFilter|base64,)", weight=1.5, critical=True),
         SandboxCheck("has_grass", "regex", r"(grassTop|grassSide|grass\s*[:=]|tile\s*\(|atlas)", weight=1.0),
         SandboxCheck("has_stone", "regex", r"(stone|dirt|gravel)", weight=1.0),
@@ -279,17 +318,44 @@ MINECRAFT_WORLD_TASK = SandboxTask(
         SandboxCheck("has_waterfall", "regex", r"(waterfall|falling|flow|cascade|waterFall)", weight=1.0),
         SandboxCheck("has_trees", "regex", r"(tree|trunk|leaves|log)", weight=1.0),
         SandboxCheck("has_house", "regex", r"(cabin|house|roof|door|wall)", weight=1.0),
-        SandboxCheck("has_camera", "regex", r"(PerspectiveCamera|\.lookAt\s*\()", weight=1.5, critical=True),
-        SandboxCheck("camera_aimed_at_island", "regex", r"(lookAt\s*\([^)]*(0|centre|center|island))", weight=1.0),
+        SandboxCheck(
+            "has_camera",
+            "regex",
+            r"(PerspectiveCamera|\.lookAt\s*\()",
+            weight=1.5,
+            critical=True,
+            hint="Create a PerspectiveCamera and call camera.lookAt after positioning it.",
+        ),
+        SandboxCheck(
+            "camera_aimed_at_island",
+            "regex",
+            r"(lookAt\s*\([^)]*(0|centre|center|island|target))",
+            weight=1.0,
+            hint="Aim the camera at a point inside the island, for example (0, 0, 0).",
+        ),
         SandboxCheck("has_render_loop", "regex", r"(requestAnimationFrame\s*\(|function\s+animate\s*\()", weight=1.5),
         SandboxCheck("no_external_assets", "regex", r'(src=["\x27][^"\x27]*\.(png|jpg|jpeg|gif|zip)|url\([^)]*\.(png|jpg|jpeg|gif))', weight=1.0, negate=True),
-        SandboxCheck("js_parses", "custom", None, weight=1.5, critical=True),
-        SandboxCheck("renders_content", "custom", "canvas", weight=2.0, critical=True),
+        SandboxCheck(
+            "js_parses",
+            "custom",
+            None,
+            weight=1.5,
+            critical=True,
+            hint="The HTML/JS did not parse. Close every string, bracket and script tag; do not paste base64 or prose.",
+        ),
+        SandboxCheck(
+            "renders_content",
+            "custom",
+            "canvas",
+            weight=2.0,
+            critical=True,
+            hint="The screenshot was a single flat colour. Check the browser console for undefined variables, add AmbientLight and DirectionalLight, put the camera outside the island, aim it at the island, and append the renderer graphics surface to document.body. If the graphics surface is black, the terrain may have been skipped while the texture loaded: build blocks with a placeholder material and update it later.",
+        ),
         SandboxCheck("vision_verify", "custom", None, weight=1.0),
     ],
     max_repair_attempts=2,
-    timeout_s=600.0,
-    max_output_tokens=1024,
+    timeout_s=1200.0,
+    max_output_tokens=8192,
     network_allowed=False,
     allowed_executables=(),
     artifacts=("index.html",),
@@ -1372,12 +1438,42 @@ def build_repair_feedback(
         if not hint:
             hint = "A required element is missing or wrong."
         lines.append(f"  - {hint}")
+        if check.name == "renders_content" and "console:" in (check.detail or ""):
+            console = check.detail.split("console:", 1)[1].strip()
+            if console:
+                lines += ["", "Browser console error (evidence):", console[:500]]
     if stdout.strip():
         lines += ["", "stdout (tail):", stdout.strip()[-1500:]]
     if stderr.strip():
         lines += ["", "stderr (tail):", stderr.strip()[-1500:]]
     if screenshot:
         lines += ["", f"screenshot: {screenshot}"]
+    if task.id == "minecraft_world":
+        lines += [
+            "",
+            "Minecraft-specific hint: use __MINECRAFT_ATLAS_URI__ as the atlas "
+            "placeholder and never paste base64. The page needs a Three.js "
+            "WebGL surface, a PerspectiveCamera aimed at the island, and a "
+            "requestAnimationFrame render loop. Finish with a complete </html> "
+            "and do not add apologies or prose.",
+            "",
+            "Minimal working skeleton (adapt it, do not paste it unchanged):",
+            '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>',
+            "<script>",
+            "const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87CEEB);",
+            "const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);",
+            "camera.position.set(20, 15, 20); camera.lookAt(0, 0, 0);",
+            "const renderer = new THREE.WebGLRenderer({antialias:true});",
+            "renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);",
+            "scene.add(new THREE.AmbientLight(0xffffff, 0.8));",
+            "const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(20,30,10); scene.add(sun);",
+            'const atlas = new THREE.TextureLoader().load("__MINECRAFT_ATLAS_URI__");',
+            "const mat = new THREE.MeshLambertMaterial({map: atlas});",
+            "function block(x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),mat);m.position.set(x*2,y*2,z*2);scene.add(m);}",
+            "for(let x=-5;x<=5;x++)for(let z=-5;z<=5;z++)block(x,0,z);",
+            "function animate(){requestAnimationFrame(animate);renderer.render(scene,camera);} animate();",
+            "</script>",
+        ]
     lines += [
         "",
         f"Remaining repair attempts: {remaining}.",

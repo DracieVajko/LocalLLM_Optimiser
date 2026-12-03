@@ -251,9 +251,8 @@ async def _shoot(
                     _note_event(reply, notes)
 
         await call("Page.enable")
-        if debug:
-            await call("Runtime.enable")
-            await call("Log.enable")
+        await call("Runtime.enable")
+        await call("Log.enable")
         await call(
             "Emulation.setDeviceMetricsOverride",
             width=width,
@@ -264,17 +263,27 @@ async def _shoot(
         await call("Page.navigate", url=url)
         await asyncio.sleep(wait_s)
 
+        # Drain Runtime/Log events; they carry the real exception text for a
+        # blank canvas. This is evidence for the repair loop, not a solution.
+        remaining = 0.6
+        while remaining > 0:
+            try:
+                reply = json.loads(
+                    await asyncio.wait_for(ws.recv(), timeout=min(remaining, 0.2))
+                )
+            except (TimeoutError, asyncio.TimeoutError):
+                remaining -= 0.2
+                continue
+            _note_event(reply, notes)
+        evidence = [
+            note
+            for note in notes
+            if note.startswith("EXCEPTION") or note.lower().startswith("error:")
+        ]
+        if evidence:
+            sidecar = out.with_name(out.name + ".console.txt")
+            sidecar.write_text("\n".join(evidence[:10])[:5000], encoding="utf-8")
         if debug:
-            remaining = 0.5
-            while remaining > 0:
-                try:
-                    reply = json.loads(
-                        await asyncio.wait_for(ws.recv(), timeout=min(remaining, 0.2))
-                    )
-                except (TimeoutError, asyncio.TimeoutError):
-                    remaining -= 0.2
-                    continue
-                _note_event(reply, notes)
             for line in notes:
                 print(f"[console] {line}")
 

@@ -249,3 +249,65 @@ def test_blender_repair_does_not_reuse_stale_artifacts(tmp_path):
     assert result.final_success is False
     assert not (workdir / "scene.blend").exists()
     assert not (workdir / "frames").exists()
+
+def test_minecraft_atlas_is_injected_before_the_artifact_is_written(tmp_path):
+    """The runner, not the caller, must own atlas injection for every path."""
+    from dataclasses import replace
+
+    from lm_optimizer.services.sandbox_lab import (
+        MINECRAFT_ATLAS_BASE64,
+        MINECRAFT_ATLAS_PLACEHOLDER,
+        MINECRAFT_WORLD_TASK,
+    )
+
+    task = replace(MINECRAFT_WORLD_TASK, max_repair_attempts=0, checks=[])
+    html = (
+        "<!DOCTYPE html><html><body><canvas></canvas><script>"
+        'const ATLAS_URI = "' + MINECRAFT_ATLAS_PLACEHOLDER + '";'
+        "</script></body></html>"
+    )
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task,
+        policy=SandboxPolicy(workdir=workdir),
+        workdir=workdir,
+    )
+    runner.run(lambda feedback: html)
+    written = (workdir / "index.html").read_text(encoding="utf-8")
+    assert MINECRAFT_ATLAS_PLACEHOLDER not in written
+    assert MINECRAFT_ATLAS_BASE64 in written
+
+def test_minecraft_repair_gets_scaffold_and_loses_score(tmp_path):
+    """A failed first try gets the Minecraft repair scaffold; the repaired
+    success is recorded with a lower penalized score."""
+    from dataclasses import replace
+
+    from lm_optimizer.services.sandbox_lab import MINECRAFT_WORLD_TASK
+
+    task = replace(
+        MINECRAFT_WORLD_TASK,
+        max_repair_attempts=1,
+        checks=[SandboxCheck("has_good", "regex", r"GOOD", critical=True)],
+        artifacts=("index.html",),
+    )
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task,
+        policy=SandboxPolicy(workdir=workdir),
+        workdir=workdir,
+    )
+    seen: list[str] = []
+
+    def generate(feedback: str) -> str:
+        seen.append(feedback)
+        if not feedback:
+            return "<html><body>bad</body></html>"
+        assert "Minimal working skeleton" in feedback
+        return "<html><body>GOOD</body></html>"
+
+    result = runner.run(generate)
+
+    assert result.first_pass_success is False
+    assert result.final_success is True
+    assert result.repair_count == 1
+    assert result.penalized_score < result.final_score

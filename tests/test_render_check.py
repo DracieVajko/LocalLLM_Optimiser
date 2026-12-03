@@ -29,6 +29,33 @@ def test_missing_canvas_fails_instead_of_being_skipped(monkeypatch, tmp_path: Pa
     assert "no <canvas> element" in detail
 
 
+def test_console_sidecar_is_included_in_missing_canvas_detail(
+    monkeypatch, tmp_path: Path
+) -> None:
+    html = tmp_path / "index.html"
+    html.write_text("<html><body><canvas></canvas></body></html>", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "lm_optimizer.services.html_shot.find_browser", lambda: Path("chrome.exe")
+    )
+
+    def _raise(_url, out, **_kwargs):
+        Path(str(out) + ".console.txt").write_text(
+            "EXCEPTION Uncaught ReferenceError: THREE is not defined\n",
+            encoding="utf-8",
+        )
+        raise SelectorNotFound("selector 'canvas' not found")
+
+    monkeypatch.setattr("lm_optimizer.services.html_shot.capture", _raise)
+
+    ok, detail = render_check.renders_content(html, require="canvas")
+
+    assert ok is False
+    assert "no <canvas> element" in detail
+    assert "console:" in detail
+    assert "THREE is not defined" in detail
+
+
 def test_canvas_verdict_requires_an_ok_frame(monkeypatch, tmp_path: Path) -> None:
     html = tmp_path / "index.html"
     html.write_text("<html><body><canvas></canvas></body></html>", encoding="utf-8")
