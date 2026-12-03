@@ -1289,9 +1289,17 @@ def _run_sandbox_one(
                     images=images,
                 )
                 # Continuation: if the reply looks truncated, keep asking.
+                # Carry the original task and the full prior output; a tail-only
+                # prompt makes small models answer "I cannot continue..." and
+                # that prose used to corrupt the artifact.
+                from lm_optimizer.services.sandbox_runner import (
+                    _is_continuation_refusal,
+                    _looks_complete,
+                )
+
                 max_cont = 3
                 for _ in range(max_cont):
-                    if produced.strip().endswith("</html>") or produced.strip().endswith("```"):
+                    if _looks_complete(produced, definition):
                         break
                     if not produced.strip():
                         break
@@ -1299,14 +1307,17 @@ def _run_sandbox_one(
                         extra = await _chat(
                             client,
                             lease.model,
-                            "Continue the previous response from exactly where it "
-                            "stopped. Output ONLY the remaining code/text, no "
-                            "repetition. Previous output ended with:\n" + produced[-200:],
+                            "You are continuing a single artifact generation task.\n\n"
+                            "ORIGINAL TASK:\n" + definition.prompt + "\n\n"
+                            "YOUR PREVIOUS OUTPUT (so far):\n" + produced + "\n\n"
+                            "Continue from exactly where the previous output stopped. "
+                            "Output ONLY the remaining code/text, no repetition, no "
+                            "apology, and never mention missing context.",
                             definition.max_output_tokens,
                             reasoning=reasoning,
                             images=None,
                         )
-                        if not extra.strip():
+                        if not extra.strip() or _is_continuation_refusal(extra):
                             break
                         produced = produced + extra
                     except Exception:
