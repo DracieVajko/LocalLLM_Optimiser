@@ -45,7 +45,7 @@ def test_minecraft_repair_feedback_carries_the_atlas_hint():
     )
     assert lab.MINECRAFT_ATLAS_PLACEHOLDER in feedback
     assert "never paste base64" in feedback
-    assert "Minimal working skeleton" in feedback
+    assert "Complete working template" in feedback
     assert "cdn.jsdelivr.net/npm/three@0.160.0" in feedback
 
 

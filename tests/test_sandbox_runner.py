@@ -302,7 +302,7 @@ def test_minecraft_repair_gets_scaffold_and_loses_score(tmp_path):
         seen.append(feedback)
         if not feedback:
             return "<html><body>bad</body></html>"
-        assert "Minimal working skeleton" in feedback
+        assert "Complete working template" in feedback
         return "<html><body>GOOD</body></html>"
 
     result = runner.run(generate)

@@ -182,10 +182,18 @@
       kind: 'sandbox',
       createdAt: r.ts ? new Date(r.ts) : null,
       status,
-      // Headline is the first-pass score. The repaired score stays available
-      // in the config panel so repaired runs are not conflated with first-try.
-      score: score100(measured ? (r.first_pass_score != null ? r.first_pass_score : r.final_score) : null),
+      // Headline: repaired runs show their penalized score, so the help is
+      // visible and the score is honestly lower. The first-pass score stays
+      // available separately for comparison.
+      score: score100(
+        measured
+          ? (r.repair_count > 0 && r.penalized_score != null
+              ? r.penalized_score
+              : (r.first_pass_score != null ? r.first_pass_score : r.final_score))
+          : null
+      ),
       finalScore: score100(r.final_score),
+      penalizedScore: score100(r.penalized_score),
       firstPassScore: score100(r.first_pass_score),
       scoringVersion: r.scoring_version == null ? null : Number(r.scoring_version),
       latencyMs: r.duration_s == null ? null : Math.round(Number(r.duration_s) * 1000),

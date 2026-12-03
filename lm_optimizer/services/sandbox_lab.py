@@ -238,6 +238,46 @@ def postprocess_sandbox_output(task_id: str, text: str) -> str:
     return text
 
 
+MINECRAFT_REPAIR_TEMPLATE = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Skyblock</title>
+<style>body{margin:0;overflow:hidden;background:#87CEEB}</style></head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);
+camera.position.set(20, 15, 20);
+camera.lookAt(0, 0, 0);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(20, 30, 10);
+scene.add(sun);
+const ATLAS_URI = "__MINECRAFT_ATLAS_URI__";
+const tex = new THREE.TextureLoader().load(ATLAS_URI);
+tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+const grassMat = new THREE.MeshLambertMaterial({color: 0x4caf50});
+const dirtMat = new THREE.MeshLambertMaterial({color: 0x795548});
+const waterMat = new THREE.MeshLambertMaterial({color: 0x2196f3});
+const woodMat = new THREE.MeshLambertMaterial({color: 0x5d4037});
+const leafMat = new THREE.MeshLambertMaterial({color: 0x2e7d32});
+function block(x,y,z,m){const b=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),m);b.position.set(x*2,y*2,z*2);scene.add(b);}
+for(let x=-5;x<=5;x++) for(let z=-5;z<=5;z++){ block(x,-1,z,dirtMat); block(x,0,z,grassMat); }
+for(let x=-5;x<=-3;x++) for(let z=-5;z<=-3;z++) block(x,1,z,waterMat);
+function tree(x,z){ block(x,1,z,woodMat); block(x,2,z,woodMat); block(x,2,z+1,leafMat); block(x,2,z-1,leafMat); block(x+1,2,z,leafMat); block(x-1,2,z,leafMat); block(x,3,z,leafMat); }
+tree(3,3); tree(-2,4);
+for(let x=1;x<=3;x++) for(let z=1;z<=2;z++) block(x,1,z,woodMat);
+block(2,2,1,woodMat); block(2,2,2,woodMat);
+tex.onLoad = () => { grassMat.map = tex; grassMat.needsUpdate = true; };
+function animate(){ requestAnimationFrame(animate); renderer.render(scene,camera); }
+animate();
+</script>
+</body></html>"""
+
+
 MINECRAFT_BASE_PROMPT = (
     "Create one single HTML file named index.html - a Minecraft-style voxel "
     "skyblock island rendered with Three.js. Load Three.js from this exact "
@@ -1457,22 +1497,9 @@ def build_repair_feedback(
             "requestAnimationFrame render loop. Finish with a complete </html> "
             "and do not add apologies or prose.",
             "",
-            "Minimal working skeleton (adapt it, do not paste it unchanged):",
-            '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>',
-            "<script>",
-            "const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87CEEB);",
-            "const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);",
-            "camera.position.set(20, 15, 20); camera.lookAt(0, 0, 0);",
-            "const renderer = new THREE.WebGLRenderer({antialias:true});",
-            "renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);",
-            "scene.add(new THREE.AmbientLight(0xffffff, 0.8));",
-            "const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(20,30,10); scene.add(sun);",
-            'const atlas = new THREE.TextureLoader().load("__MINECRAFT_ATLAS_URI__");',
-            "const mat = new THREE.MeshLambertMaterial({map: atlas});",
-            "function block(x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),mat);m.position.set(x*2,y*2,z*2);scene.add(m);}",
-            "for(let x=-5;x<=5;x++)for(let z=-5;z<=5;z++)block(x,0,z);",
-            "function animate(){requestAnimationFrame(animate);renderer.render(scene,camera);} animate();",
-            "</script>",
+            "Complete working template (use this as the base; keep its structure "
+            "and add the requested scene variation):",
+            MINECRAFT_REPAIR_TEMPLATE,
         ]
     lines += [
         "",

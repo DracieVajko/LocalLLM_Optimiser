@@ -810,6 +810,17 @@ class TestSidebarBackendStatus:
         assert "'thinkingmachines/inkling-2-mini'" not in js
         assert "EXCLUDED_MODELS = new Set()" in js
 
+    def test_repaired_runs_show_the_penalized_score(self):
+        """A repaired success must show 0.9/0.8, not the first-pass 0.0."""
+        from pathlib import Path
+
+        base = Path(__file__).parent.parent
+        js = (base / "ui" / "static" / "js" / "reference-api.js").read_text(
+            encoding="utf-8"
+        )
+        assert "penalizedScore" in js
+        assert "r.repair_count > 0" in js
+
 
 class TestJsSyntax:
     def test_all_ui_scripts_parse(self):
