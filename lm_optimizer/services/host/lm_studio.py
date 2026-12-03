@@ -57,9 +57,12 @@ _CAPS_CACHE: dict[str, dict] = {}
 
 # Slow-model allowances: big loads/generations legitimately take minutes.
 LOAD_TIMEOUT_S = 600.0
-# The server can load a model but fail to send the HTTP response (observed
-# 2026-11-03). Wait this long for the response, then poll loaded instances.
-LOAD_RESPONSE_TIMEOUT_S = 30.0
+# Wait for the load response before polling loaded instances. This must exceed
+# the load budget: the client's disconnect cancels the LM Studio load, which
+# then retries with a default config and reports "Engine protocol startup was
+# aborted" (observed 2026-12-03: a 163 s Flint load was cut at 30 s, and the
+# server logged "Model load request cancelled by client disconnect").
+LOAD_RESPONSE_TIMEOUT_S = LOAD_TIMEOUT_S + 60.0
 UNLOADED_RETRY_ATTEMPTS = 120
 UNLOADED_RETRY_DELAY_S = 3.0
 CHAT_TIMEOUT_FLOOR_S = 300.0
@@ -552,9 +555,9 @@ class LMStudioClient:
         try:
             response = await _send(body)
         except asyncio.TimeoutError:
-            # Observed live 2026-11-03: the server loads the model but never
-            # sends the response. Poll the loaded instances instead of holding
-            # the run hostage for the full 600 s request timeout.
+            # The response budget exceeds the load budget, so this is a lost
+            # response, not a slow load. Poll the loaded instances instead of
+            # holding the run hostage for a second full timeout.
             inst = await self._wait_for_loaded_instance(model_id)
             if inst is not None:
                 return self._success_from_loaded_instance(model_id, inst, api_params)
