@@ -774,6 +774,23 @@ class TestDarkMode:
         assert "localStorage" in theme, "must persist choice"
 
 
+class TestSidebarBackendStatus:
+    def test_backend_lines_are_wired_to_live_status(self):
+        """The sidebar must not stay on its static 'checking...' placeholder."""
+        from pathlib import Path
+
+        base = Path(__file__).parent.parent
+        html = (base / "ui" / "templates" / "workspace.html").read_text(encoding="utf-8")
+        assert 'id="backend-lm"' in html
+        assert 'id="backend-image"' in html
+        assert "function updateBackendLines" in html, (
+            "sidebar backend status has no updater"
+        )
+        assert "updateBackendLines();" in html, (
+            "sidebar backend status updater is never called"
+        )
+
+
 class TestJsSyntax:
     def test_all_ui_scripts_parse(self):
         """Every UI script must be parseable (a syntax error whitescreens pages)."""

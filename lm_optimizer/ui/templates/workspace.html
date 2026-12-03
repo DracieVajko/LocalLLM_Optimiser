@@ -2897,8 +2897,31 @@ body.has-compare .content { padding-bottom: 120px; }
   };
   window.__REF_ON_ENDPOINTS = function(list){
     SYSTEM.endpoints = list || [];
+    updateBackendLines();
     if (state.view === 'system') renderView();
   };
+  function updateBackendLines() {
+    const endpoints = (SYSTEM && SYSTEM.endpoints) || [];
+    const find = (name) => endpoints.find((e) => e && e.name === name) || null;
+    const setLine = (id, name) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const dot = el.querySelector('.dot');
+      const label = el.querySelector('span:last-child');
+      const endpoint = find(name);
+      const online = Boolean(endpoint && endpoint.status === 'online');
+      if (dot) dot.className = 'dot ' + (online ? 'dot-ok' : 'dot-bad');
+      if (label) label.textContent = name + ' · ' + (online ? 'online' : 'offline');
+      if (endpoint && endpoint.url) el.title = endpoint.url;
+    };
+    setLine('backend-lm', 'LM Studio');
+    setLine('backend-image', 'Image endpoint');
+    const note = document.getElementById('backend-note');
+    if (note) {
+      note.textContent = 'Status from /api/status and /api/prism/tests. Updated '
+        + new Date().toLocaleTimeString() + '.';
+    }
+  }
   function applyRefData() {
     MODELS = window.__REF_MODELS || MODELS;
     // Union models with any model referenced by runs, so a removed model still
@@ -2911,6 +2934,7 @@ body.has-compare .content { padding-bottom: 120px; }
       }
     });
     SYSTEM = window.__REF_SYSTEM || SYSTEM;
+    updateBackendLines();
     state.runs = window.__REF_RUNS || state.runs;
     state.loadedModels = new Set((window.__REF_LOADED || []).map((x) => x.id));
     state.loadedSig = (window.__REF_LOADED || []).map((x) => x.id).sort().join('|');
