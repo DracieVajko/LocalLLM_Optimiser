@@ -442,7 +442,8 @@ async def _chat(
     thinking = getattr(response, "thinking_text", None) or ""
     if isinstance(response, dict):
         thinking = response.get("thinking_text", "") or ""
-    return GeneratedText(content, thinking=thinking)
+    stats = response.get("_stats") if isinstance(response, dict) else None
+    return GeneratedText(content, thinking=thinking, stats=stats or {})
 # --- P5 Recommender -------------------------------------------------------
 @app.command("recall")
 def recall_probe(
@@ -1193,6 +1194,7 @@ def _run_sandbox_one(
         )
 
     from datetime import datetime
+    import time
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     model_slug = (model or "none").replace("/", "_").replace(":", "_").replace(" ", "_")
@@ -1255,12 +1257,15 @@ def _run_sandbox_one(
                 log_best_effort("best-effort operation failed", exc)
 
             gate = ModelGate(client)
+            load_started = time.perf_counter()
             try:
                 lease = await gate.acquire(model, cfg)
+                run_meta["load_s"] = round(time.perf_counter() - load_started, 1)
             except ModelGateTimeout as exc:
                 console.print(f"[red]model gate: {exc}[/red]")
                 failed = SandboxResult(task_id=task_id)
                 failed.error = f"model gate: {exc}"[:200]
+                failed.load_s = round(time.perf_counter() - load_started, 1)
                 return failed
 
             async def _generate(feedback: str) -> str:
@@ -1348,6 +1353,7 @@ def _run_sandbox_one(
         console.print(f"[dim]retention: pruned {len(removed)} old sandbox run(s)[/dim]")
     from lm_optimizer.services.sandbox_history import record_run
 
+    result.load_s = run_meta.get("load_s")
     payload = result.as_dict()
     record_run(
         model or "(none)",

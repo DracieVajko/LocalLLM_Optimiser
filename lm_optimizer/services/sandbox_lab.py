@@ -1445,6 +1445,9 @@ class RepairAttempt:
     score: float = 0.0
     error: str = ""
     duration_s: float = 0.0
+    #: Decode speed and estimated prefill speed for this attempt.
+    generation_tok_s: float | None = None
+    prefill_tok_s: float | None = None
     #: Names of the checks that failed on this attempt (with detail).
     failing_checks: list[str] = field(default_factory=list)
     #: What the model is told for the NEXT attempt.
@@ -1810,12 +1813,27 @@ class SandboxResult:
     error: str = ""
     #: Absolute path to a collected .blend file, when the task produced one.
     blend_file: str = ""
+    #: Decode/prefill speed and model load time for the latest attempt.
+    generation_tok_s: float | None = None
+    prefill_tok_s: float | None = None
+    load_s: float | None = None
     #: ``measured`` when the model produced output that was scored; ``not_measured``
     #: when generation failed or returned nothing, so a 0.0 must not be read as a
     #: quality result.
     status: str = "measured"
 
     def as_dict(self) -> dict[str, Any]:
+        last = self.attempts[-1] if self.attempts else None
+        generation = (
+            self.generation_tok_s
+            if self.generation_tok_s is not None
+            else getattr(last, "generation_tok_s", None)
+        )
+        prefill = (
+            self.prefill_tok_s
+            if self.prefill_tok_s is not None
+            else getattr(last, "prefill_tok_s", None)
+        )
         return {
             "task_id": self.task_id,
             "status": self.status,
@@ -1824,6 +1842,9 @@ class SandboxResult:
             "repair_count": self.repair_count,
             "final_score": round(self.final_score, 4),
             "penalized_score": round(self.penalized_score, 4),
+            "generation_tok_s": generation,
+            "prefill_tok_s": prefill,
+            "load_s": self.load_s,
             "attempts": [
                 {
                     "attempt": a.attempt,
@@ -1831,6 +1852,8 @@ class SandboxResult:
                     "score": round(a.score, 4),
                     "error": a.error,
                     "duration_s": round(a.duration_s, 1),
+                    "generation_tok_s": a.generation_tok_s,
+                    "prefill_tok_s": a.prefill_tok_s,
                     "failing_checks": list(a.failing_checks),
                 }
                 for a in self.attempts

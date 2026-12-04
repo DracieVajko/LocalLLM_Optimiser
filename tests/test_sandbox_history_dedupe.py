@@ -344,3 +344,25 @@ def test_mark_origin_relabels_only_matching_rows(tmp_path, monkeypatch):
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert report["changed"] == 1
     assert [sh.origin_of(r) for r in rows] == ["frontier", "local"]
+
+def test_record_run_stores_generation_prefill_and_load_metrics(tmp_path: Path):
+    history = tmp_path / "sandbox_runs.jsonl"
+    sh.record_run(
+        "model",
+        "email_write",
+        {
+            "status": "measured",
+            "final_success": True,
+            "final_score": 1.0,
+            "penalized_score": 0.9,
+            "generation_tok_s": 12.5,
+            "prefill_tok_s": 200.0,
+            "load_s": 3.2,
+            "attempts": [{"attempt": 0, "score": 1.0}],
+        },
+        path=history,
+    )
+    row = json.loads(history.read_text(encoding="utf-8").splitlines()[0])
+    assert row["generation_tok_s"] == 12.5
+    assert row["prefill_tok_s"] == 200.0
+    assert row["load_s"] == 3.2

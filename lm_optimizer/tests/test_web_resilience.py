@@ -841,6 +841,25 @@ class TestSidebarBackendStatus:
         assert 'style="font-size:20px"' not in html
         assert 'style="font-size:22px' not in html
 
+    def test_sandbox_shows_success_first_and_run_metrics(self):
+        """Success is its own bucket and speed/load/duration are wired."""
+        from pathlib import Path
+
+        base = Path(__file__).parent.parent
+        html = (base / "ui" / "templates" / "workspace.html").read_text(
+            encoding="utf-8"
+        )
+        js = (base / "ui" / "static" / "js" / "reference-api.js").read_text(
+            encoding="utf-8"
+        )
+        assert "successByName" in html
+        assert "const current = [...successByName.values()]" in html
+        assert "section('Success', current)" in html
+        assert "sandbox-run-stats" in html
+        assert "generation_tok_s" in js
+        assert "prefill_tok_s" in js
+        assert "load_s" in js
+
 
 class TestJsSyntax:
     def test_all_ui_scripts_parse(self):

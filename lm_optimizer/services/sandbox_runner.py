@@ -130,9 +130,12 @@ class GeneratedText(str):
     runner writes both to sidecar files inside the work directory.
     """
 
-    def __new__(cls, content: str, thinking: str = "") -> "GeneratedText":
+    def __new__(
+        cls, content: str, thinking: str = "", stats: dict | None = None
+    ) -> "GeneratedText":
         obj = str.__new__(cls, content or "")
         obj.thinking = thinking or ""
+        obj.stats = dict(stats or {})
         return obj
 
 
@@ -140,7 +143,11 @@ def _postprocess_generated(task_id: str, produced) -> str:
     """Apply task-owned output post-processing while keeping ``GeneratedText``."""
     text = postprocess_sandbox_output(task_id, str(produced))
     if isinstance(produced, GeneratedText):
-        return GeneratedText(text, thinking=getattr(produced, "thinking", ""))
+        return GeneratedText(
+            text,
+            thinking=getattr(produced, "thinking", ""),
+            stats=getattr(produced, "stats", {}),
+        )
     return text
 
 
@@ -828,6 +835,15 @@ class SandboxRunner:
             if score >= 0.999 and critical:
                 passed = False
                 score = min(score, 0.99)
+            stats = getattr(produced, "stats", {}) or {}
+            gen_tps = stats.get("tokens_per_second")
+            ttft = stats.get("time_to_first_token_seconds")
+            input_tokens = stats.get("input_tokens")
+            prefill = (
+                float(input_tokens) / float(ttft)
+                if input_tokens and ttft
+                else None
+            )
             record = RepairAttempt(
                 attempt=attempt,
                 output=produced[:4000],
@@ -836,9 +852,15 @@ class SandboxRunner:
                 score=score,
                 error=execution.error or ("; ".join(f"{c.name} ({c.detail})" for c in failing)[:300] if failing else ""),
                 duration_s=time.perf_counter() - started,
+                generation_tok_s=float(gen_tps) if gen_tps is not None else None,
+                prefill_tok_s=prefill,
                 failing_checks=[c.name for c in failing],
             )
             result.attempts.append(record)
+            if gen_tps is not None:
+                result.generation_tok_s = float(gen_tps)
+            if prefill is not None:
+                result.prefill_tok_s = prefill
             debug_attempts.append(
                 {
                     "attempt": attempt,
@@ -1240,7 +1262,9 @@ async def run_sandbox_task(
             await client.ensure_unloaded(model_id)
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
+        load_started = _time.perf_counter()
         loaded = await client.load_model(model_id, load_config)
+        load_s = round(_time.perf_counter() - load_started, 1)
         if not getattr(loaded, "success", False):
             load_error = getattr(loaded, "error", None) or "load failed"
             out = {
@@ -1273,6 +1297,7 @@ async def run_sandbox_task(
                     temperature=temperature,
                     max_output_tokens=max_output_tokens,
                 )
+                last_stats = response.get("_stats") or {}
                 choices = response.get("choices") or []
                 if not choices:
                     return ""
@@ -1312,9 +1337,10 @@ async def run_sandbox_task(
                         produced = produced + cont_text
                     except Exception:
                         break
-                return produced
+                return GeneratedText(produced, stats=last_stats)
 
             result = await runner.run_async(_generate)
+            result.load_s = load_s
             out = {
                 "task_id": task.id,
                 "task_kind": task.kind.value,

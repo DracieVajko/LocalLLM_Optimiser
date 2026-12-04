@@ -53,6 +53,15 @@ def web_job(tmp_path, monkeypatch):
 
     monkeypatch.setattr(routes, "get_lm_client", fake_client)
 
+    async def no_probes(**kwargs):
+        return []
+
+    # Do not probe the real LM Studio (a resident model would make the gate
+    # wait for a free slot and hang the test).
+    monkeypatch.setattr(
+        "lm_optimizer.services.model_gate.probe_backends", no_probes
+    )
+
     def run(job_id: str) -> dict:
         routes._sandbox_jobs[job_id] = {
             "status": "pending",

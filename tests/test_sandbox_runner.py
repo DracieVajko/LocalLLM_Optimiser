@@ -311,3 +311,30 @@ def test_minecraft_repair_gets_scaffold_and_loses_score(tmp_path):
     assert result.final_success is True
     assert result.repair_count == 1
     assert result.penalized_score < result.final_score
+
+def test_runner_records_generation_and_prefill_metrics(tmp_path):
+    task = _task(checks=[], max_repair_attempts=0)
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task,
+        policy=SandboxPolicy(workdir=workdir),
+        workdir=workdir,
+    )
+
+    def generate(feedback: str) -> str:
+        return GeneratedText(
+            "<html></html>",
+            stats={
+                "tokens_per_second": 12.5,
+                "time_to_first_token_seconds": 0.5,
+                "input_tokens": 100,
+            },
+        )
+
+    result = runner.run(generate)
+    payload = result.as_dict()
+
+    assert result.generation_tok_s == 12.5
+    assert result.prefill_tok_s == 200.0
+    assert payload["generation_tok_s"] == 12.5
+    assert payload["prefill_tok_s"] == 200.0

@@ -3358,10 +3358,12 @@ async def _run_sandbox_job(
             await client.ensure_unloaded(model)
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
+        load_started = time.perf_counter()
         try:
             lease = await ModelGate(client).acquire(
                 model, LoadConfiguration(context_length=8192)
             )
+            load_s = round(time.perf_counter() - load_started, 1)
         except ModelGateTimeout as exc:
             _sandbox_jobs[job_id] = {
                 "status": "failed",
@@ -3418,11 +3420,13 @@ async def _run_sandbox_job(
                 thinking = response.get("thinking_text", "") or ""
             else:
                 thinking = getattr(response, "thinking_text", "") or ""
-            return GeneratedText(content, thinking=thinking)
+            stats = response.get("_stats") if isinstance(response, dict) else None
+            return GeneratedText(content, thinking=thinking, stats=stats or {})
 
         started = time.perf_counter()
         # run() wraps asyncio.run and cannot be called from this running loop.
         result = await runner.run_async(_generate)
+        result.load_s = load_s
         duration_s = time.perf_counter() - started
 
         apply_retention(base_dir, policy)
