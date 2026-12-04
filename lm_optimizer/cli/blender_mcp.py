@@ -34,8 +34,8 @@ def blender_mcp(
         console.print("[yellow]Missing dependencies:[/yellow]")
         for inst in result["instructions"]:
             console.print(f"  • {inst}")
-    if "apply" in result:
-        ap = result["apply"]
+    ap = result.get("apply")
+    if isinstance(ap, dict):
         if ap.get("success"):
             console.print(f"\n[green]Wrote config to {ap['path']}[/green]")
             console.print(f"Servers: {ap.get('servers')}")
