@@ -27,10 +27,13 @@
         --font-display: Inter, system-ui, sans-serif;
         --font-body: Inter, system-ui, sans-serif;
         --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+        --text-xxs: 10px;
+        --text-tiny: 11px;
         --text-xs: 12px;
         --text-sm: 14px;
         --text-base: 16px;
         --text-lg: 18px;
+        --text-h1: 28px;
         --text-xl: 24px;
         --text-2xl: 36px;
         --text-3xl: 54px;
@@ -145,6 +148,8 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 h1, h2, h3, h4, p { margin: 0; }
 h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-tight); letter-spacing: -.015em; }
+code { font-family: var(--font-mono); font-size: var(--text-xs); }
+pre { font-family: var(--font-mono); }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
 [role="button"]:focus-visible { outline: none; }
 
@@ -193,7 +198,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
   margin: var(--space-3) var(--space-3) var(--space-1);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-xxs);
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
@@ -226,7 +231,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
   border-radius: var(--radius-pill);
   background: var(--border-soft);
   color: var(--muted);
-  font: 700 11px/1.6 var(--font-mono);
+  font: 700 var(--text-tiny)/1.6 var(--font-mono);
   text-align: center;
 }
 .sidebar-foot { margin-top: auto; display: grid; gap: var(--space-2); padding: 0 var(--space-3); }
@@ -235,7 +240,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .dot-ok { background: var(--success); box-shadow: 0 0 0 3px color-mix(in oklab, var(--success), transparent 82%); }
 .dot-warn { background: var(--warn); }
 .dot-bad { background: var(--danger); }
-.sidebar-note { margin-top: var(--space-2); color: var(--muted); font-size: 11px; line-height: 1.45; }
+.sidebar-note { margin-top: var(--space-2); color: var(--muted); font-size: var(--text-tiny); line-height: 1.45; }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
@@ -290,7 +295,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
   border-radius: 5px;
   background: var(--bg);
   color: var(--muted);
-  font: 600 10px/1.4 var(--font-mono);
+  font: 600 var(--text-xxs)/1.4 var(--font-mono);
 }
 .btn {
   display: inline-flex;
@@ -324,7 +329,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .view { display: grid; gap: var(--space-6); animation: view-in var(--motion-base) var(--ease-standard) both; }
 @keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
-.eyebrow { color: var(--meta); font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.eyebrow { color: var(--meta); font-family: var(--font-mono); font-size: var(--text-tiny); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .page-head h1 { font-size: clamp(28px, 3vw, 38px); font-weight: 700; }
 .lead { max-width: 640px; color: var(--fg-2); font-size: var(--text-sm); }
 .page-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -345,7 +350,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .snapshot { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
 .snapshot-item { display: grid; gap: 2px; padding: var(--space-4) var(--space-5); border-right: 1px solid var(--border-soft); min-width: 0; }
 .snapshot-item:last-child { border-right: 0; }
-.snapshot-item span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-family: var(--font-mono); }
+.snapshot-item span { color: var(--muted); font-size: var(--text-tiny); text-transform: uppercase; letter-spacing: .06em; font-family: var(--font-mono); }
 .snapshot-item strong { font-family: var(--font-heading); font-size: var(--text-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .snapshot-item small { color: var(--muted); font-size: var(--text-xs); }
 
@@ -355,6 +360,9 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .kpi-label .od-icon { --od-icon-size: 14px; color: var(--accent); }
 .kpi-value { display: block; margin-top: var(--space-2); font-family: var(--font-heading); font-size: clamp(28px, 3vw, 36px); line-height: 1; }
 .kpi-value small { margin-left: 2px; font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
+.kpi-value--sm { font-size: var(--text-xl); }
+.kpi-value--md { font-size: var(--text-lg); }
+.donut-total { font-size: var(--text-xl); fill: var(--fg); }
 .kpi-delta { display: inline-flex; align-items: center; gap: 4px; margin-top: var(--space-3); font-size: var(--text-xs); font-weight: 700; }
 .delta-up { color: var(--ok-fg); }
 .delta-down { color: var(--bad-fg); }
@@ -364,7 +372,7 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: var(--leading-ti
 .chart-shell { min-width: 0; }
 .chart-wrap { position: relative; width: 100%; }
 .chart-wrap svg { display: block; width: 100%; height: auto; }
-.chart-axis { fill: var(--muted); font: 11px var(--font-mono); }
+.chart-axis { fill: var(--muted); font: var(--text-tiny) var(--font-mono); }
 .chart-grid-line { stroke: var(--chart-grid); stroke-width: 1; }
 .chart-dot { stroke: var(--surface); stroke-width: 2; }
 .chart-dot.is-clickable { cursor: pointer; transition: r var(--motion-fast) var(--ease-standard); }
@@ -523,7 +531,7 @@ tbody tr:hover { background: var(--surface-warm); }
 .tab.is-active { color: var(--accent); border-bottom-color: var(--accent); }
 .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
 .meta-grid div { display: grid; gap: 2px; }
-.meta-grid span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-family: var(--font-mono); }
+.meta-grid span { color: var(--muted); font-size: var(--text-tiny); text-transform: uppercase; letter-spacing: .05em; font-family: var(--font-mono); }
 .meta-grid b { font-family: var(--font-mono); font-size: var(--text-sm); }
 .code-block {
   margin: 0;
@@ -556,7 +564,8 @@ tbody tr:hover { background: var(--surface-warm); }
 .delta-cell b { font-family: var(--font-mono); }
 .diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .diff-col h3 { margin-bottom: var(--space-3); font-size: var(--text-sm); }
-.diff-line { padding: 3px 8px; border-radius: 4px; font: 12px/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.diff > div > h3 { margin-bottom: var(--space-3); font-size: var(--text-sm); font-family: var(--font-body); font-weight: 700; color: var(--fg-2); }
+.diff-line { padding: 3px 8px; border-radius: 4px; font: var(--text-xs)/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
 .diff-line.added { background: var(--ok-bg); color: var(--ok-fg); }
 .diff-line.removed { background: var(--bad-bg); color: var(--bad-fg); }
 .diff-line.same { color: var(--fg-2); }
@@ -692,7 +701,7 @@ tbody tr:hover { background: var(--surface-warm); }
   .donut-wrap > svg { max-width: 200px; }
   .swap-btn { justify-self: center; }
   .content { padding-inline: var(--space-4); }
-  .page-head h1 { font-size: 28px; }
+  .page-head h1 { font-size: var(--text-h1); }
 }
 .kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .kpi-sub { display: block; margin-top: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
@@ -750,7 +759,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .config-details[open] summary { border-bottom: 1px solid var(--border-soft); }
 .config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-3); padding: var(--space-4); }
 .config-grid div { display: grid; gap: 2px; }
-.config-grid span { color: var(--muted); font: 11px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; }
+.config-grid span { color: var(--muted); font: var(--text-tiny) var(--font-mono); text-transform: uppercase; letter-spacing: .05em; }
 .config-grid b { font: 700 var(--text-sm) var(--font-mono); overflow-wrap: anywhere; }
 .artifact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
 .artifact-card { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); text-decoration: none; transition: border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard); }
@@ -814,7 +823,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .overview-group-body { padding: 0 var(--space-4) var(--space-4); }
 .stage-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); margin-block: var(--space-3); }
 .stage-grid div { display: grid; gap: 4px; }
-.stage-grid span { color: var(--muted); font: 11px var(--font-mono); }
+.stage-grid span { color: var(--muted); font: var(--text-tiny) var(--font-mono); }
 .stage-grid b { font: 700 var(--text-sm) var(--font-mono); }
 .model-group-row td, .run-detail-row td { padding: 0; background: var(--bg); }
 .run-inline { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: var(--space-4); padding: var(--space-4); }
@@ -892,7 +901,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .rating-menu button .od-icon { --od-icon-size: 15px; }
 .rating-menu button.is-on { color: var(--warn); }
 .rating-menu button:hover { background: var(--surface-warm); color: var(--warn); }
-.rating-menu .rating-clear { width: auto; padding: 0 6px; color: var(--muted); font-size: 10px; }
+.rating-menu .rating-clear { width: auto; padding: 0 6px; color: var(--muted); font-size: var(--text-xxs); }
 .rating-menu .rating-clear:hover { color: var(--bad-fg); }
 .standalone-mode .app-shell { display: block; }
 .standalone-mode .sidebar, .standalone-mode .topbar, .standalone-mode .compare-tray { display: none !important; }
@@ -934,7 +943,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .nav::-webkit-scrollbar-thumb {background: var(--border); border-radius: 99px;}
 .sidebar-foot {position: static; flex: none; padding-top: var(--space-3); padding-bottom: var(--space-3); border-top: 1px solid var(--border-soft); background: var(--surface);}
 .overview-group-head .model-info {display: grid; min-width: 0;}
-.nav-label {font-size: 11px;}
+.nav-label {font-size: var(--text-tiny);}
 [data-theme="light"] .btn-danger {background: #dc2626;}
 .tabs {padding-bottom: 2px;}
 
@@ -1506,7 +1515,7 @@ body.has-compare .content { padding-bottom: 120px; }
       offset += len; return seg;
     }).join('');
     const legend = counts.map((x) => `<span class="legend-item"><span class="legend-swatch" style="background:${x.m.color}"></span><span>${esc(x.m.chart)}</span><b>${x.n} · ${Math.round(x.n / total * 100)}%</b></span>`).join('');
-    return `<div class="donut-wrap"><div class="chart-wrap"><svg viewBox="0 0 200 200" role="img" aria-label="Runs by model"><circle cx="100" cy="100" r="66" fill="none" stroke="var(--border-soft)" stroke-width="26"/>${segs}<text x="100" y="96" text-anchor="middle" class="chart-axis" style="font-size:22px;fill:var(--fg)">${total}</text><text x="100" y="116" text-anchor="middle" class="chart-axis">runs</text></svg></div><div class="donut-legend">${legend}</div></div>`;
+    return `<div class="donut-wrap"><div class="chart-wrap"><svg viewBox="0 0 200 200" role="img" aria-label="Runs by model"><circle cx="100" cy="100" r="66" fill="none" stroke="var(--border-soft)" stroke-width="26"/>${segs}<text x="100" y="96" text-anchor="middle" class="chart-axis donut-total">${total}</text><text x="100" y="116" text-anchor="middle" class="chart-axis">runs</text></svg></div><div class="donut-legend">${legend}</div></div>`;
   }
   function overlayChart(a, b) {
     const sa = state.runs.filter((r) => r.modelId === a.modelId && r.score != null).sort((x, y) => x.createdAt - y.createdAt).slice(-14);
@@ -1850,7 +1859,7 @@ body.has-compare .content { padding-bottom: 120px; }
       ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · context ${fmtContext(m.context)}${m.isMoe ? ' · MoE (' + (m.numExperts || '?') + ' experts)' : ''}`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
       <div class="notice">${icon('info')}<span>Decode is generation throughput; prefill is prompt processing. GPU layer, thread and offload counts are not reported by /api/models, so they are not shown here.</span></div>
       <div class="rating-line rating-line-panel"><span>Your rating for this model</span>${ratingStars('model', m.id)}${loadPill(m.id)}</div>
-      <section class="kpi-grid">${cards.map(([l, v, s]) => `<article class="panel kpi"><span class="kpi-label">${esc(l)}</span><strong class="kpi-value" style="font-size:24px">${esc(v)}</strong><span class="kpi-sub">${esc(s)}</span></article>`).join('')}</section>
+      <section class="kpi-grid">${cards.map(([l, v, s]) => `<article class="panel kpi"><span class="kpi-label">${esc(l)}</span><strong class="kpi-value kpi-value--sm">${esc(v)}</strong><span class="kpi-sub">${esc(s)}</span></article>`).join('')}</section>
       <section class="panel"><div class="panel-head"><div><h2>Model analytics</h2><p>Speed, context, accuracy and your ratings for this model</p></div></div><div class="panel-body">
         <div class="table-wrap"><table><thead><tr><th>Metric</th><th>Value</th><th>Basis</th></tr></thead><tbody>
           <tr><td>Runs tracked</td><td class="cell-num">${runs.length}</td><td>all runs for this model</td></tr>
@@ -2010,7 +2019,7 @@ body.has-compare .content { padding-bottom: 120px; }
       const rs = sectionRuns.filter((r) => r.modelId === m.id);
       return `<tr><td class="cell-main"><strong>${esc(m.label)}</strong><small>${esc(m.params)} · ${esc(m.quant)} · context ${fmtContext(m.context)}</small></td><td class="cell-num">${num(avg(rs.filter((r) => r.score != null), 'score'))}</td><td class="cell-num">${num(avg(rs, 'decodeTps'))}</td><td>${ratingStars('model', m.id, true)}</td></tr>`;
     }).join('');
-    const cards = summaryRows(sectionRuns).map(([title, r, sub]) => `<article class="panel kpi"><span class="kpi-label">${icon('check')} ${esc(title)}</span><strong class="kpi-value" style="font-size:20px">${esc(modelLabel(r.modelId))}</strong><span class="kpi-sub">${esc(r.name)} · ${esc(sub)}</span><div style="margin-top:8px">${ratingStars('run', r.id, true)}</div></article>`).join('');
+    const cards = summaryRows(sectionRuns).map(([title, r, sub]) => `<article class="panel kpi"><span class="kpi-label">${icon('check')} ${esc(title)}</span><strong class="kpi-value kpi-value--md">${esc(modelLabel(r.modelId))}</strong><span class="kpi-sub">${esc(r.name)} · ${esc(sub)}</span><div style="margin-top:8px">${ratingStars('run', r.id, true)}</div></article>`).join('');
     return `<div class="view">
       ${viewHead('Summaries', 'Insights', 'Pre-defined summaries plus your own ratings and preferences, so you can pick a model quickly.', `<a class="btn btn-primary btn-sm" href="summaries/summary.html" target="_blank" rel="noopener">${icon('file')} Python summary</a>`)}
       <div class="segment-toggle" role="group" aria-label="Result section">${[['all', 'All'], ['optimize', 'Optimise'], ['sandbox', 'Sandbox']].map(([v, l]) => `<button type="button" class="${state.summarySection === v ? 'is-active' : ''}" data-action="set-summary-section" data-section="${v}">${l}</button>`).join('')}</div>

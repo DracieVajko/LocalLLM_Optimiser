@@ -821,6 +821,26 @@ class TestSidebarBackendStatus:
         assert "penalizedScore" in js
         assert "r.repair_count > 0" in js
 
+    def test_ui_font_sizes_use_tokens(self):
+        """No raw 10/11/20/22/24 px font sizes or default browser styles."""
+        from pathlib import Path
+
+        base = Path(__file__).parent.parent
+        html = (base / "ui" / "templates" / "workspace.html").read_text(
+            encoding="utf-8"
+        )
+        assert "--text-xxs: 10px" in html
+        assert "--text-tiny: 11px" in html
+        assert "font-size: 10px" not in html
+        assert "font-size: 11px" not in html
+        assert "code { font-family: var(--font-mono)" in html
+        assert "code { font-family: var(--font-mono); font-size: var(--text-xs); }" in html
+        assert ".95em" not in html
+        assert ".diff > div > h3" in html
+        assert 'style="font-size:24px"' not in html
+        assert 'style="font-size:20px"' not in html
+        assert 'style="font-size:22px' not in html
+
 
 class TestJsSyntax:
     def test_all_ui_scripts_parse(self):
