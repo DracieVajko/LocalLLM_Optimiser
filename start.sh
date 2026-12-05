@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  LM Studio Auto Optimizer - unified launcher (Linux/macOS)
+#  LocalLLM Optimiser - unified launcher (Linux/macOS)
 #  One entry point for everything: Web UI, optimize, tests, cleanup.
 # =====================================================================
 set -euo pipefail
@@ -13,7 +13,7 @@ log() {
     echo "[$(date '+%H:%M:%S')] $1" >> "$LOGFILE"
 }
 
-log "=== LM Studio Auto Optimizer launcher ==="
+log "=== LocalLLM Optimiser launcher ==="
 log "WorkDir: $(pwd)"
 
 # --- Python / venv check --------------------------------------------------
@@ -51,7 +51,7 @@ echo "       Dependencies OK"
 menu() {
     echo ""
     echo "========================================"
-    echo "  LM Studio Auto Optimizer"
+    echo "  LocalLLM Optimiser"
     echo "========================================"
     echo "  [1] Start Web UI - server plus browser"
     echo "  [2] Optimize one model"
@@ -83,7 +83,7 @@ menu() {
 # --- Web UI ---------------------------------------------------------------
 webui() {
     echo ""
-    echo "Starting LM Studio Auto Optimizer Web UI..."
+    echo "Starting LocalLLM Optimiser Web UI..."
     log "starting web server"
     "$PYBIN" -m lm_optimizer.web_main &
     SERVER_PID=$!
@@ -101,7 +101,7 @@ webui() {
 
     if [ "$READY" = "1" ]; then
         echo ""
-        echo "LM Studio Auto Optimizer is running:"
+        echo "LocalLLM Optimiser is running:"
         echo "  http://127.0.0.1:8080"
         echo ""
         echo "Opening browser..."
@@ -122,7 +122,7 @@ webui() {
     else
         echo ""
         echo "========================================"
-        echo "LM Studio Auto Optimizer FAILED"
+        echo "LocalLLM Optimiser FAILED"
         echo "========================================"
         echo "Reason: server did not answer /api/status within 30 seconds."
         echo ""

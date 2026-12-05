@@ -43,6 +43,18 @@ This tool automates that search:
 Everything runs against a local LM Studio instance. No data leaves your
 machine.
 
+## Start here
+
+| I want to... | Read |
+|---|---|
+| install and run the first command | [Prerequisites](#4-prerequisites) · [Installation](#5-installation) · [Quick start](#6-quick-start) |
+| see what the tool can do | [Main capabilities](#2-main-capabilities) · [Sandbox tasks](#13-sandbox) |
+| use the browser UI | [Web UI](#14-web-ui) |
+| understand a score or a failure | [Reading the numbers](#16-reading-the-numbers) · [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md) |
+| see real outputs | [`docs/EXAMPLE_RESULTS.md`](docs/EXAMPLE_RESULTS.md) · [`SCOREBOARD.md`](SCOREBOARD.md) · [`docs/benchmarks/previews/`](docs/benchmarks/previews/README.md) |
+| work on the code | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| fix a problem | [Troubleshooting](#17-troubleshooting) · [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) |
+
 ## 2. Main capabilities
 
 | Area | What it does | Measured or estimated? |
@@ -50,9 +62,9 @@ machine.
 | Hardware detection | GPU name/VRAM, RAM, swap, CPU threads, per-drive free space; Apple Silicon reports unified memory honestly (no fake VRAM) | **Measured** (via `nvidia-smi` / `psutil` / OS APIs) |
 | Load-parameter probe | Sends every candidate key to the server, records which are accepted (400 = rejected, no model loaded) | **Measured** (server response) |
 | Speed search | Context length × flash attention × KV placement × batch sizes | **Measured** (server timing) |
-| Quality suite | 5 fixed tests (instruction, reasoning, long context, coding, structured output) with hard gates | **Measured** (test output) |
+| Quality suite | 6 fixed tests (instruction following, structured JSON, coding, arithmetic reasoning, Slovak translation, hallucination resistance) with hard gates | **Measured** (test output) |
 | Model fit | Whether a model file fits the free VRAM, based on file size and bits per weight | **Estimated** (labelled as such) |
-| Sandbox tasks | 5 core tasks + extended tasks, scored by file/keyword/structure checks, pixels for visual output | **Measured** (checks and pixels) |
+| Sandbox tasks | 18 built-in tasks across text, web, research, security, Blender and vision, scored by file/keyword/structure checks and pixels for visual output | **Measured** (checks and pixels) |
 | AI compare | Blind two-pass LLM judge reviews scores **and** output evidence, validates quotes against hard gates, and reports score/output conflicts | **Judged** over measured results |
 | Model bake-off | One model at a time, load time separated from generation time, per-task reports | **Measured** |
 | Frontier comparison | Same prompt for a hosted model, imported and scored with the same checks | **Measured** for the artifact, **not** for the provider's own hardware |
@@ -106,6 +118,10 @@ source .venv/bin/activate
 
 pip install -e ".[dev]"
 ```
+
+The install creates two console commands: `lm-optimizer` (CLI) and
+`lm-optimizer-web` (browser UI). They also run without the scripts as
+`python -m lm_optimizer` and `python -m lm_optimizer.web_main`.
 
 Optional launchers for Windows (`.bat`) and Linux/macOS (`.sh`) are in the
 repository root (`start.bat`, `start.sh`).
@@ -303,7 +319,7 @@ check name, expected value or solution) and may repair its output once.
 Vision tasks do not get a repair attempt: a perception question has no honest
 repair path.
 
-The `coding_task` code runner is crash/hang isolation, **not a security
+The sandbox command runner is crash/hang isolation, **not a security
 sandbox**: model code runs in a subprocess with a timeout, minimal environment
 and temp cwd, but with the user's rights. Do not run untrusted models on a
 machine you would not let them modify.
@@ -336,9 +352,36 @@ The task definitions live in
 the checks and their semantics are described in
 [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md).
 
+### Built-in tasks (18)
+
+| Group | Tasks |
+|---|---|
+| Writing / text | `email_write`, `calendar_event`, `chaos_notes`, `language_puzzle` |
+| Web | `company_website`, `minecraft_world` |
+| Research | `research_synthesis` |
+| Security | `security_code_review` |
+| Blender | `blender_city` |
+| Vision | `vision_describe`, `vision_counting_coins`, `vision_data_budget_chart`, `vision_logic_penrose_triangle`, `vision_ocr_prescription`, `vision_objects_living_room`, `vision_dense_market_street`, `vision_dense_city_traffic`, `vision_ui_confluence_page` |
+
+List the exact set on your install with `GET /api/lab/sandbox-tasks`; the
+Web UI Sandbox page and the run dialog read the same endpoint.
+
+### AI compare
+
+The **Compare → AI model compare** view gives a judge model the deterministic
+scores *and* the actual output excerpts for two whole models. It runs two
+passes: per-task verdicts with verbatim evidence, then an overall synthesis.
+Hard gates (critical failure or no viewable output) override the judge, and
+score/output/judge disagreements are shown explicitly. The judge cannot be one
+of the two candidates.
+
+The page needs a local judge model that is not a candidate. The older
+copy-paste workflow for an external AI is still documented in
+[`docs/AI_COMPARE_PROMPT.md`](docs/AI_COMPARE_PROMPT.md).
+
 ## 13a. Blender 3D modeling
 
-LM Studio Optimizer can benchmark a model's ability to generate 3D scenes and
+LocalLLM Optimiser can benchmark a model's ability to generate 3D scenes and
 render them. Two paths are supported:
 
 ### Path A — text-to-cad (recommended, no Blender app needed)
@@ -394,16 +437,19 @@ See [`docs/BLENDER_MCP.md`](docs/BLENDER_MCP.md) for details.
 ## 14. Web UI
 
 ```bash
-python -m lm_optimizer.web_main      # http://127.0.0.1:8080
+lm-optimizer-web                     # after installation
+python -m lm_optimizer.web_main      # equivalent, no install needed
+# http://127.0.0.1:8080
 ```
 
-Pages: **Dashboard** (start an optimisation, live status), **History** (runs,
-duels, sandbox runs, compare and re-run), **Results** (winner, charts, prompt
-/ thinking / output per test, apply or persist the config), **Sandbox**
-(model-vs-model duels and per-task history), **Lab** (context explorer,
-quality lab, recommender, bake-off), **Experiments**, **Settings**.
-Everything the API exposes is under a single `/api` prefix; a websocket
-streams progress.
+Pages: **Overview** (system snapshot, live status, model groups), **Runs**
+(filter/search, bulk actions, compare), **Sandbox** (success-first model
+groups, artifacts, AI compare), **Models** and **Model detail** (per-model
+runs, analytics, best config), **Summaries**, **Compare** (run-vs-run or AI
+model compare), **Image endpoint**, **Artifacts**, **CLI & scripts**, **MTP
+models**, **Schedule**, and **System info**. Everything the API exposes is
+under a single `/api` prefix; a websocket streams progress. If LM Studio is
+down, the read-only pages still render and show an error banner.
 
 **Security model:** the UI has no user accounts and is meant for loopback use.
 It binds `127.0.0.1` by default. Binding to another interface requires both
@@ -514,5 +560,10 @@ MIT - see [`LICENSE`](LICENSE).
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Development setup and checks |
 | [`docs/OPTIMIZATION_METHOD.md`](docs/OPTIMIZATION_METHOD.md) | The search strategy in detail |
 | [`docs/metrics_semantics.md`](docs/metrics_semantics.md) | What every metric means |
-| [`docs/benchmarks/README.md`](docs/benchmarks/README.md) | The published benchmark task |
+| [`docs/EXAMPLE_RESULTS.md`](docs/EXAMPLE_RESULTS.md) | Real historical and current output examples |
+| [`SCOREBOARD.md`](SCOREBOARD.md) | Model scoreboard and pixel-verdict results |
+| [`docs/benchmarks/previews/`](docs/benchmarks/previews/README.md) | Reference screenshots: frontier vs local |
+| [`docs/benchmarks/README.md`](docs/benchmarks/README.md) | The published benchmark task and acceptance checks |
+| [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md) | Every sandbox check, weight and critical gate |
+| [`docs/AI_COMPARE_PROMPT.md`](docs/AI_COMPARE_PROMPT.md) | Copy-paste prompt for an external AI comparison |
 | [`docs/README.md`](docs/README.md) | Full documentation index |

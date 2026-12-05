@@ -1,7 +1,7 @@
-# Blender MCP Integration — LM Studio Optimizer
+# Blender MCP Integration — LocalLLM Optimiser
 
 ## Overview
-Models can generate 3D scenes in Blender. The LM Studio Optimizer can benchmark
+Models can generate 3D scenes in Blender. The LocalLLM Optimiser can benchmark
 and score these scripts via the `blender_city` sandbox task and the `code_runner`
 subprocess harness. For live control, the optimizer connects to Blender directly
 via TCP (port 9876) — **no separate MCP-Link server is needed**.
@@ -22,7 +22,7 @@ If the add-on is missing, it attempts to install it automatically via `uvx`.
 ## How it works
 - The `blender-mcp` add-on (ahujasid's, MIT license) starts a TCP server on
   port 9876 inside Blender.
-- LM Studio Optimizer connects directly to this socket and sends JSON commands:
+- LocalLLM Optimiser connects directly to this socket and sends JSON commands:
   `execute_code`, `get_scene_info`, `get_viewport_screenshot`, `ping`, etc.
 - No separate MCP-Link server, no config files, no copy-paste.
 

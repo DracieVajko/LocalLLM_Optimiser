@@ -1,5 +1,11 @@
 # Frontier benchmarks
 
+> This page documents the original frontier benchmark run. The live task
+> definitions and weights are in `lm_optimizer/services/sandbox_lab.py`; the
+> current check reference is
+> [`scoring_reference.md`](scoring_reference.md). Where the two disagree, the
+> code and `scoring_reference.md` are authoritative.
+
 This folder contains the reproducible **frontier-model benchmarks** used to
 compare local LM Studio models against hosted frontier models on the same tasks.
 Only the frontier/agent artifacts and results are committed here; local model

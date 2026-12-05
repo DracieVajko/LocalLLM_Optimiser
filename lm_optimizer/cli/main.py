@@ -1,4 +1,4 @@
-"""CLI commands for LM Studio Optimizer."""
+"""CLI commands for LocalLLM Optimiser."""
 
 import asyncio
 
@@ -99,7 +99,7 @@ from lm_optimizer.services.best_effort import log_best_effort
 
 app = typer.Typer(
     name="lm-optimizer",
-    help="LM Studio Auto Optimizer - Automatically discover the best inference configuration",
+    help="LocalLLM Optimiser - Automatically discover the best inference configuration",
     add_completion=False,
 )
 
@@ -834,7 +834,7 @@ def callback(
         help="Inference backend: lm-studio (default), ollama, llama-cpp (phase 2)",
     ),
 ):
-    """LM Studio Auto Optimizer."""
+    """LocalLLM Optimiser."""
 
     if verbose:
         import logging

@@ -18,8 +18,8 @@ LLM vygeneruje Python skript (`build_scene.py`), ktorý sa spustí v Blenderi ce
 **Nevýhody:** Modely robia API chyby (pre-5.x idiomy, syntax errors)
 
 **Overený príklad (DeepSeek reference, skóruje 1.0):**
-- Skript: [build_scene.py](benchmarks/deepseek_agent/blender_city/build_scene.py)
-- Výsledok: [scene.blend](benchmarks/deepseek_agent/blender_city/scene.blend) (233 KB, 138 budov, 4 landmarky, rieka, park, kamera, svetlo)
+- Skript: [build_scene.py](../benchmarks/deepseek_agent/blender_city/build_scene.py)
+- Výsledok: [scene.blend](../benchmarks/deepseek_agent/blender_city/scene.blend) (233 KB, 138 budov, 4 landmarky, rieka, park, kamera, svetlo)
 - Spustenie: `blender.exe --background --python build_scene.py` → exit 0
 
 **Blender 5.3 API poznámky (pre modely):**

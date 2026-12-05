@@ -31,6 +31,10 @@ dev = [
     "pre-commit>=3.7.0",
 ]
 
+[project.scripts]
+lm-optimizer = "lm_optimizer.cli.main:app"
+lm-optimizer-web = "lm_optimizer.web_main:main"
+
 [build-system]
 requires = ["setuptools>=69.0", "wheel"]
 build-backend = "setuptools.build_meta"

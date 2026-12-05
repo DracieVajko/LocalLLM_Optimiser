@@ -1,5 +1,10 @@
 # Scoreboard
 
+> Historical measurement record (frontier 2026-11-10, local 2026-11-11). For
+> the current verification snapshot and reproducible examples, see
+> [`docs/EXAMPLE_RESULTS.md`](docs/EXAMPLE_RESULTS.md) and
+> [`docs/benchmarks/previews/`](docs/benchmarks/previews/README.md).
+
 Two tables, two different questions:
 
 - **Tier-A text tasks** — can the model follow a precise instruction? Scored by

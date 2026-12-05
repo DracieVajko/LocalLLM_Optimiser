@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Web UI entry point for LM Studio Optimizer."""
+"""Web UI entry point for LocalLLM Optimiser."""
 
 import os
 
@@ -34,7 +34,8 @@ def _check_host_exposure() -> None:
         )
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Start the web UI (also used by the ``lm-optimizer-web`` script)."""
     _check_host_exposure()
     setup_logging()
     uvicorn.run(
@@ -44,3 +45,7 @@ if __name__ == "__main__":
         log_level="info",
         reload=False,
     )
+
+
+if __name__ == "__main__":
+    main()

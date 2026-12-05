@@ -12,6 +12,11 @@
 
 ```bash
 pip install -e ".[dev]"
+lm-optimizer --help              # CLI console script
+lm-optimizer-web                 # web UI console script
+# both also work without installing scripts:
+python -m lm_optimizer --help
+python -m lm_optimizer.web_main
 ```
 
 ## Running the tests
@@ -51,8 +56,12 @@ otherwise defer).
 1. `uv lock --check` - the lock file must match `pyproject.toml`,
 2. `pip install -e ".[dev]"`,
 3. `ruff check --select F821`,
-4. `python -m pytest -q` - the full suite,
-5. a Node syntax check of every UI JavaScript file.
+4. `python -m pytest -q` - the full suite (including the inline-script syntax
+   test),
+5. a Node syntax check of every UI JavaScript file,
+6. ESLint `no-undef` over the extracted inline `<script>` in
+   `ui/templates/workspace.html` (catches an undeclared variable before it
+   whitescreens the page).
 
 Nothing is skipped per platform: the same suite runs everywhere, and a
 platform-specific failure is a real failure.

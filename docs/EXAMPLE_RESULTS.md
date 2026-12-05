@@ -1,10 +1,28 @@
-# Example results (reference run: 2026-10-25/26)
+# Example results
 
 These are real outputs from this repository on the reference machine
 (RTX 3060 Laptop 6 GB, 31 GB RAM, LM Studio with KV cache + 8 threads).
 They are examples of what the tooling produces, not marketing claims.
 
-## 1. Test suite
+## Current verification snapshot (2026-12-05)
+
+- `python -m pytest -q`: **2062 passed, 2 deselected**.
+- `python -m ruff check --select F401,F811,F821 lm_optimizer tests`: clean.
+- Most recent full CI before this documentation pass: run `47510201212`,
+  green on Ubuntu, macOS and Windows, including the inline workspace-script
+  lint.
+- Real visual examples: [`benchmarks/previews/`](benchmarks/previews/README.md)
+  (frontier vs local `company_website` and `minecraft_world` screenshots).
+- Model tables: [`../SCOREBOARD.md`](../SCOREBOARD.md) and
+  [`benchmarks/model_failures.md`](benchmarks/model_failures.md).
+
+## Historical reference run (2026-10-25/26)
+
+The sections below are kept as a real historical reference. Some commands and
+numbers predate the current scoring version; use the current verification above
+when you need today's state.
+
+## 1. Test suite (historical)
 
 ```
 $ python -m pytest tests/ lm_optimizer/tests/ -q

@@ -14,7 +14,12 @@
 | `LM_STUDIO_DEFAULTS.md` | Per-model load-defaults file: layout, verified echo test, field mapping and safety rules for persisting a winner. |
 | `metrics_semantics.md` | What every metric means, how medians vs means are computed, and which values are estimates. |
 | `MEASUREMENT_CONTAMINATION.md` | How a polluted machine invalidates a measurement. |
+| `EXAMPLE_RESULTS.md` | Real output examples, including the current verification snapshot and a historical reference run. |
+| `AI_COMPARE_PROMPT.md` | Copy-paste prompt for an external AI model comparison. The built-in UI version is documented in the README. |
 | `benchmarks/` | The published benchmark: prompts, acceptance checks, frontier artifacts and the failure analysis. |
+| `benchmarks/previews/` | Two real screenshots (frontier vs local) so the visual difference is visible without running anything. |
+| `screenshots/` | Historical UI screenshots from 2026-10-01; the current reference UI is documented in the README. |
+| `audits/`, `reviews/`, `archive/` | Historical audit trails. Useful for provenance, not for current setup. |
 | `specs/LM_STUDIO_OPTIMISER_MASTER_SPEC_SK.md` | **Master product + implementation specification** (the "Delete after everything from this folder is done" folder, archived here). Sections are referenced from the implementation as "spec §N". |
 | `agents/OPENCODE_MASTER_PROMPT_LM_STUDIO_OPTIMISER_SK.md` | Agent prompt for a fresh audit/plan pass over the repository. Use it when the code has drifted from the spec, or for a new contributor. |
 | `research/lmstudio-api-deep-dive.txt` | Raw research notes on the LM Studio API surface: REST v1 endpoints, SDK-only parameters (K/V cache quantization, CPU threads, mmap, draft model), MTP/speculative decoding, and community benchmark data for 6 GB class hardware. |
@@ -27,9 +32,9 @@
 
 | Spec section | Implementation |
 |---|---|
-| §5.2 / §5.3 load + inference parameters | `lm_optimizer/domain/models.py::LoadConfiguration`, `lm_optimizer/services/lm_studio.py` (capability discovery), `lm_optimizer/services/lm_studio_capabilities.py` (what THIS build accepts) |
+| §5.2 / §5.3 load + inference parameters | `lm_optimizer/domain/models.py::LoadConfiguration`, `lm_optimizer/services/host/lm_studio.py` (capability discovery and accepted-key probe) |
 | §5.4 MTP / speculative decoding | `LoadConfiguration.speculative_draft_*`, `lm_optimizer/services/benchmark.py::_extract_mtp_metrics`, `BenchmarkMetrics.draft_*` |
-| §5.5 requested vs applied config | `lm_optimizer/api/client.py` (load echo), `lm_optimizer/services/optimizer.py` (generation.load_verification) |
+| §5.5 requested vs applied config | `lm_optimizer/services/host/lm_studio.py` (load echo), `lm_optimizer/services/orchestration/optimizer.py` (generation.load_verification) |
 | §8 Context Explorer | `lm_optimizer/services/context_explorer.py`, CLI `lm-optimizer ctx` and `lm-optimizer lab context-explorer` |
 | §9 failure taxonomy | `lm_optimizer/domain/models.py::ConfigurationStatus`, `lm_optimizer/services/context_explorer.py::PointVerdict` |
 | §11 real measurement | `lm_optimizer/services/benchmark.py` (server TTFT / prompt / decode split) |
@@ -47,17 +52,21 @@
 - **Open-web research sandbox**: the closed-package research task ships
   with primary/technical/outdated/conflicting/irrelevant sources; the
   agentic open-web variant would need network access and a query budget.
-- **SHA256 model hashing**: the catalog schema carries a `sha256` field but
-  the hashes are not computed (the file bytes are not hashed on import).
-- **Artifact retention**: `SandboxPolicy.artifact_retention` is recorded but
-  no pruning is applied yet.
-- **Model catalogue scraping**: the recommender ships a curated catalogue
-  of ~10 entries for this hardware class; there is no crawler.
 - **KV cache quantization / CPU threads / mmap search** - impossible on this
   LM Studio build over REST (probed: 400 `unrecognized_keys`); they are
   recorded as runtime facts instead.
 - **llama.cpp as an inference backend**: the client exists in
-  `lm_optimizer/backends/llamacpp/`, but no CLI command reaches it.
+  `lm_optimizer/backends/llamacpp/` and `--backend llama-cpp` reaches it, but
+  no live `llama-server` instance has been verified by this repository.
+
+### Implemented since the first version of this list
+
+- **Artifact retention**: `apply_retention()` prunes old sandbox run
+  directories, keeping the newest N (default `keep_last_10`).
+- **SHA256 model hashing**: `lm-optimizer lab hash-model` and
+  `lab hash-all` compute and cache the GGUF hash.
+- **HuggingFace catalogue discovery**: `lm-optimizer lab catalogue-sync`
+  adds GGUF entries as confidence-D priors; a local measurement upgrades them.
 
 ### Deliberate limits
 

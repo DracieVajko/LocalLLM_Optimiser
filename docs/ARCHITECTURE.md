@@ -1,14 +1,14 @@
-# LM Studio Auto Optimizer - Architecture Documentation
+# LocalLLM Optimiser - Architecture Documentation
 
 ## Overview
 
-This document provides a comprehensive technical overview of the LM Studio Auto Optimizer architecture for frontier AI systems to understand, extend, and maintain the codebase.
+This document provides a comprehensive technical overview of the LocalLLM Optimiser architecture for frontier AI systems to understand, extend, and maintain the codebase.
 
 ## System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                        LM Studio Auto Optimizer                         │
+│                            LocalLLM Optimiser                           │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌────────────┐ │
@@ -63,7 +63,7 @@ Key models:
 - Checks: task completion, factual consistency, format compliance, coding correctness, truncation, malformed
 - `QualityEvaluator` with `QualityConfig`
 
-#### Optimizer (`lm_optimizer/services/optimizer.py`)
+#### Optimizer (`lm_optimizer/services/orchestration/optimizer.py`)
 - `AdaptiveOptimizer` - main orchestration class
 - Phase-A pipeline: Prepare → Speed → Frontier → Quality → Recovery → Final Validation
 - Checkpointing at every phase boundary
@@ -75,7 +75,7 @@ Key models:
 - MoE expert gating (max 3 variations)
 - Speculative draft discovery
 
-#### Host Guard (`lm_optimizer/services/hostguard.py`)
+#### Host Guard (`lm_optimizer/services/host/hostguard.py`)
 - Exclusive model access enforcement
 - Waits for loaded models to unload
 - Cross-process coordination
@@ -102,14 +102,19 @@ FastAPI with:
 - `/api/optimize` - Start/pause/resume/cancel optimization
 - `/api/models` - Model listing and details
 - `/api/duels` - Sandbox duel history
+- `/api/sandbox/runs` and `/api/sandbox/ai-compare` - sandbox history and
+  two-model AI compare jobs
 - `/api/settings` - User settings
 - WebSocket `/api/ws/{run_id}` - Live progress updates
 
 ### 5. Web UI (`lm_optimizer/ui/`)
 
-FastAPI + Tailwind CSS + vanilla JS modules:
+FastAPI + Jinja2 + vanilla JS. The current reference workspace
+(`ui/templates/workspace.html` + `ui/static/js/reference-api.js`) is a
+self-contained inline-CSS page; the older result/history pages use the shared
+`ui/static/css/app.css` and ES6 modules under `ui/static/js/`.
 - `templates/` - Jinja2 templates
-- `static/js/` - ES6 modules (api.js, ui.js, results.js, history.js, charts.js, websocket.js)
+- `static/js/` - ES6 modules and the reference API adapter
 - Dark mode via CSS variables + localStorage
 
 ### 6. CLI (`lm_optimizer/cli/main.py`)

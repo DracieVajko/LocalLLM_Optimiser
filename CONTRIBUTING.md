@@ -1,4 +1,4 @@
-# Contributing to LM Studio Auto Optimizer
+# Contributing to LocalLLM Optimiser
 
 Thank you for your interest in contributing! This document provides guidelines for contributing to the project.
 
@@ -85,25 +85,32 @@ async def fetch_data(url: str) -> dict:
 ### Running Tests
 
 ```bash
-# All tests
-pytest
+# All tests (both roots)
+python -m pytest -q
+
+# Fast unit suite
+python -m pytest -q -m unit
+
+# Integration/tooling suite
+python -m pytest -q -m integration
 
 # Specific test file
-pytest lm_optimizer/tests/test_core.py
+python -m pytest tests/test_sandbox_lab.py -v
 
 # With coverage
-pytest --cov=lm_optimizer
-
-# Verbose
-pytest -v
+python -m pytest --cov=lm_optimizer
 ```
 
 ### Writing Tests
 
-- Place tests in `lm_optimizer/tests/`
-- Use `pytest` and `pytest-asyncio`
-- Mock external dependencies (LM Studio, hardware)
-- Test both success and failure paths
+- Place unit tests in `lm_optimizer/tests/`; integration, API and tooling
+  tests go in `tests/`. Both roots are collected by `pytest`.
+- Use `pytest` and `pytest-asyncio`.
+- Mock external dependencies (LM Studio, hardware).
+- Test both success and failure paths.
+- After `pip install -e ".[dev]"`, `lm-optimizer` and `lm-optimizer-web` are
+  available; `python -m lm_optimizer` and `python -m lm_optimizer.web_main`
+  are the no-install equivalents.
 
 ```python
 @pytest.mark.asyncio

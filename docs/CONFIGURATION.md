@@ -75,6 +75,26 @@ loaded.
 | `WEB_UI_HOST` | `127.0.0.1` | Bind address. A non-loopback bind needs `LM_OPTIMIZER_ALLOW_REMOTE=1` **and** `LM_OPTIMIZER_API_TOKEN` |
 | `WEB_UI_PORT` | `8080` | Bind port |
 
+### Settings stored through the Web UI
+
+These live in `data/optimizer.db` (Settings page), not in `.env`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `lm_studio_url` | `http://127.0.0.1:1234` | LM Studio endpoint |
+| `prism_url` | `http://127.0.0.1:8101` | Optional image/OCR endpoint |
+| `ollama_url` | `http://127.0.0.1:11434` | Ollama endpoint |
+| `llamacpp_url` | `http://127.0.0.1:8080` | llama.cpp endpoint |
+| `provider_override` | *(empty)* | Force a backend instead of the startup flag |
+| `default_profile` | `balanced` | Optimisation profile |
+| `default_quality_threshold` | `0.97` | Minimum quality for a winner |
+| `min_speed_tok_s` | `1.0` | Sandbox generation speed floor (bounded 0–100) |
+| `vision_model` | *(empty)* | Optional vision model for `vision_verify`; empty skips the check |
+| `ram_watchdog_enabled` | `true` | Unload when RAM pressure crosses the threshold |
+| `ram_watchdog_threshold_pct` | `0.95` | Trigger threshold (bounded 0.5–0.99) |
+| `timeout_seconds` | `300` | Default operation timeout |
+| `auto_unload_after_tests` | `true` | Release the model after a test |
+
 ## Storage (`STORAGE_`)
 
 | Variable | Default | Meaning |
