@@ -1,7 +1,11 @@
 """Tests for AI compare evidence and score primitives."""
 
 from lm_optimizer.services.sandbox_ai_compare import (
+    Evidence,
     build_evidence,
+    build_task_prompt,
+    parse_overall_json,
+    parse_task_json,
     read_excerpt,
     select_runs,
     ui_score,
@@ -59,3 +63,29 @@ def test_build_evidence_all_not_measured(tmp_path):
     ev = build_evidence("m", ["t"], rows, "tests")
     assert ev["t"].has_evidence is False
     assert ev["t"].verdict == "not_measured"
+
+
+def test_build_task_prompt_is_blind_and_includes_scores():
+    a = Evidence("m1", "email_write", ["r1"], ["t"], "success", 1.0,
+                 "measured", [], ["Subject: launch"], ["abc"], True)
+    b = Evidence("m2", "email_write", ["r2"], ["t"], "failed", 0.0,
+                 "measured", ["bad"], ["hello"], ["def"], True)
+    prompt = build_task_prompt("email_write", a, b)
+    assert "Candidate A" in prompt and "Candidate B" in prompt
+    assert "m1" not in prompt and "m2" not in prompt
+    assert "1.0" in prompt and "0.0" in prompt
+
+
+def test_parse_task_json_rejects_unknown_shape():
+    assert parse_task_json('{"winner":"C"}')["valid"] is False
+    parsed = parse_task_json('{"winner":"A","confidence":0.8,'
+                             '"evidence_a":"Subject: launch","evidence_b":"",'
+                             '"reason":"ok","score_conflict":false}')
+    assert parsed["winner"] == "A" and parsed["valid"] is True
+
+
+def test_parse_overall_json_validates_labels():
+    assert parse_overall_json('{"winner":"B","confidence":0.7,'
+                              '"rationale":"x","strengths":[],"risks":[],'
+                              '"task_disagreements":[]}')["winner"] == "B"
+    assert parse_overall_json('{"winner":"weird"}')["valid"] is False

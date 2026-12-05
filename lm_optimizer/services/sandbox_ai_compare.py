@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -186,3 +187,129 @@ def build_evidence(
             reason=reason,
         )
     return out
+
+
+TASK_JSON_SCHEMA = (
+    '{"winner":"A|B|tie|unresolved","confidence":0.0,'
+    '"evidence_a":"<verbatim quote from Candidate A output>",'
+    '"evidence_b":"<verbatim quote from Candidate B output>",'
+    '"reason":"<short>","score_conflict":false}'
+)
+
+OVERALL_JSON_SCHEMA = (
+    '{"winner":"A|B|tie","confidence":0.0,"rationale":"<short>",'
+    '"strengths":[],"risks":[],"task_disagreements":[]}'
+)
+
+
+def build_task_prompt(
+    task: str, evidence_a: Evidence, evidence_b: Evidence
+) -> str:
+    """Build a blind per-task prompt; never include model ids or speed."""
+
+    def block(label: str, evidence: Evidence) -> list[str]:
+        critical = ", ".join(evidence.critical_failures) or "none"
+        excerpt = evidence.excerpts[0] if evidence.excerpts else ""
+        return [
+            f"Candidate {label} score: {evidence.score}",
+            f"Candidate {label} critical failures: {critical}",
+            f"Candidate {label} output:\n{excerpt or '[NO VIEWABLE OUTPUT]'}",
+        ]
+
+    lines = [
+        "You are an impartial evaluator of two anonymized candidates.",
+        "Judge the actual outputs as primary evidence; use scores only as a cross-check.",
+        "Never assume a candidate's identity, size, speed or history.",
+        "Return JSON for this task:",
+        f"task: {task}",
+        *block("A", evidence_a),
+        *block("B", evidence_b),
+        "If a candidate has no viewable output, say so explicitly.",
+        "Quote evidence verbatim from the output you were given, not from the score.",
+        f"Return only JSON of this shape: {TASK_JSON_SCHEMA}",
+    ]
+    return "\n".join(lines)
+
+
+def build_overall_prompt(task_verdicts: list, scores: dict) -> str:
+    """Build the second-pass synthesis prompt from anonymized A/B verdicts."""
+    task_lines = []
+    for verdict in task_verdicts:
+        flags = ",".join(getattr(verdict, "flags", [])) or "none"
+        task_lines.append(
+            f"{verdict.task_id}: winner={verdict.raw_winner} "
+            f"confidence={verdict.confidence} flags={flags} "
+            f"evidence_a={verdict.evidence_a} evidence_b={verdict.evidence_b}"
+        )
+    score_lines = [f"{key}: {value}" for key, value in (scores or {}).items()]
+    flags = sorted(
+        {flag for verdict in task_verdicts for flag in getattr(verdict, "flags", [])}
+    )
+    return "\n".join(
+        [
+            "You are an impartial evaluator. Choose the overall winner from the",
+            "validated per-task verdicts and score table below. Candidates are",
+            "still anonymized as A and B. Do not infer identity or speed.",
+            "Return only JSON of this shape: " + OVERALL_JSON_SCHEMA,
+            "Per-task verdicts:",
+            *(task_lines or ["(none)"]),
+            "Score table:",
+            *(score_lines or ["(none)"]),
+            "Flags:",
+            *(flags or ["(none)"]),
+        ]
+    )
+
+
+def _parse_json(content: str, allowed: set[str]) -> dict | None:
+    try:
+        parsed = json.loads(content)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(parsed, dict) or not set(parsed).issubset(allowed):
+        return None
+    return parsed
+
+
+def parse_task_json(content: str) -> dict:
+    """Validate a strict per-task judge response."""
+    allowed = {"winner", "confidence", "evidence_a", "evidence_b", "reason", "score_conflict"}
+    parsed = _parse_json(content, allowed)
+    if parsed is None:
+        return {"valid": False, "winner": "unresolved"}
+    if parsed.get("winner") not in ("A", "B", "tie", "unresolved"):
+        return {"valid": False, "winner": "unresolved"}
+    try:
+        confidence = float(parsed.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        confidence = 0.0
+    return {
+        "valid": True,
+        "winner": parsed["winner"],
+        "confidence": max(0.0, min(1.0, confidence)),
+        "evidence_a": str(parsed.get("evidence_a") or ""),
+        "evidence_b": str(parsed.get("evidence_b") or ""),
+        "reason": str(parsed.get("reason") or ""),
+        "score_conflict": bool(parsed.get("score_conflict", False)),
+    }
+
+
+def parse_overall_json(content: str) -> dict:
+    """Validate a strict overall judge response."""
+    allowed = {"winner", "confidence", "rationale", "strengths", "risks", "task_disagreements"}
+    parsed = _parse_json(content, allowed)
+    if parsed is None or parsed.get("winner") not in ("A", "B", "tie"):
+        return {"valid": False, "winner": "tie"}
+    try:
+        confidence = float(parsed.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        confidence = 0.0
+    return {
+        "valid": True,
+        "winner": parsed["winner"],
+        "confidence": max(0.0, min(1.0, confidence)),
+        "rationale": str(parsed.get("rationale") or ""),
+        "strengths": list(parsed.get("strengths") or []),
+        "risks": list(parsed.get("risks") or []),
+        "task_disagreements": list(parsed.get("task_disagreements") or []),
+    }
