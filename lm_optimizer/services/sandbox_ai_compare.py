@@ -313,3 +313,141 @@ def parse_overall_json(content: str) -> dict:
         "risks": list(parsed.get("risks") or []),
         "task_disagreements": list(parsed.get("task_disagreements") or []),
     }
+
+
+@dataclass
+class TaskVerdict:
+    """One validated per-task judgement."""
+
+    task_id: str
+    winner: str | None
+    confidence: float
+    evidence_a: str
+    evidence_b: str
+    reason: str
+    score_conflict: bool
+    flags: list[str]
+    raw_winner: str
+
+
+@dataclass
+class OverallVerdict:
+    """Final verdict after cross-checking the judge against the task tally."""
+
+    winner: str | None
+    confidence: float
+    rationale: str
+    strengths: list[str]
+    risks: list[str]
+    evidence_winner: str | None
+    judge_pick: str | None
+    flags: list[str]
+
+
+def _normalize(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _gated(evidence: Evidence) -> bool:
+    return not evidence.has_evidence or bool(evidence.critical_failures)
+
+
+def validate_task(
+    result: dict,
+    candidate_a: str,
+    candidate_b: str,
+    evidence_a: Evidence,
+    evidence_b: Evidence,
+) -> TaskVerdict:
+    """Validate a blind per-task response against evidence and hard gates."""
+    flags: list[str] = []
+    raw_winner = str(result.get("winner") or "unresolved")
+    if not result.get("valid") or raw_winner not in ("A", "B", "tie", "unresolved"):
+        flags.append("unsupported_verdict")
+        raw_winner = "unresolved"
+    mapping = {"A": candidate_a, "B": candidate_b}
+    winner = mapping.get(raw_winner)
+    quote_a = str(result.get("evidence_a") or "")
+    quote_b = str(result.get("evidence_b") or "")
+    if winner is not None:
+        quote = quote_a if raw_winner == "A" else quote_b
+        evidence = evidence_a if raw_winner == "A" else evidence_b
+        excerpt = _normalize(evidence.excerpts[0]) if evidence.excerpts else ""
+        if not _normalize(quote):
+            flags.append("no_evidence")
+            winner = None
+        elif _normalize(quote) not in excerpt:
+            flags.append("unsupported_evidence")
+            winner = None
+    gate_a, gate_b = _gated(evidence_a), _gated(evidence_b)
+    if gate_a or gate_b:
+        flags.append("hard_gate")
+        if winner == candidate_a and gate_a and not gate_b:
+            winner = candidate_b
+        elif winner == candidate_b and gate_b and not gate_a:
+            winner = candidate_a
+        elif (gate_a and winner == candidate_a) or (gate_b and winner == candidate_b):
+            winner = None
+    if (
+        winner is not None
+        and evidence_a.score is not None
+        and evidence_b.score is not None
+    ):
+        higher = candidate_a if evidence_a.score > evidence_b.score else candidate_b
+        delta = abs(evidence_a.score - evidence_b.score)
+        if winner != higher and delta > SCORE_MISMATCH_DELTA:
+            flags.append("judge_flagged_score" if result.get("score_conflict") else "score_mismatch")
+    try:
+        confidence = float(result.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        confidence = 0.0
+    return TaskVerdict(
+        task_id=evidence_a.task_id,
+        winner=winner,
+        confidence=max(0.0, min(1.0, confidence)),
+        evidence_a=quote_a,
+        evidence_b=quote_b,
+        reason=str(result.get("reason") or ""),
+        score_conflict=bool(result.get("score_conflict", False)),
+        flags=flags,
+        raw_winner=raw_winner,
+    )
+
+
+def aggregate(
+    task_verdicts: list[TaskVerdict],
+    overall_result: dict,
+    candidate_a: str,
+    candidate_b: str,
+) -> OverallVerdict:
+    """Combine validated task wins with the judge's overall pick."""
+    if not isinstance(overall_result, dict):
+        overall_result = {"winner": "tie"}
+    if overall_result.get("winner") not in ("A", "B", "tie"):
+        overall_result = {**overall_result, "winner": "tie"}
+    mapping = {"A": candidate_a, "B": candidate_b, "tie": None}
+    wins_a = sum(1 for verdict in task_verdicts if verdict.winner == candidate_a)
+    wins_b = sum(1 for verdict in task_verdicts if verdict.winner == candidate_b)
+    evidence_winner = (
+        candidate_a if wins_a > wins_b else (candidate_b if wins_b > wins_a else None)
+    )
+    judge_pick = mapping.get(overall_result["winner"])
+    flags: list[str] = []
+    if evidence_winner and judge_pick and judge_pick != evidence_winner:
+        flags.append("overall_task_conflict")
+    if evidence_winner is None:
+        flags.append("no_majority")
+    try:
+        confidence = float(overall_result.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        confidence = 0.0
+    return OverallVerdict(
+        winner=judge_pick,
+        confidence=max(0.0, min(1.0, confidence)),
+        rationale=str(overall_result.get("rationale") or ""),
+        strengths=list(overall_result.get("strengths") or []),
+        risks=list(overall_result.get("risks") or []),
+        evidence_winner=evidence_winner,
+        judge_pick=judge_pick,
+        flags=flags,
+    )

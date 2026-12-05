@@ -2,6 +2,9 @@
 
 from lm_optimizer.services.sandbox_ai_compare import (
     Evidence,
+    OverallVerdict,
+    TaskVerdict,
+    aggregate,
     build_evidence,
     build_task_prompt,
     parse_overall_json,
@@ -10,6 +13,7 @@ from lm_optimizer.services.sandbox_ai_compare import (
     select_runs,
     ui_score,
     ui_verdict,
+    validate_task,
 )
 
 
@@ -89,3 +93,67 @@ def test_parse_overall_json_validates_labels():
                               '"rationale":"x","strengths":[],"risks":[],'
                               '"task_disagreements":[]}')["winner"] == "B"
     assert parse_overall_json('{"winner":"weird"}')["valid"] is False
+
+
+def _evidence(model_id, excerpt="", *, has_evidence=True, critical=None, score=None):
+    return Evidence(model_id, "t", ["r"], ["ts"], "success" if has_evidence else "failed",
+                    score, "measured", critical or [],
+                    [excerpt] if excerpt else [], ["abc"], has_evidence)
+
+
+def test_validate_task_unknown_label():
+    result = {"valid": True, "winner": "C", "confidence": 0.9,
+              "evidence_a": "x", "evidence_b": "", "reason": "", "score_conflict": False}
+    v = validate_task(result, "m1", "m2", _evidence("m1"), _evidence("m2"))
+    assert v.winner is None and "unsupported_verdict" in v.flags
+
+
+def test_validate_task_whitespace_quote():
+    result = {"valid": True, "winner": "A", "confidence": 0.8,
+              "evidence_a": "  Subject: launch  ", "evidence_b": "",
+              "reason": "", "score_conflict": False}
+    v = validate_task(result, "m1", "m2", _evidence("m1", "Subject: launch"), _evidence("m2"))
+    assert v.winner == "m1" and v.flags == []
+
+
+def test_validate_task_hallucinated_quote():
+    result = {"valid": True, "winner": "A", "confidence": 0.9,
+              "evidence_a": "not in the output", "evidence_b": "",
+              "reason": "", "score_conflict": False}
+    v = validate_task(result, "m1", "m2", _evidence("m1", "Subject: launch"), _evidence("m2"))
+    assert v.winner is None and "unsupported_evidence" in v.flags
+
+
+def test_validate_task_hard_gate_override():
+    result = {"valid": True, "winner": "B", "confidence": 0.9,
+              "evidence_a": "", "evidence_b": "hello", "reason": "", "score_conflict": False}
+    v = validate_task(result, "m1", "m2", _evidence("m1", has_evidence=False, critical=["boom"]),
+                      _evidence("m2", "hello"))
+    assert v.winner == "m2" and "hard_gate" in v.flags
+
+
+def test_validate_task_score_mismatch_flag():
+    result = {"valid": True, "winner": "B", "confidence": 0.8,
+              "evidence_a": "a", "evidence_b": "b", "reason": "", "score_conflict": False}
+    v = validate_task(result, "m1", "m2", _evidence("m1", "a", score=1.0),
+                      _evidence("m2", "b", score=0.0))
+    assert v.winner == "m2" and "score_mismatch" in v.flags
+
+
+def test_aggregate_majority_and_conflict():
+    verdicts = [
+        TaskVerdict("t1", "m1", 0.8, "a", "b", "", False, [], "A"),
+        TaskVerdict("t2", "m2", 0.8, "a", "b", "", False, [], "B"),
+        TaskVerdict("t3", "m1", 0.7, "a", "b", "", False, [], "A"),
+    ]
+    overall = aggregate(verdicts, {"winner": "B", "confidence": 0.9, "rationale": "x",
+                                   "strengths": [], "risks": [], "task_disagreements": []}, "m1", "m2")
+    assert overall.evidence_winner == "m1" and overall.judge_pick == "m2"
+    assert "overall_task_conflict" in overall.flags
+
+
+def test_aggregate_no_majority():
+    verdicts = [TaskVerdict("t1", None, 0.5, "", "", "", False, ["tie"], "tie")]
+    overall = aggregate(verdicts, {"winner": "A", "confidence": 0.6, "rationale": "x",
+                                   "strengths": [], "risks": [], "task_disagreements": []}, "m1", "m2")
+    assert overall.winner == "m1" and "no_majority" in overall.flags
