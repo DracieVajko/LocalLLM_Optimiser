@@ -9,13 +9,8 @@ import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
-from lm_optimizer.database.repositories import config_repo, run_repo
-from lm_optimizer.domain.models import (
-    BenchmarkCase,
-    ConfigurationStatus,
-    LoadConfiguration,
-    RunStatus,
-)
+from lm_optimizer.domain.models import BenchmarkCase, LoadConfiguration
+from lm_optimizer.services.sandbox_context import load_best_config as _load_best_config
 from lm_optimizer.logging_config import get_logger, setup_logging
 from lm_optimizer.services.benchmark import BenchmarkService
 from lm_optimizer.services.host.lm_studio import LMStudioClient
@@ -92,41 +87,6 @@ def _require_style(style: str) -> str:
         console.print(f"Expected one of: {', '.join(valid)}")
         raise typer.Exit(2)
     return style
-def _load_best_config(model_id: str) -> tuple[LoadConfiguration, int]:
-    """Load the validated winner config for a model from its latest run.
-
-    Only PASSED winners qualify: a run that never reached a validated winner
-    cannot be dueled (refuses to guess a config).
-
-    LM Studio exposes one base key while historical runs may be stored under a
-    variant id (``key@quant``). When the exact id has no runs, fall back to the
-    variants of that key so a sandbox run still uses the measured best config.
-    """
-    runs = run_repo.get_by_model(model_id, limit=20)
-    if not runs:
-        all_runs = run_repo.list_all(limit=2000)
-        prefix = f"{model_id}@"
-        runs = [r for r in all_runs if r.model.id.startswith(prefix)]
-    if not runs:
-        raise ValueError(f"No runs for model {model_id!r}; run auto/optimize first.")
-    for run in runs:
-        if run.status not in (
-            RunStatus.SUCCESS,
-            RunStatus.COMPLETED,
-            RunStatus.PARTIAL_SUCCESS,
-        ):
-            continue
-        full = run_repo.get(str(run.id))
-        if full is None or not full.best_config_id:
-            continue
-        best = config_repo.get(str(full.best_config_id))
-        if best is None or best.status != ConfigurationStatus.PASSED:
-            continue
-        return best.config, best.context_length
-    raise ValueError(
-        f"No validated winner for {model_id!r}: every run failed or has no "
-        f"passing winner. Run auto-run/optimize first."
-    )
 def _load_user_config(path: Path, context: int | None) -> tuple[LoadConfiguration, int]:
     """Load a user-supplied JSON load config (overrides the best preset)."""
     try:

@@ -53,6 +53,7 @@ machine.
 | Quality suite | 5 fixed tests (instruction, reasoning, long context, coding, structured output) with hard gates | **Measured** (test output) |
 | Model fit | Whether a model file fits the free VRAM, based on file size and bits per weight | **Estimated** (labelled as such) |
 | Sandbox tasks | 5 core tasks + extended tasks, scored by file/keyword/structure checks, pixels for visual output | **Measured** (checks and pixels) |
+| AI compare | Blind two-pass LLM judge reviews scores **and** output evidence, validates quotes against hard gates, and reports score/output conflicts | **Judged** over measured results |
 | Model bake-off | One model at a time, load time separated from generation time, per-task reports | **Measured** |
 | Frontier comparison | Same prompt for a hosted model, imported and scored with the same checks | **Measured** for the artifact, **not** for the provider's own hardware |
 
@@ -86,7 +87,6 @@ Details and the reasoning behind each row: [`docs/HARDWARE.md`](docs/HARDWARE.md
   (text-to-cad) for a headless Blender-as-Python-module workflow.
 * **Blender MCP (MCP-Link)** - optional, for live Blender control from the LLM.
   See `docs/BLENDER_MCP.md` and run `python -m lm_optimizer blender-mcp`.
-* **Node.js** - optional, needed to validate JavaScript in sandbox output.
 * A Chromium-based browser (Chrome or Edge) - optional, needed for pixel-level
   checks of rendered HTML.
 

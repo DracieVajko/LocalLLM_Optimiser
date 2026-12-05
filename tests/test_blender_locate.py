@@ -8,7 +8,6 @@ sandbox and ``tools/preview_blender.py`` agree on what is runnable.
 
 from __future__ import annotations
 
-from pathlib import Path
 
 from lm_optimizer.services import blender_locate
 from lm_optimizer.services.sandbox_lab import SandboxPolicy, SANDBOX_TASKS

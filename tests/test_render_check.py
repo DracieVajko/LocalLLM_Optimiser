@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 
 from lm_optimizer.services import render_check
-from lm_optimizer.services.html_shot import SelectorNotFound
+from lm_optimizer.services.html_shot import ScreenshotError, SelectorNotFound
 
 
 def test_missing_canvas_fails_instead_of_being_skipped(monkeypatch, tmp_path: Path) -> None:
@@ -79,3 +78,25 @@ def test_canvas_verdict_requires_an_ok_frame(monkeypatch, tmp_path: Path) -> Non
     assert ok is False
     assert "flat" in detail
     assert png  # silence unused warning
+
+
+def test_screenshot_crash_is_skipped_not_a_model_failure(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """A Chrome/tool crash is host evidence, not the model's 0.0."""
+    html = tmp_path / "index.html"
+    html.write_text("<html><body><canvas></canvas></body></html>", encoding="utf-8")
+    monkeypatch.setattr(
+        "lm_optimizer.services.html_shot.find_browser", lambda: Path("chrome.exe")
+    )
+
+    def _boom(*_args, **_kwargs):
+        raise ScreenshotError("chrome crashed")
+
+    monkeypatch.setattr("lm_optimizer.services.html_shot.capture", _boom)
+
+    ok, detail = render_check.renders_content(html, require="canvas")
+
+    assert ok is None
+    assert "skipped" in detail
+    assert "chrome crashed" in detail

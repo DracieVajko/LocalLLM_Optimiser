@@ -105,3 +105,19 @@ def test_web_sandbox_job_settings_never_match_a_cli_run(web_job, tmp_path):
     assert sh.fingerprint("model-x", "email_write", "prompt", row["settings"]) != (
         sh.fingerprint("model-x", "email_write", "prompt", cli)
     )
+
+
+def test_web_sandbox_job_uses_the_resolved_sandbox_context(
+    web_job, tmp_path, monkeypatch
+):
+    from lm_optimizer.domain.models import LoadConfiguration
+    import lm_optimizer.services.sandbox_context as sandbox_context
+
+    monkeypatch.setattr(
+        sandbox_context,
+        "resolve_sandbox_load",
+        lambda model: (LoadConfiguration(context_length=32768), 32768),
+    )
+    web_job("job-context")
+    row = _history_rows(tmp_path)[0]
+    assert row["settings"]["context_length"] == 32768

@@ -44,10 +44,7 @@ from lm_optimizer.services.quality_lab import (
     run_task_with_seeds,
 )
 from lm_optimizer.services.best_effort import log_best_effort
-from lm_optimizer.services.sandbox_lab import (
-    SandboxTask,
-    resolve_sandbox_context,
-)
+from lm_optimizer.services.sandbox_lab import SandboxTask
 logger = get_logger(__name__)
 console = Console()
 app = typer.Typer(
@@ -418,6 +415,7 @@ def quality_lab(
 async def _chat(
     client, model: str, prompt: str, max_tokens: int, reasoning: str = "off",
     images: list[str] | None = None, temperature: float = 0.0,
+    timeout_cap_s: float | None = None, retry: bool = True,
 ) -> str:
     # The reasoning value is passed through as-is (off/on/low/medium/high/
     # xhigh/default/...). "default" omits the key so the server uses its own
@@ -431,6 +429,8 @@ async def _chat(
         temperature=temperature,
         max_output_tokens=max_tokens,
         reasoning=reasoning_value,
+        timeout_cap_s=timeout_cap_s,
+        retry=retry,
     )
     choices = response.get("choices") or []
     if not choices:
@@ -1143,6 +1143,19 @@ def _stamp_model_into_artifacts(
         log_best_effort("best-effort operation failed", exc)
 
 
+def _gate_failure_result(task_id: str, error: str, load_s: float):
+    """A gate/load failure is not a measured 0.0 quality result."""
+    from lm_optimizer.services.sandbox_lab import SandboxResult
+
+    failed = SandboxResult(task_id=task_id)
+    failed.status = "not_measured"
+    failed.final_success = False
+    failed.final_score = None
+    failed.error = error[:200]
+    failed.load_s = load_s
+    return failed
+
+
 def _run_sandbox_one(
     task_id: str,
     model: str,
@@ -1229,13 +1242,9 @@ def _run_sandbox_one(
         command=build_command_for(definition, blender_path=blender or None),
         model=model,
     )
-    from dataclasses import replace as _replace_cfg
-
-    from lm_optimizer.cli.sandbox_duel import _load_best_config
-    from lm_optimizer.domain.models import LoadConfiguration
     from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
+    from lm_optimizer.services.sandbox_context import resolve_sandbox_load
     from lm_optimizer.services.sandbox_history import settings_from_reasoning
-    from lm_optimizer.services.sandbox_lab import SandboxResult
 
     run_meta: dict = {}
     temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.0
@@ -1244,20 +1253,7 @@ def _run_sandbox_one(
         client = _client()
         await client.connect(echo_probe=False)
         try:
-            try:
-                cfg, ctx = _load_best_config(model)
-                effective = resolve_sandbox_context(ctx, context_length)
-                if ctx != effective:
-                    cfg = _replace_cfg(cfg, context_length=effective)
-                    if ctx is not None:
-                        direction = "lowered" if effective < ctx else "raised"
-                        console.print(
-                            f"[yellow]context_length {direction} from {ctx} to "
-                            f"{effective} for sandbox run[/yellow]"
-                        )
-            except ValueError:
-                effective = resolve_sandbox_context(None, context_length)
-                cfg = LoadConfiguration(context_length=effective)
+            cfg, effective = resolve_sandbox_load(model, context_length)
             run_meta["settings"] = settings_from_reasoning(
                 reasoning,
                 context_length=int(effective),
@@ -1279,10 +1275,11 @@ def _run_sandbox_one(
                 run_meta["load_s"] = round(time.perf_counter() - load_started, 1)
             except ModelGateTimeout as exc:
                 console.print(f"[red]model gate: {exc}[/red]")
-                failed = SandboxResult(task_id=task_id)
-                failed.error = f"model gate: {exc}"[:200]
-                failed.load_s = round(time.perf_counter() - load_started, 1)
-                return failed
+                return _gate_failure_result(
+                    task_id,
+                    f"model gate: {exc}",
+                    round(time.perf_counter() - load_started, 1),
+                )
 
             async def _generate(feedback: str) -> str:
                 prompt = definition.prompt
@@ -1309,6 +1306,8 @@ def _run_sandbox_one(
                     reasoning=reasoning,
                     images=images,
                     temperature=temperature,
+                    timeout_cap_s=policy.timeout_s,
+                    retry=False,
                 )
                 # Continuation: if the reply looks truncated, keep asking.
                 # Carry the original task and the full prior output; a tail-only
@@ -1339,6 +1338,8 @@ def _run_sandbox_one(
                             reasoning=reasoning,
                             images=None,
                             temperature=temperature,
+                            timeout_cap_s=policy.timeout_s,
+                            retry=False,
                         )
                         if not extra.strip() or _is_continuation_refusal(extra):
                             break

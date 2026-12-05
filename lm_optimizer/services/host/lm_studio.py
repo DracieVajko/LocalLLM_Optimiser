@@ -373,6 +373,7 @@ class LMStudioClient:
         json_data: dict | None = None,
         params: dict | None = None,
         timeout_s: float | None = None,
+        attempts: int | None = None,
     ) -> httpx.Response:
         """Make HTTP request with retry logic.
 
@@ -380,7 +381,7 @@ class LMStudioClient:
         (big-model loads/generations legitimately take minutes).
         """
         retry_config = AsyncRetrying(
-            stop=stop_after_attempt(config.lm_studio.max_retries),
+            stop=stop_after_attempt(attempts or config.lm_studio.max_retries),
             wait=wait_exponential(multiplier=config.lm_studio.retry_delay, min=1, max=10),
             retry=retry_if_exception_type(
                 (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError)
@@ -470,7 +471,6 @@ class LMStudioClient:
     def _compute_file_hash(self, item: dict) -> str | None:
         """Compute SHA-256 of the model's GGUF file (best-effort, may be slow)."""
         import hashlib
-        from pathlib import Path
 
         # Try to find the concrete file via lmstudio_defaults
         try:
@@ -847,6 +847,8 @@ class LMStudioClient:
         reasoning: str | None = None,
         stop_sequences: list[str] | None = None,
         timeout_s: float | None = None,
+        timeout_cap_s: float | None = None,
+        retry: bool = True,
     ) -> dict:
         """Generate completion via the native /api/v1/chat endpoint.
 
@@ -898,12 +900,20 @@ class LMStudioClient:
             # Callers that prefill a very large prompt (context fill/retrieval
             # probes) need more than the output-token-derived timeout.
             chat_timeout = max(chat_timeout, float(timeout_s))
+        if timeout_cap_s is not None:
+            # Sandbox callers cap generation so a slow model cannot run for
+            # the global chat maximum regardless of its min-speed budget.
+            chat_timeout = min(chat_timeout, max(1.0, float(timeout_cap_s)))
         reasoning_retry_used = False
         response = None
         for attempt in range(UNLOADED_RETRY_ATTEMPTS + 1):
             try:
                 response = await self._request_with_retry(
-                    "POST", "/api/v1/chat", json_data=body, timeout_s=chat_timeout
+                    "POST",
+                    "/api/v1/chat",
+                    json_data=body,
+                    timeout_s=chat_timeout,
+                    attempts=1 if not retry else None,
                 )
                 break
             except httpx.HTTPStatusError as e:

@@ -360,6 +360,18 @@ class ModelGate:
             mismatch = self._context_mismatch(response, load_config)
             if mismatch is not None:
                 requested, applied = mismatch
+                # Do not leave the wrong-context engine resident: every later
+                # load would hit "no free model slot".
+                unload = getattr(self.client, "ensure_unloaded", None)
+                if callable(unload):
+                    try:
+                        await unload(model_id)
+                    except Exception as exc:  # noqa: BLE001 - best effort
+                        logger.warning(
+                            "model gate: post-mismatch unload failed",
+                            model=model_id,
+                            error=str(exc),
+                        )
                 raise ModelGateTimeout(
                     f"loaded context {applied} != requested {requested} "
                     f"for {model_id!r}"

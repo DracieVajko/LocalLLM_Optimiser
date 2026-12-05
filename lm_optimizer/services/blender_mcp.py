@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import socket
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from typing import Any
 
 BLENDER_HOST = "127.0.0.1"
@@ -127,7 +127,6 @@ print('RENDER OK', scene.render.filepath)
 # --- Seamless setup layer (direct TCP, no separate MCP server needed) ---------
 
 from dataclasses import dataclass as _dc, field as _field
-from pathlib import Path as _Path
 from typing import Any as _Any
 
 

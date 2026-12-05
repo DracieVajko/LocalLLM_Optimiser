@@ -2,7 +2,6 @@
 
 from lm_optimizer.services.sandbox_ai_compare import (
     Evidence,
-    OverallVerdict,
     TaskVerdict,
     aggregate,
     build_evidence,

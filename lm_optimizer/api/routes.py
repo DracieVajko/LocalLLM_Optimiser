@@ -21,16 +21,12 @@ from lm_optimizer.api.schemas import (
     ApplyConfigRequest,
     CompareRequest,
     CompareResponse,
-    CompareResponse,
     SandboxRequest,
-    SandboxResponse,
     SandboxResponse,
     ConfigurationResultResponse,
     ConfigurationsResponse,
     CheckpointsResponse,
-    GPUInfoSchema,
     HardwareInfoSchema,
-    LMStudioStatusSchema,
     LoadConfigSchema,
     ModelIdentitySchema,
     ModelsResponse,
@@ -3492,7 +3488,10 @@ async def _run_sandbox_job(
     from lm_optimizer.services.sandbox_runner import SandboxRunner, apply_retention
     from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
 
+    from lm_optimizer.services.sandbox_context import resolve_sandbox_load
+
     definition = SANDBOX_TASKS[task_id]
+    sandbox_config, effective_context = resolve_sandbox_load(model)
     if task_id == "company_website":
         from dataclasses import replace as _replace_definition
 
@@ -3536,9 +3535,7 @@ async def _run_sandbox_job(
             log_best_effort("best-effort operation failed", exc)
         load_started = time.perf_counter()
         try:
-            lease = await ModelGate(client).acquire(
-                model, LoadConfiguration(context_length=8192)
-            )
+            lease = await ModelGate(client).acquire(model, sandbox_config)
             load_s = round(time.perf_counter() - load_started, 1)
         except ModelGateTimeout as exc:
             _sandbox_jobs[job_id] = {
@@ -3580,6 +3577,8 @@ async def _run_sandbox_job(
                 temperature=temperature,
                 max_output_tokens=definition.max_output_tokens,
                 reasoning=reasoning_value,
+                timeout_cap_s=policy.timeout_s,
+                retry=False,
             )
 
             choices = response.get("choices") or []
@@ -3621,7 +3620,7 @@ async def _run_sandbox_job(
             prompt=definition.prompt,
             settings=_settings_from_reasoning(
                 reasoning,
-                context_length=8192,
+                context_length=effective_context,
                 max_output_tokens=definition.max_output_tokens,
                 temperature=temperature,
             ),

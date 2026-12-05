@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import pytest
 
 from lm_optimizer.services import html_shot, render_check
 

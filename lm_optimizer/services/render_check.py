@@ -101,15 +101,19 @@ def measure_html(
                 f"no <{selector}> element rendered" + _console_detail(target),
             )
         except ScreenshotError as exc:
+            # Chrome/tool failure is host evidence, not a model quality result.
             return RenderVerdict(
                 False,
-                False,
-                (f"screenshot failed: {exc}"[:200]) + _console_detail(target),
+                True,
+                (f"skipped: screenshot failed: {exc}"[:200])
+                + _console_detail(target),
             )
         try:
             stats = measure_png(target)
         except (OSError, ValueError) as exc:
-            return RenderVerdict(False, False, f"could not measure pixels: {exc}"[:200])
+            return RenderVerdict(
+                False, True, f"skipped: could not measure pixels: {exc}"[:200]
+            )
 
         console_detail = _console_detail(target)
 

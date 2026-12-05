@@ -296,6 +296,10 @@ async def test_acquire_rejects_persistent_context_mismatch():
         await gate.acquire("needed", LoadConfiguration(context_length=4096))
 
     assert client.load_calls == ["needed", "needed"]
+    # The bad instance must not be left resident; otherwise every later model
+    # hits "no free model slot". One unload before the retry, one after the
+    # second mismatch.
+    assert client.unload_calls == ["needed", "needed"]
 
 
 class _ContextProbe:

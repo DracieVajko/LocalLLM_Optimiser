@@ -309,7 +309,6 @@ def _vision_tokens(s: str) -> list[str]:
 
 
 def _vision_model_dir(model_id: str):
-    from pathlib import Path
 
     from lm_optimizer.services.lmstudio_defaults import _model_data, default_home
 

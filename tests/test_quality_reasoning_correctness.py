@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from lm_optimizer.benchmark.suite import BENCHMARK_SUITE, BenchmarkPrompt
+from lm_optimizer.benchmark.suite import BENCHMARK_SUITE
 from lm_optimizer.services.quality import QualityEvaluator
 
 

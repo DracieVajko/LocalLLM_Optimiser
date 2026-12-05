@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed — repository quality audit
+- Sandbox generation now honours the task timeout: `min_speed` caps the chat request and a timed-out POST is not retried. API and CLI use the same cap.
+- `ModelGate` unloads a wrong-context engine before failing, so a bad instance cannot block every later model with "no free model slot".
+- A Chrome/screenshot crash is recorded as `not_measured`, not as the model's 0.0 quality result.
+- HTML sandbox rendering blocks loopback (`127.0.0.1`/`localhost`), closing the path from model HTML to the local API or LM Studio.
+- A CLI model-gate failure is recorded as `not_measured` instead of a measured 0.0.
+- The API sandbox job resolves the validated winner context (or safe minimum) instead of hard-coding 8192; CLI and API share `services/sandbox_context.py`.
+- Removed stale local agent scratch (`.opencode/sdd-reports`, `.claude/skills/desloppify`), ignored agent workspaces, and removed unused/duplicate imports (Ruff `F401`/`F811`).
+- README documents the AI compare mode and no longer repeats the Node.js prerequisite.
+
 ### Added — AI compare mode
 - Compare two models across all sandbox tests (or all runs) with a two-pass blind AI judge: per-task verdicts first, then an overall synthesis.
 - The judge receives both scores and output excerpts, anonymized as Candidate A/B; it cannot be one of the candidates and never sees model identity, size, speed or history.

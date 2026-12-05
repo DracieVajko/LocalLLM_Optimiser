@@ -33,3 +33,33 @@ def test_minimum_is_used_when_neither_is_available():
 
 def test_zero_request_falls_back_to_the_best_context():
     assert resolve_sandbox_context(8192, 0) == 8192
+
+
+def test_resolve_sandbox_load_uses_the_validated_winner(monkeypatch):
+    from lm_optimizer.domain.models import LoadConfiguration
+    from lm_optimizer.services import sandbox_context
+
+    monkeypatch.setattr(
+        sandbox_context,
+        "load_best_config",
+        lambda model: (LoadConfiguration(context_length=8192), 8192),
+    )
+
+    config, context = sandbox_context.resolve_sandbox_load("m")
+
+    assert context == 8192
+    assert config.context_length == 8192
+
+
+def test_resolve_sandbox_load_falls_back_to_the_minimum(monkeypatch):
+    from lm_optimizer.services import sandbox_context
+
+    def _no_winner(model):
+        raise ValueError("no winner")
+
+    monkeypatch.setattr(sandbox_context, "load_best_config", _no_winner)
+
+    config, context = sandbox_context.resolve_sandbox_load("m")
+
+    assert context == MIN_SANDBOX_CONTEXT
+    assert config.context_length == MIN_SANDBOX_CONTEXT

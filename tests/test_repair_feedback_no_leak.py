@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, SandboxCheck, build_repair_feedback
+from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, build_repair_feedback
 
 ROOT = Path(__file__).resolve().parents[1]
 VISION_ROOT = ROOT / "benchmarks" / "vision"

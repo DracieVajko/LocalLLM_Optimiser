@@ -2,7 +2,6 @@
 
 from fastapi.testclient import TestClient
 import httpx
-import pytest
 
 from lm_optimizer.api import prism_routes
 from lm_optimizer.api.main import app

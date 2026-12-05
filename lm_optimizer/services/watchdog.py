@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from dataclasses import dataclass
+from typing import Awaitable, Callable
 
 import httpx
 
-from lm_optimizer.config import WatchdogConfig, config as default_config
+from lm_optimizer.config import WatchdogConfig
 from lm_optimizer.logging_config import get_logger
 
 logger = get_logger(__name__)

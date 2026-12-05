@@ -55,6 +55,14 @@ class SelectorNotFound(ScreenshotError):
     """The requested element (e.g. ``canvas``) is not in the document."""
 
 
+#: Model HTML must never reach the host's loopback services (the app API or
+#: LM Studio). Only the pinned CDN hosts used by the Three.js task are allowed.
+HOST_RESOLVER_RULES = (
+    "--host-resolver-rules=MAP * ~NOTFOUND, "
+    "EXCLUDE cdn.jsdelivr.net, EXCLUDE unpkg.com, EXCLUDE cdnjs.cloudflare.com"
+)
+
+
 def find_browser() -> Path | None:
     import os
     import shutil
@@ -119,9 +127,7 @@ def capture(
                 # Model-written HTML is untrusted. Keep it away from local
                 # files and from arbitrary network hosts; only the CDN hosts
                 # used by the Three.js task remain reachable.
-                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, "
-                "EXCLUDE localhost, EXCLUDE cdn.jsdelivr.net, "
-                "EXCLUDE unpkg.com, EXCLUDE cdnjs.cloudflare.com",
+                HOST_RESOLVER_RULES,
                 "--remote-debugging-port=0",
                 f"--user-data-dir={profile}",
                 f"--window-size={width},{height}",

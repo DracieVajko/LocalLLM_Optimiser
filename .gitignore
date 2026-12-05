@@ -75,3 +75,7 @@ lmstudio-presets/
 
 # Runtime data (DB, logs, reports, checkpoints)
 data/
+
+# Local AI agent workspaces (never part of a release)
+.opencode/
+.claude/
