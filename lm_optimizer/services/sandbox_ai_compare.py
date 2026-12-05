@@ -1,0 +1,188 @@
+"""AI compare: evidence packs, verdict validation and aggregation."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+#: Audit sidecars are never evidence. They are kept for human inspection only.
+SIDECARS = frozenset(
+    {"model_output.txt", "thinking.log", "debug.json", "blender.log"}
+)
+DEFAULT_CAP = 4000
+MAX_EXCERPTS = 5
+SCORE_MISMATCH_DELTA = 0.2
+
+
+@dataclass
+class Evidence:
+    """One model's usable evidence for one sandbox task."""
+
+    model_id: str
+    task_id: str
+    run_ids: list[str]
+    ts: list[str]
+    verdict: str
+    score: float | None
+    status: str
+    critical_failures: list[str]
+    excerpts: list[str]
+    excerpt_sha: list[str]
+    has_evidence: bool
+    reason: str = ""
+
+
+def ui_score(row: dict[str, Any]) -> float | None:
+    """Headline score, matching reference-api.js (penalised after repair)."""
+    if row.get("repair_count", 0) and row.get("penalized_score") is not None:
+        return float(row["penalized_score"])
+    if row.get("first_pass_score") is not None:
+        return float(row["first_pass_score"])
+    if row.get("final_score") is not None:
+        return float(row["final_score"])
+    return None
+
+
+def ui_verdict(row: dict[str, Any]) -> str:
+    """UI-equivalent verdict; 'failed' in stored data is never literal."""
+    status = str(row.get("status") or "")
+    if status == "measured":
+        return "success" if row.get("final_success") is True and _viewable(row) else "failed"
+    return status or "unknown"
+
+
+def _viewable(row: dict[str, Any]) -> bool:
+    empty = set(row.get("artifacts_empty") or [])
+    artifacts = [
+        name
+        for name in (row.get("artifacts") or [])
+        if name not in SIDECARS and name not in empty
+    ]
+    workdir = str(row.get("workdir") or "")
+    if not workdir:
+        return bool(artifacts)
+    root = Path(workdir)
+    return any((root / name).is_file() for name in artifacts)
+
+
+def select_runs(rows: list[dict[str, Any]], scope: str) -> list[dict[str, Any]]:
+    """Pick the runs that represent one task, newest first."""
+    if scope not in ("tests", "runs"):
+        raise ValueError(f"unknown scope {scope!r}; expected 'tests' or 'runs'")
+    if not rows:
+        return []
+    ordered = sorted(rows, key=lambda r: str(r.get("ts") or ""), reverse=True)
+    scored = [r for r in ordered if ui_score(r) is not None]
+    if not scored:
+        return ordered[:MAX_EXCERPTS] if scope == "runs" else ordered
+    if scope == "tests":
+        best = max(scored, key=lambda r: (ui_score(r), str(r.get("ts") or "")))
+        worst = min(scored, key=lambda r: (ui_score(r), str(r.get("ts") or "")))
+        picked = [best, worst]
+        seen: set[str] = set()
+        result = []
+        for row in picked:
+            key = f"{row.get('ts')}:{row.get('final_score')}"
+            if key not in seen:
+                seen.add(key)
+                result.append(row)
+        return result
+    if len(ordered) <= MAX_EXCERPTS:
+        return ordered
+    best = max(scored, key=lambda r: (ui_score(r), str(r.get("ts") or "")))
+    worst = min(scored, key=lambda r: (ui_score(r), str(r.get("ts") or "")))
+    indexes = [0, ordered.index(best), ordered.index(worst), len(ordered) // 3, 2 * len(ordered) // 3]
+    picked = []
+    for index in indexes:
+        row = ordered[index]
+        if row not in picked:
+            picked.append(row)
+    return picked[:MAX_EXCERPTS]
+
+
+def read_excerpt(row: dict[str, Any], cap: int = DEFAULT_CAP) -> tuple[str, str]:
+    """Read the first usable artifact as a bounded text excerpt plus its hash."""
+    workdir = Path(str(row.get("workdir") or ""))
+    empty = set(row.get("artifacts_empty") or [])
+    candidates = [
+        name
+        for name in (row.get("artifacts") or [])
+        if name not in SIDECARS and name not in empty
+    ]
+    for name in candidates:
+        path = workdir / str(name)
+        try:
+            if not path.is_file():
+                continue
+            raw = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not raw.strip():
+            continue
+        marker = "…truncated…"
+        if len(raw) > cap:
+            head = int(cap * 0.75)
+            tail = cap - head - len(marker)
+            excerpt = raw[:head] + marker + (raw[-tail:] if tail > 0 else "")
+        else:
+            excerpt = raw
+        return excerpt, hashlib.sha256(excerpt.encode("utf-8")).hexdigest()
+    return "", ""
+
+
+def build_evidence(
+    model_id: str,
+    task_ids: list[str],
+    rows: list[dict[str, Any]],
+    scope: str,
+    cap: int = DEFAULT_CAP,
+) -> dict[str, Evidence]:
+    """Build one evidence pack per task for a model."""
+    out: dict[str, Evidence] = {}
+    for task_id in task_ids:
+        task_rows = [
+            row
+            for row in rows
+            if row.get("model") == model_id and row.get("task") == task_id
+        ]
+        latest = (
+            max(task_rows, key=lambda r: str(r.get("ts") or ""))
+            if task_rows
+            else None
+        )
+        picked = select_runs(task_rows, scope)
+        excerpts: list[str] = []
+        shas: list[str] = []
+        for row in picked:
+            excerpt, sha = read_excerpt(row, cap)
+            if excerpt:
+                excerpts.append(excerpt)
+                shas.append(sha)
+        verdict = ui_verdict(latest) if latest else "not_measured"
+        score = ui_score(latest) if latest else None
+        if not excerpts:
+            reason = "no_viewable_output"
+        elif score is None:
+            reason = "no_score"
+        else:
+            reason = ""
+        out[task_id] = Evidence(
+            model_id=model_id,
+            task_id=task_id,
+            run_ids=[
+                str(row.get("run_id") or f"{row.get('task')}:{row.get('ts')}")
+                for row in picked
+            ],
+            ts=[str(row.get("ts") or "") for row in picked],
+            verdict=verdict,
+            score=score,
+            status=str(latest.get("status") or "") if latest else "not_measured",
+            critical_failures=list(latest.get("critical_failures") or []) if latest else [],
+            excerpts=excerpts,
+            excerpt_sha=shas,
+            has_evidence=bool(excerpts),
+            reason=reason,
+        )
+    return out
