@@ -96,10 +96,12 @@ def test_parse_overall_json_validates_labels():
     assert parse_overall_json('{"winner":"weird"}')["valid"] is False
 
 
-def _evidence(model_id, excerpt="", *, has_evidence=True, critical=None, score=None):
-    return Evidence(model_id, "t", ["r"], ["ts"], "success" if has_evidence else "failed",
+def _evidence(model_id, excerpt="", *, has_evidence=True, critical=None, score=None,
+              verdict="success", excerpts=None):
+    return Evidence(model_id, "t", ["r"], ["ts"], verdict,
                     score, "measured", critical or [],
-                    [excerpt] if excerpt else [], ["abc"], has_evidence)
+                    excerpts if excerpts is not None else ([excerpt] if excerpt else []),
+                    ["abc"], has_evidence)
 
 
 def test_validate_task_unknown_label():
@@ -197,3 +199,72 @@ async def test_run_ai_compare_end_to_end(tmp_path, monkeypatch):
     assert seen and seen[-1][1] == seen[-1][2]
     assert (tmp_path / "compare.jsonl").exists()
     assert load_history(1)[0]["model_a"] == "m1"
+
+
+def test_validate_task_failed_but_viewable_cannot_win():
+    result = {"valid": True, "winner": "A", "confidence": 0.9,
+              "evidence_a": "a", "evidence_b": "b", "reason": "", "score_conflict": False}
+    failed = _evidence("m1", "a", verdict="failed", score=1.0)
+    other = _evidence("m2", "b", score=0.5)
+    verdict = validate_task(result, "m1", "m2", failed, other)
+    assert verdict.winner == "m2" and "hard_gate" in verdict.flags
+
+
+def test_validate_task_quote_from_second_excerpt():
+    result = {"valid": True, "winner": "A", "confidence": 0.9,
+              "evidence_a": "second output", "evidence_b": "", "reason": "", "score_conflict": False}
+    evidence = _evidence("m1", excerpts=["first output", "second output"])
+    verdict = validate_task(result, "m1", "m2", evidence, _evidence("m2"))
+    assert verdict.winner == "m1" and "unsupported_evidence" not in verdict.flags
+
+
+def test_build_task_prompt_includes_all_excerpts_and_stability():
+    evidence = _evidence("m1", excerpts=["first output", "second output"])
+    prompt = build_task_prompt("email_write", evidence, _evidence("m2"))
+    assert "first output" in prompt and "second output" in prompt
+    assert "Stability" in prompt or "runs" in prompt
+
+
+async def test_run_ai_compare_skips_no_score_side(tmp_path, monkeypatch):
+    rows = _rows_for_orchestrator(tmp_path)
+    rows[1]["final_score"] = None
+    rows[1]["first_pass_score"] = None
+    rows[1]["penalized_score"] = None
+    monkeypatch.setattr("lm_optimizer.services.sandbox_ai_compare.RESULTS_PATH",
+                        tmp_path / "compare.jsonl")
+    judge = _FakeJudge()
+    out = await run_ai_compare("m1", "m2", "judge", "tests", rows=rows, judge=judge)
+    assert not any("Return JSON for this task" in p for p in judge.prompts)
+    assert out["tasks"][0]["winner"] == "m1"
+
+
+async def test_run_ai_compare_persists_failed_job(tmp_path, monkeypatch):
+    rows = _rows_for_orchestrator(tmp_path)
+
+    class _OverallFailJudge(_FakeJudge):
+        async def complete(self, prompt):
+            if "Return JSON for this task" not in prompt:
+                raise RuntimeError("overall judge down")
+            return await super().complete(prompt)
+
+    monkeypatch.setattr("lm_optimizer.services.sandbox_ai_compare.RESULTS_PATH",
+                        tmp_path / "compare.jsonl")
+    out = await run_ai_compare("m1", "m2", "judge", "tests", rows=rows,
+                               judge=_OverallFailJudge())
+    assert out.get("error")
+    assert "timestamp" in out and "duration_s" in out
+    assert load_history(1)[0]["error"]
+
+
+def _rows_for_orchestrator(tmp_path):
+    (tmp_path / "email.txt").write_text("Subject: ok\nsecond output", encoding="utf-8")
+    out = []
+    for model, score in (("m1", 1.0), ("m2", 0.5)):
+        out.append({
+            "model": model, "task": "email_write", "ts": "2026-01-02",
+            "status": "measured", "final_success": True, "final_score": score,
+            "first_pass_score": score, "penalized_score": score, "repair_count": 0,
+            "critical_failures": [], "artifacts": ["email.txt"],
+            "workdir": str(tmp_path),
+        })
+    return out

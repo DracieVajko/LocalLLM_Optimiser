@@ -136,3 +136,33 @@ def test_ai_compare_history(monkeypatch, tmp_path, client):
     response = client.get("/api/sandbox/ai-compare/history")
     assert response.status_code == 200
     assert isinstance(response.json()["history"], list)
+
+
+def test_ai_compare_installed_models_timeout_degrades(monkeypatch, tmp_path, client):
+    async def bad_client(*args, **kwargs):
+        raise ConnectionError("LM Studio unreachable")
+
+    monkeypatch.setattr(routes, "get_lm_client", bad_client)
+    monkeypatch.setattr(history, "list_runs", lambda *a, **k: _rows(tmp_path))
+    response = client.post("/api/sandbox/ai-compare", json=_payload())
+    assert response.status_code == 400
+
+
+def test_ai_compare_rejects_same_model(monkeypatch, tmp_path, client):
+    _stub(monkeypatch, tmp_path)
+    response = client.post("/api/sandbox/ai-compare", json=_payload(model_b="m1"))
+    assert response.status_code == 400
+
+
+def test_ai_compare_worker_sets_running_status(monkeypatch, tmp_path, client):
+    _stub(monkeypatch, tmp_path)
+    seen = []
+
+    async def fake_run(*args, **kwargs):
+        seen.append([job["status"] for job in routes._ai_compare_jobs.values()])
+        return {"overall": {"winner": "m1"}, "tasks": [], "flags": []}
+
+    monkeypatch.setattr(compare, "run_ai_compare", fake_run)
+    response = client.post("/api/sandbox/ai-compare", json=_payload())
+    assert response.status_code == 200
+    assert any("running" in statuses for statuses in seen), seen

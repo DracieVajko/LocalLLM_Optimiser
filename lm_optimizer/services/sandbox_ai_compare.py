@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +39,13 @@ class Evidence:
     excerpt_sha: list[str]
     has_evidence: bool
     reason: str = ""
+    excerpt_scores: list[float | None] = field(default_factory=list)
+    excerpt_verdicts: list[str] = field(default_factory=list)
+    total_runs: int = 0
+    passed_runs: int = 0
+    failed_runs: int = 0
+    score_min: float | None = None
+    score_max: float | None = None
 
 
 def ui_score(row: dict[str, Any]) -> float | None:
@@ -160,11 +169,17 @@ def build_evidence(
         picked = select_runs(task_rows, scope)
         excerpts: list[str] = []
         shas: list[str] = []
+        excerpt_scores: list[float | None] = []
+        excerpt_verdicts: list[str] = []
         for row in picked:
             excerpt, sha = read_excerpt(row, cap)
             if excerpt:
                 excerpts.append(excerpt)
                 shas.append(sha)
+                excerpt_scores.append(ui_score(row))
+                excerpt_verdicts.append(ui_verdict(row))
+        run_scores = [ui_score(row) for row in task_rows if ui_score(row) is not None]
+        verdicts = [ui_verdict(row) for row in task_rows]
         verdict = ui_verdict(latest) if latest else "not_measured"
         score = ui_score(latest) if latest else None
         if not excerpts:
@@ -189,6 +204,13 @@ def build_evidence(
             excerpt_sha=shas,
             has_evidence=bool(excerpts),
             reason=reason,
+            excerpt_scores=excerpt_scores,
+            excerpt_verdicts=excerpt_verdicts,
+            total_runs=len(task_rows),
+            passed_runs=verdicts.count("success"),
+            failed_runs=verdicts.count("failed"),
+            score_min=min(run_scores) if run_scores else None,
+            score_max=max(run_scores) if run_scores else None,
         )
     return out
 
@@ -213,12 +235,33 @@ def build_task_prompt(
 
     def block(label: str, evidence: Evidence) -> list[str]:
         critical = ", ".join(evidence.critical_failures) or "none"
-        excerpt = evidence.excerpts[0] if evidence.excerpts else ""
-        return [
-            f"Candidate {label} score: {evidence.score}",
+        out = [
+            f"Candidate {label} headline score: {evidence.score}",
             f"Candidate {label} critical failures: {critical}",
-            f"Candidate {label} output:\n{excerpt or '[NO VIEWABLE OUTPUT]'}",
+            (
+                f"Candidate {label} Stability: {evidence.total_runs} runs, "
+                f"{evidence.passed_runs} passed, {evidence.failed_runs} failed, "
+                f"score range {evidence.score_min}..{evidence.score_max}"
+            ),
         ]
+        for index, excerpt in enumerate(evidence.excerpts or [""]):
+            score = (
+                evidence.excerpt_scores[index]
+                if index < len(evidence.excerpt_scores)
+                else None
+            )
+            verdict = (
+                evidence.excerpt_verdicts[index]
+                if index < len(evidence.excerpt_verdicts)
+                else "unknown"
+            )
+            out.append(
+                f"Candidate {label} output {index + 1} "
+                f"(score={score}, verdict={verdict}):\n{excerpt or '[NO VIEWABLE OUTPUT]'}"
+            )
+        if not evidence.excerpts:
+            out.append(f"Candidate {label} output: [NO VIEWABLE OUTPUT]")
+        return out
 
     lines = [
         "You are an impartial evaluator of two anonymized candidates.",
@@ -353,7 +396,11 @@ def _normalize(text: str) -> str:
 
 
 def _gated(evidence: Evidence) -> bool:
-    return not evidence.has_evidence or bool(evidence.critical_failures)
+    return (
+        not evidence.has_evidence
+        or bool(evidence.critical_failures)
+        or evidence.verdict == "failed"
+    )
 
 
 def validate_task(
@@ -376,7 +423,7 @@ def validate_task(
     if winner is not None:
         quote = quote_a if raw_winner == "A" else quote_b
         evidence = evidence_a if raw_winner == "A" else evidence_b
-        excerpt = _normalize(evidence.excerpts[0]) if evidence.excerpts else ""
+        excerpt = _normalize(" ".join(evidence.excerpts)) if evidence.excerpts else ""
         if not _normalize(quote):
             flags.append("no_evidence")
             winner = None
@@ -399,8 +446,10 @@ def validate_task(
     ):
         higher = candidate_a if evidence_a.score > evidence_b.score else candidate_b
         delta = abs(evidence_a.score - evidence_b.score)
-        if winner != higher and delta > SCORE_MISMATCH_DELTA:
-            flags.append("judge_flagged_score" if result.get("score_conflict") else "score_mismatch")
+        if winner != higher and delta > SCORE_MISMATCH_DELTA and not result.get("score_conflict"):
+            flags.append("score_mismatch")
+    if result.get("score_conflict") and "judge_flagged_score" not in flags:
+        flags.append("judge_flagged_score")
     try:
         confidence = float(result.get("confidence", 0.0))
     except (TypeError, ValueError):
@@ -498,6 +547,7 @@ async def run_ai_compare(
         raise ValueError(f"unknown scope {scope!r}; expected 'tests' or 'runs'")
     if judge_model in (model_a, model_b):
         raise ValueError("judge model must not be one of the candidates")
+    started = time.perf_counter()
     if rows is None:
         from lm_optimizer.services.sandbox_history import list_runs
 
@@ -528,23 +578,32 @@ async def run_ai_compare(
     for index, task_id in enumerate(task_ids):
         evidence_for_a = label_evidence["A"][task_id]
         evidence_for_b = label_evidence["B"][task_id]
-        if not evidence_for_a.has_evidence and not evidence_for_b.has_evidence:
-            verdict = TaskVerdict(
-                task_id, None, 0.0, "", "", "", False, ["no_evidence"], "tie"
-            )
-        elif not evidence_for_a.has_evidence or not evidence_for_b.has_evidence:
-            label = "A" if evidence_for_a.has_evidence else "B"
-            verdict = TaskVerdict(
-                task_id,
-                label_to_model[label],
-                0.5,
-                "",
-                "",
-                "",
-                False,
-                ["auto_win_no_evidence"],
-                label,
-            )
+        usable_a = evidence_for_a.has_evidence and evidence_for_a.score is not None
+        usable_b = evidence_for_b.has_evidence and evidence_for_b.score is not None
+        if not usable_a and not usable_b:
+            flags = ["no_evidence"] if (
+                not evidence_for_a.has_evidence and not evidence_for_b.has_evidence
+            ) else ["no_score"]
+            verdict = TaskVerdict(task_id, None, 0.0, "", "", "", False, flags, "tie")
+        elif not usable_a or not usable_b:
+            label = "A" if usable_a else "B"
+            chosen = evidence_for_a if usable_a else evidence_for_b
+            if _gated(chosen):
+                verdict = TaskVerdict(
+                    task_id, None, 0.0, "", "", "", False, ["hard_gate"], "tie"
+                )
+            else:
+                verdict = TaskVerdict(
+                    task_id,
+                    label_to_model[label],
+                    0.5,
+                    "",
+                    "",
+                    "",
+                    False,
+                    ["auto_win_no_evidence"],
+                    label,
+                )
         else:
             prompt = build_task_prompt(task_id, evidence_for_a, evidence_for_b)
             try:
@@ -586,13 +645,24 @@ async def run_ai_compare(
             build_overall_prompt(verdicts, score_lines)
         )
     except Exception as exc:  # noqa: BLE001
-        return {
+        failed_record = {
             "job_id": uuid.uuid4().hex,
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
             "model_a": model_a,
             "model_b": model_b,
+            "judge_model": judge_model,
             "scope": scope,
+            "seed": seed,
+            "tasks": [asdict(verdict) for verdict in verdicts],
+            "overall": None,
+            "flags": [],
             "error": f"{type(exc).__name__}: {exc}"[:300],
+            "duration_s": round(time.perf_counter() - started, 2),
         }
+        append_result(failed_record)
+        if hasattr(judge, "close"):
+            await judge.close()
+        return failed_record
     overall = aggregate(
         verdicts,
         parse_overall_json(overall_raw),
@@ -601,6 +671,7 @@ async def run_ai_compare(
     )
     record = {
         "job_id": uuid.uuid4().hex,
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
         "model_a": model_a,
         "model_b": model_b,
         "judge_model": judge_model,
@@ -610,6 +681,9 @@ async def run_ai_compare(
         "overall": asdict(overall),
         "flags": list(overall.flags),
         "error": "",
+        "duration_s": round(time.perf_counter() - started, 2),
     }
     append_result(record)
+    if hasattr(judge, "close"):
+        await judge.close()
     return record

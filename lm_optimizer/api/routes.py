@@ -3,6 +3,7 @@
 import asyncio
 
 import sqlite3
+import threading
 import time
 from typing import Any
 
@@ -2431,10 +2432,11 @@ def get_sandbox_task_run_by_id(run_identifier: str) -> dict[str, Any]:
 
 #: AI compare jobs (mirrors the judge job pattern).
 _ai_compare_jobs: dict[str, dict[str, Any]] = {}
+_ai_compare_lock = threading.Lock()
 
 
 def _ai_compare_installed_models() -> set[str]:
-    """Installed model ids from LM Studio (monkeypatchable seam)."""
+    """Installed model ids from LM Studio, with a hard timeout and graceful fallback."""
 
     async def _list() -> set[str]:
         client = await get_lm_client(echo_probe=False)
@@ -2449,11 +2451,19 @@ def _ai_compare_installed_models() -> set[str]:
                 ids.add(str(mid))
         return ids
 
-    return asyncio.run(_list())
+    try:
+        return asyncio.run(asyncio.wait_for(_list(), 3.0))
+    except Exception:  # noqa: BLE001 - read-only lookup must not block a POST
+        return set()
 
 
 async def _run_ai_compare_job(job_id: str, payload: dict[str, Any]) -> None:
     from lm_optimizer.services.sandbox_ai_compare import run_ai_compare
+
+    with _ai_compare_lock:
+        job = _ai_compare_jobs.get(job_id)
+        if job is not None:
+            job["status"] = "running"
 
     def progress(task: str, done: int, total: int) -> None:
         job = _ai_compare_jobs.get(job_id)
@@ -2493,6 +2503,8 @@ def ai_compare_submit(
         raise HTTPException(status_code=400, detail="scope must be 'tests' or 'runs'")
     if request.judge_model in (request.model_a, request.model_b):
         raise HTTPException(status_code=400, detail="judge model must not be a candidate")
+    if request.model_a == request.model_b:
+        raise HTTPException(status_code=400, detail="model_a and model_b must differ")
     installed = _ai_compare_installed_models()
     if not {request.model_a, request.model_b, request.judge_model}.issubset(installed):
         raise HTTPException(status_code=400, detail="unknown model id")
@@ -2505,30 +2517,31 @@ def ai_compare_submit(
             row.get("model") == model and _viewable(row) for row in rows
         ):
             raise HTTPException(status_code=400, detail=f"no viewable evidence for {model}")
-    active = next(
-        (
-            job_id
-            for job_id, job in _ai_compare_jobs.items()
-            if job.get("status") in ("pending", "running")
-        ),
-        None,
-    )
-    if active is not None:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "job_id": active,
-                "status": "conflict",
-                "detail": "an AI compare job is already running",
-            },
+    with _ai_compare_lock:
+        active = next(
+            (
+                job_id
+                for job_id, job in _ai_compare_jobs.items()
+                if job.get("status") in ("pending", "running")
+            ),
+            None,
         )
-    job_id = uuid4().hex
-    _ai_compare_jobs[job_id] = {
-        "status": "pending",
-        "progress": {"done": 0, "total": 0, "current_task": ""},
-        "verdict": None,
-        "error": None,
-    }
+        if active is not None:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "job_id": active,
+                    "status": "conflict",
+                    "detail": "an AI compare job is already running",
+                },
+            )
+        job_id = uuid4().hex
+        _ai_compare_jobs[job_id] = {
+            "status": "pending",
+            "progress": {"done": 0, "total": 0, "current_task": ""},
+            "verdict": None,
+            "error": None,
+        }
     payload = request.model_dump()
     background_tasks.add_task(_run_ai_compare_job, job_id, payload)
     return {"job_id": job_id, "status": "pending", "poll_url": f"/api/sandbox/ai-compare/{job_id}"}
