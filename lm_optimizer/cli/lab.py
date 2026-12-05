@@ -417,7 +417,7 @@ def quality_lab(
     asyncio.run(_run())
 async def _chat(
     client, model: str, prompt: str, max_tokens: int, reasoning: str = "off",
-    images: list[str] | None = None,
+    images: list[str] | None = None, temperature: float = 0.0,
 ) -> str:
     # The reasoning value is passed through as-is (off/on/low/medium/high/
     # xhigh/default/...). "default" omits the key so the server uses its own
@@ -428,7 +428,7 @@ async def _chat(
         model=model,
         input_text=prompt,
         images=images,
-        temperature=0.0,
+        temperature=temperature,
         max_output_tokens=max_tokens,
         reasoning=reasoning_value,
     )
@@ -1163,7 +1163,12 @@ def _run_sandbox_one(
     from dataclasses import replace as _replace
 
     from lm_optimizer.services.lmstudio_defaults import read_load_defaults
-    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, SandboxPolicy
+    from lm_optimizer.services.sandbox_lab import (
+        SANDBOX_TASKS,
+        SandboxPolicy,
+        build_web_prompt,
+        random_web_prompt,
+    )
     from lm_optimizer.services.sandbox_runner import SandboxRunner, build_command_for
 
     declared = read_load_defaults(model) if model else {}
@@ -1176,7 +1181,16 @@ def _run_sandbox_one(
             f"Unknown sandbox task {task_id!r}. "
             f"Available: {', '.join(sorted(SANDBOX_TASKS))}"
         )
-    if custom_prompt:
+    if task_id == "company_website":
+        definition = _replace(
+            definition,
+            prompt=(
+                build_web_prompt(custom_prompt)
+                if custom_prompt
+                else random_web_prompt()
+            ),
+        )
+    elif custom_prompt:
         definition = _replace(definition, prompt=custom_prompt)
     if image:
         definition = _replace(definition, image_path=image)
@@ -1224,6 +1238,7 @@ def _run_sandbox_one(
     from lm_optimizer.services.sandbox_lab import SandboxResult
 
     run_meta: dict = {}
+    temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.0
 
     async def _run_with_gate():
         client = _client()
@@ -1247,6 +1262,7 @@ def _run_sandbox_one(
                 reasoning,
                 context_length=int(effective),
                 max_output_tokens=definition.max_output_tokens,
+                temperature=temperature,
                 kv_quant=kv_quant,
                 threads=threads,
             )
@@ -1292,6 +1308,7 @@ def _run_sandbox_one(
                     definition.max_output_tokens,
                     reasoning=reasoning,
                     images=images,
+                    temperature=temperature,
                 )
                 # Continuation: if the reply looks truncated, keep asking.
                 # Carry the original task and the full prior output; a tail-only
@@ -1321,6 +1338,7 @@ def _run_sandbox_one(
                             definition.max_output_tokens,
                             reasoning=reasoning,
                             images=None,
+                            temperature=temperature,
                         )
                         if not extra.strip() or _is_continuation_refusal(extra):
                             break

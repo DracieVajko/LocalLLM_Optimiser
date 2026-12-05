@@ -44,6 +44,89 @@ _CODE_START = re.compile(
 _PY_START = re.compile(r"^\s*(import\b|from\b|def\b|class\b|#!)")
 _HTML_START = re.compile(r"^\s*(<!doctype\s+html|<html\b)", re.IGNORECASE)
 
+#: Text artifacts whose whole point is a finished, user-facing answer. A
+#: reasoning model that puts its planning trace in the content channel must not
+#: have that trace scored as the answer. These names are deliberately not a
+#: generic "all .txt files" rule: an email may legitimately start with
+#: "I need to follow up...", and trimming it would corrupt a valid artifact.
+_REASONING_TRIMMED_ARTIFACTS = frozenset(
+    {
+        "output.txt",
+        "review.txt",
+        "description.txt",
+        "deep_research.md",
+        "essay.txt",
+        "language.txt",
+    }
+)
+
+_REASONING_START = re.compile(
+    r"^\s*(?:we need|we are asked|we're asked|"
+    r"the user (?:wants|asks|is asking)|"
+    r"let me (?:think|analy[sz]e|go through|examine|look|trace|reconsider|check|parse|inspect)|"
+    r"okay,? let me|ok,? let me|i need to|i should|"
+    r"first,? (?:i|let me|we)|"
+    r"let'?s (?:analy[sz]e|parse|go through|think|start|reason)|"
+    r"the (?:question|prompt|task|instruction)s? asks|"
+    r"need(?: to)? (?:be|answer|produce|ensure|consider|decide|figure|determine|inspect|use|format|cite|check)\b|"
+    r"this is a continuation|continuation prompt|the previous (?:output|response)|"
+    r"hmm\b|wait\b|actually\b|so this is\b|the safest approach)",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_reasoning_block(block: str) -> bool:
+    """Return True for a planning/self-dialogue paragraph, not an answer.
+
+    Only artifact types whose finished form never opens with first-person
+    planning (see ``_REASONING_TRIMMED_ARTIFACTS``) reach this function, so a
+    strong opening cue is enough. Emails and free notes are deliberately not
+    trimmed.
+    """
+    lines = [line.strip() for line in block.splitlines() if line.strip()]
+    return bool(lines) and bool(_REASONING_START.match(lines[0]))
+
+
+def strip_reasoning_preamble(text: str) -> str:
+    """Remove a leading planning trace from a prose artifact.
+
+    Keeps a final answer that follows the trace. Returns an empty string when
+    the model only produced reasoning - there is no answer to score or show.
+    This is conservative: a block that does not start with a strong
+    meta-reasoning cue is treated as content and left untouched.
+    """
+    if not text or not text.strip():
+        return text
+    # Normalise only the outer newlines; preserve internal formatting.
+    body = text.strip("\n")
+    blocks = re.split(r"\n[ \t]*\n", body)
+    index = 0
+    while index < len(blocks) and _looks_like_reasoning_block(blocks[index]):
+        index += 1
+    if index == 0:
+        # A single large block can hide the answer after a reasoning passage.
+        marker = re.search(r"(?m)^(?:#{1,3}\s+\S|Final answer\s*:)", body)
+        if marker and marker.start() > 0 and _looks_like_reasoning_block(
+            body[: marker.start()]
+        ):
+            return body[marker.start() :].lstrip()
+        return text
+    remaining = "\n\n".join(blocks[index:]).strip()
+    if not remaining:
+        # The reasoning ended but a heading may still follow inside the last
+        # block (e.g. "Let me write it.\n\n# Answer" with irregular spacing).
+        marker = re.search(r"(?m)^#{1,3}\s+\S", body)
+        if marker:
+            return body[marker.start() :].lstrip()
+        return ""
+    remaining = re.sub(
+        r"^(?:final answer|answer|here is the final answer)\s*:\s*",
+        "",
+        remaining,
+        flags=re.IGNORECASE,
+    )
+    return remaining
+
 
 def extract_payload(text: str, filename: str) -> str:
     """Trim reasoning preamble and markdown fences from a model artifact.
@@ -85,6 +168,8 @@ def extract_payload(text: str, filename: str) -> str:
         end = cleaned.rfind("}")
         if begin != -1 and end > begin:
             cleaned = cleaned[begin : end + 1]
+    elif Path(filename).name.lower() in _REASONING_TRIMMED_ARTIFACTS:
+        cleaned = strip_reasoning_preamble(cleaned)
     return cleaned
 
 
@@ -571,6 +656,39 @@ class SandboxRunner:
             # after the raw sidecar so debugging keeps the unmodified reply.
             produced = _postprocess_generated(self.task.id, produced)
             self._materialise(produced)
+            artifact_name, artifact_path = self._primary_artifact()
+            try:
+                artifact_empty = (
+                    artifact_path.is_file()
+                    and not artifact_path.read_text(
+                        encoding="utf-8", errors="replace"
+                    ).strip()
+                )
+            except OSError:
+                artifact_empty = False
+            if artifact_empty:
+                # The model replied, but the answer was only a reasoning
+                # preamble (or an unusable fence). There is no artifact to
+                # view or score, so this is not a quality measurement.
+                result.status = "not_measured"
+                result.error = "empty artifact after reasoning removal"
+                debug_attempts.append(
+                    {
+                        "attempt": attempt,
+                        "generate_s": round(gen_s, 1),
+                        "output_chars": len(produced or ""),
+                        "error": result.error,
+                        "artifact": artifact_name,
+                    }
+                )
+                logger.warning(
+                    "sandbox attempt produced no usable artifact",
+                    task=self.task.id,
+                    model=self.model,
+                    attempt=attempt,
+                    artifact=artifact_name,
+                )
+                break
             if self.task.kind.value == "blender":
                 # A repair attempt must be judged on its own output, not on
                 # artifacts left behind by an earlier attempt.
@@ -980,6 +1098,19 @@ class SandboxRunner:
         except OSError as exc:
             log_best_effort("could not write text sidecars", exc)
 
+    def _primary_artifact(self) -> tuple[str, Path]:
+        """Return the model-written artifact name and its safe absolute path."""
+        primary = self.task.artifacts[0] if self.task.artifacts else "output.txt"
+        if primary.endswith("/"):
+            primary = primary.rstrip("/") + "/output.txt"
+        root = self.workdir.resolve()
+        try:
+            target = (self.workdir / primary).resolve()
+            target.relative_to(root)  # raises ValueError when escaping
+        except (ValueError, OSError):
+            return "output.txt", root / "output.txt"
+        return primary, target
+
     def _materialise(self, produced: str) -> None:
         """Write the model output into the isolated workdir.
 
@@ -992,18 +1123,10 @@ class SandboxRunner:
         produced by running commands, not by writing the model's raw text.
         """
         self.workdir.mkdir(parents=True, exist_ok=True)
-        primary = self.task.artifacts[0] if self.task.artifacts else "output.txt"
-        if primary.endswith("/"):
-            primary = primary.rstrip("/") + "/output.txt"
+        _, target = self._primary_artifact()
         # Drop the reasoning preamble / markdown fences before writing the
         # artifact: a code file must start with code, not with "We need to…".
-        text = extract_payload(produced or "", primary)
-        root = self.workdir.resolve()
-        try:
-            target = (self.workdir / primary).resolve()
-            target.relative_to(root)  # raises ValueError when escaping
-        except (ValueError, OSError):
-            target = root / "output.txt"
+        text = extract_payload(produced or "", target.name)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 

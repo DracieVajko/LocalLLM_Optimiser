@@ -2330,6 +2330,13 @@ def generation_profiles(model_id: str, architecture: str | None = None) -> dict[
     return {"model_id": model_id, "profiles": profiles_for(model_id, architecture)}
 
 
+#: Audit sidecars are not deliverables. A run whose only surviving file is a
+#: raw reply or thinking log has no viewable answer.
+_SIDECAR_ARTIFACTS = frozenset(
+    {"model_output.txt", "thinking.log", "debug.json", "blender.log"}
+)
+
+
 def _filter_existing_artifacts(row: dict[str, Any]) -> dict[str, Any]:
     """Hide artifact names whose files were pruned from the workdir.
 
@@ -2337,25 +2344,53 @@ def _filter_existing_artifacts(row: dict[str, Any]) -> dict[str, Any]:
     retention policy deletes an old run directory. Linking those names opens a
     404 (the old UI even tried a modal preview), so the API returns only the
     files that still exist and records the rest under ``artifacts_missing``.
+
+    It also enforces the verdict invariant: a row that claims success but has
+    no non-empty, viewable artifact is downgraded to failed. This keeps every
+    consumer (legacy and reference UI) honest, not just the reference mapping.
     """
     workdir = Path(str(row.get("workdir") or ""))
     if not workdir.is_absolute():
         workdir = Path.cwd() / workdir
     artifacts = list(row.get("artifacts") or [])
-    if not artifacts:
-        return row
     existing: list[str] = []
     missing: list[str] = []
+    empty: list[str] = []
     for name in artifacts:
-        if (workdir / str(name)).is_file():
+        path = workdir / str(name)
+        if path.is_file():
             existing.append(name)
+            try:
+                if path.stat().st_size == 0:
+                    empty.append(name)
+            except OSError:
+                pass
         else:
             missing.append(name)
-    if not missing:
+    viewable = [
+        str(name)
+        for name in artifacts
+        if Path(str(name)).name not in _SIDECAR_ARTIFACTS
+    ]
+    viewable_existing = [
+        name for name in viewable if name in existing and name not in empty
+    ]
+    claims_success = row.get("final_success") is True
+    no_viewable_output = claims_success and not viewable_existing
+    if not missing and not empty and not no_viewable_output:
         return row
     out = dict(row)
     out["artifacts"] = existing
-    out["artifacts_missing"] = missing
+    if missing:
+        out["artifacts_missing"] = missing
+    if empty:
+        out["artifacts_empty"] = empty
+    if no_viewable_output:
+        out["final_success"] = False
+        out["output_viewable"] = False
+        out["verdict_note"] = "no viewable artifact"
+        if str(out.get("status") or "").lower() == "measured":
+            out["status"] = "failed"
     return out
 
 
@@ -3324,6 +3359,13 @@ async def _run_sandbox_job(
     from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
 
     definition = SANDBOX_TASKS[task_id]
+    if task_id == "company_website":
+        from dataclasses import replace as _replace_definition
+
+        from lm_optimizer.services.sandbox_lab import random_web_prompt
+
+        definition = _replace_definition(definition, prompt=random_web_prompt())
+    temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.2
 
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
 
@@ -3401,7 +3443,7 @@ async def _run_sandbox_job(
                 model=model,
                 input_text=prompt,
                 images=images,
-                temperature=0.2,
+                temperature=temperature,
                 max_output_tokens=definition.max_output_tokens,
                 reasoning=reasoning_value,
             )
@@ -3447,7 +3489,7 @@ async def _run_sandbox_job(
                 reasoning,
                 context_length=8192,
                 max_output_tokens=definition.max_output_tokens,
-                temperature=0.2,
+                temperature=temperature,
             ),
         )
 

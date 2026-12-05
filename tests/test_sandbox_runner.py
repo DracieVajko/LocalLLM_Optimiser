@@ -165,6 +165,55 @@ def test_runner_materialises_into_workdir(tmp_path):
     assert (workdir / "index.html").read_text(encoding="utf-8") == "<html>done</html>"
 
 
+def test_runner_does_not_score_audit_sidecars(tmp_path):
+    """A regex must not pass because the raw reply contains the magic word."""
+    task = _task(
+        checks=[
+            SandboxCheck("needle", "regex", r"NEEDLE", weight=1.0, critical=True)
+        ],
+        artifacts=("index.html",),
+    )
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task, policy=SandboxPolicy(workdir=workdir), workdir=workdir
+    )
+    reply = "We need NEEDLE in the plan.\n\n<html><body>clean</body></html>"
+    result = runner.run(lambda feedback: reply)
+
+    assert result.final_success is False
+    assert "needle" in result.critical_failures
+    assert (workdir / "index.html").read_text(encoding="utf-8") == (
+        "<html><body>clean</body></html>"
+    )
+    raw = (workdir / RAW_OUTPUT_SIDECAR).read_text(encoding="utf-8")
+    assert "NEEDLE" in raw
+
+
+def test_runner_marks_reasoning_only_text_as_not_measured(tmp_path):
+    """A reply that is only a planning trace has no viewable answer."""
+    task = _task(
+        kind=SandboxTaskKind.TEXT,
+        artifacts=("output.txt",),
+        max_repair_attempts=0,
+        checks=[SandboxCheck("min_words", "min_words", 5, weight=1.0, critical=True)],
+    )
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task, policy=SandboxPolicy(workdir=workdir), workdir=workdir
+    )
+    reply = (
+        "We need answer the task. The user wants a report. Let me think. "
+        "I need to be careful. The prompt asks for headings."
+    )
+    result = runner.run(lambda feedback: reply)
+
+    assert result.status == "not_measured"
+    assert result.final_success is False
+    assert (workdir / "output.txt").read_text(encoding="utf-8") == ""
+    raw = (workdir / RAW_OUTPUT_SIDECAR).read_text(encoding="utf-8")
+    assert "We need answer the task" in raw
+
+
 def test_looks_like_blend_accepts_uncompressed_zstd_and_gzip():
     payload = b"BLENDER-v300" + b"\x00" * 16
     assert looks_like_blend(payload)

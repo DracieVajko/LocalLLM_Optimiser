@@ -47,6 +47,43 @@ def test_text_artifact_unchanged():
     assert extract_payload(text, "email.txt") == text
 
 
+def test_email_may_start_with_first_person_prose():
+    """The prose trimmer is task-named and must not touch a real email."""
+    text = "I need to follow up on the launch. Let me know if Friday works.\n"
+    assert extract_payload(text, "email.txt") == text
+
+
+def test_reasoning_only_text_becomes_empty():
+    """A planning trace with no answer is not a scorable artifact."""
+    text = (
+        "We need answer the question. The user wants three sections. "
+        "Let me think about the format. I need to be careful.\n\n"
+        "The prompt asks for headings. We should use Markdown. "
+        "Let me go through the sources. I need to answer each question.\n"
+    )
+    assert extract_payload(text, "output.txt") == ""
+
+
+def test_text_reasoning_preamble_is_removed_but_answer_kept():
+    text = (
+        "We need answer. The user wants a review. Let me analyze the code. "
+        "I need to find every issue.\n\n"
+        "## Command Injection\n\nUse subprocess with an argument list.\n"
+    )
+    out = extract_payload(text, "review.txt")
+    assert out.startswith("## Command Injection")
+
+
+def test_vision_reasoning_preamble_is_removed():
+    text = (
+        "We need answer image counting. The user wants a description. "
+        "Let me think about the coins. I need to count carefully.\n\n"
+        "The image shows twelve coins arranged in a 3x4 grid.\n"
+    )
+    out = extract_payload(text, "description.txt")
+    assert out.startswith("The image shows twelve coins")
+
+
 def test_code_already_clean_is_unchanged():
     text = "export function createScene({ THREE }) {\n  return new THREE.Group();\n}\n"
     assert extract_payload(text, "scene.js") == text

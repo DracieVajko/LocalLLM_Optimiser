@@ -161,12 +161,28 @@
   function mapSandboxRun(r) {
     const raw = String(r.status || '').toLowerCase();
     const measured = raw === 'measured' && r.final_score != null;
+    // Sidecars are audit material, not a deliverable. A run whose only
+    // surviving file is model_output.txt has no viewable answer, even if the
+    // raw reply exists.
+    const sidecars = new Set(['model_output.txt', 'thinking.log', 'debug.json', 'blender.log']);
+    const baseName = (name) => String(name).split('/').pop();
+    const viewable = (r.artifacts || []).filter((name) => !sidecars.has(baseName(name)));
+    const missingViewable = (r.artifacts_missing || []).filter((name) => !sidecars.has(baseName(name)));
+    const empty = r.artifacts_empty || [];
+    const allEmpty = viewable.length > 0 && viewable.every((name) => empty.includes(name));
+    // A completely absent workdir is retention pruning. A surviving raw
+    // sidecar with a missing answer is no output, not a pruned success.
+    const pruned = missingViewable.length > 0 && (r.artifacts || []).length === 0;
+    const noOutput = !pruned && (viewable.length === 0 || allEmpty);
     let status;
     if (raw === 'cancelled' || raw === 'canceled') status = 'interrupted';
     else if (raw === 'running' || raw === 'pending' || raw === 'resumed') status = 'running';
     else if (raw === 'measured') status = (r.final_success === true ? 'success' : (r.final_success === false ? 'failed' : 'completed'));
     else if (raw === '') status = 'unknown';
     else status = raw;
+    // A result without a file the user can open is not a success, even if the
+    // historical checks passed. Pruned and empty runs are failed in the UI.
+    if (status === 'success' && (pruned || noOutput)) status = 'failed';
     const settings = r.settings || {};
     const config = Object.assign({}, settings, {
       contextSize: settings.context_length,
@@ -203,6 +219,7 @@
       contextSize: settings.context_length == null ? null : Number(settings.context_length),
       contextFill: null, thinkingTokens: null,
       stages: [], artifacts: r.artifacts || [], artifactsMissing: r.artifacts_missing || [],
+      artifactsEmpty: empty, viewableArtifacts: viewable,
       thinkingEnabled: settings.thinking == null ? null : Boolean(settings.thinking),
       thinkingEffort: settings.reasoning_effort || '',
       promptTokens: null, completionTokens: null,
@@ -212,7 +229,9 @@
       favorite: false, sandbox: true,
       workdir: r.workdir || '',
       critical: r.critical_failures || [],
-      finalSuccess: r.final_success === true,
+      finalSuccess: r.final_success === true && !pruned && !noOutput,
+      pruned,
+      noOutput,
       repairCount: r.repair_count || 0
     };
   }

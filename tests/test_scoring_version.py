@@ -45,7 +45,7 @@ def test_record_run_stamps_scoring_version_and_first_pass_score(tmp_path, monkey
     )
 
     row = json.loads(history.read_text().splitlines()[0])
-    assert row["scoring_version"] == SCORING_VERSION == 7
+    assert row["scoring_version"] == SCORING_VERSION == 8
     assert row["first_pass_score"] == 0.6
     assert row["final_score"] == 1.0
     assert row["penalized_score"] == 0.9

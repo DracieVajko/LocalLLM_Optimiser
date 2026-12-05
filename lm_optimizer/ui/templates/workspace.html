@@ -832,6 +832,8 @@ body.has-compare .content { padding-bottom: 120px; }
 .run-inline p { font-size: var(--text-sm); }
 .strong-link { font-size: var(--text-sm); font-weight: 700; }
 .sandbox-section-head { padding: var(--space-2) var(--space-3); color: var(--muted); font: 700 var(--text-xxs) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.sandbox-section > summary { cursor: pointer; list-style: none; }
+.sandbox-section > summary::-webkit-details-marker { display: none; }
 .sandbox-section-head span { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; border-radius: var(--radius-pill); background: var(--border-soft); }
 .sandbox-section-head.is-failed { color: var(--bad-fg); }
 .sandbox-section-head.is-older { color: var(--muted); }
@@ -1285,6 +1287,7 @@ body.has-compare .content { padding-bottom: 120px; }
     range: 'all', modelFilter: 'all', statusFilter: 'all', sort: 'recent', search: '',
     tidy: false, selected: new Set(), tagMenuOpen: false,
     sandboxModel: null, sandboxRunId: null, sandboxTab: 'output', loadedSig: '',
+    showFailedModels: false,
     modelDetailId: null,     drawerId: null, drawerTab: 'output', pageRunId: null, pageTab: 'output', previewArtifactId: null, previewArtifactUrl: '',
     compareA: null, compareB: null, compareModelA: null, compareModelB: null,
     compareSection: 'sandbox', summarySection: 'all',
@@ -1708,17 +1711,47 @@ body.has-compare .content { padding-bottom: 120px; }
     </div>`;
   }
 
+  function sandboxStats(g) {
+    const latest = new Map();
+    g.runs.forEach((r) => { if (!latest.has(r.name)) latest.set(r.name, r); });
+    const tasks = [...latest.values()];
+    const passed = tasks.filter((r) => r.status === 'success');
+    const failed = tasks.filter((r) => r.status === 'failed');
+    const notMeasured = tasks.filter((r) => r.status === 'not_measured');
+    return {
+      tasks, passed, failed, notMeasured,
+      // Average every measured task, including failed 0.0s. Averaging only
+      // passes would show "Avg 100" for a model that passed 1 of 7 tests.
+      avgScore: avg(tasks.filter((r) => r.score != null), 'score'),
+      decodeTps: avg(tasks.filter((r) => r.decodeTps != null), 'decodeTps'),
+      loadMs: avg(tasks.filter((r) => r.loadMs != null), 'loadMs')
+    };
+  }
+
   function renderSandbox() {
     const allRuns = state.runs.filter((r) => r.sandbox);
-    const groups = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: allRuns.filter((r) => r.modelId === m.id) })).filter((g) => g.runs.length);
+    const allGroups = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: allRuns.filter((r) => r.modelId === m.id) })).filter((g) => g.runs.length);
+    const stats = new Map(allGroups.map((g) => [g.m.id, sandboxStats(g)]));
+    const failedOnly = allGroups.filter((g) => stats.get(g.m.id).passed.length === 0).length;
+    const groups = allGroups
+      .filter((g) => state.showFailedModels || stats.get(g.m.id).passed.length > 0)
+      .sort((a, b) => {
+        const sa = stats.get(a.m.id), sb = stats.get(b.m.id);
+        return (sb.passed.length - sa.passed.length)
+          || ((sb.avgScore || 0) - (sa.avgScore || 0))
+          || a.m.label.localeCompare(b.m.label);
+      });
     let selected = allRuns.find((r) => r.id === state.sandboxRunId && r.modelId === state.sandboxModel);
     if (!selected && state.sandboxModel) {
-      const group = groups.find((g) => g.m.id === state.sandboxModel);
+      const group = allGroups.find((g) => g.m.id === state.sandboxModel);
       selected = group && (group.runs.find((r) => r.status === 'success') || group.runs[0]);
     }
+    const row = (r) => `<div class="sandbox-run-row"><button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${esc(r.id)}"><span>${esc(r.name)}</span><small class="sandbox-run-stats">${num(r.decodeTps)} t/s · ${fmtSeconds(r.latencyMs)} · load ${fmtSeconds(r.loadMs)}</small><time>${timeAgo(r.createdAt)}</time></button><button class="icon-btn" type="button" data-action="open-test-preview" data-id="${esc(r.id)}" aria-label="Inspect ${esc(r.name)}" title="Inspect preview">${icon('eye')}</button></div>`;
+    const openSection = (title, list, cls) => list.length ? `<div class="sandbox-section"><p class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></p>${list.map(row).join('')}</div>` : '';
+    const foldedSection = (title, list, cls) => list.length ? `<details class="sandbox-section"><summary class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></summary>${list.map(row).join('')}</details>` : '';
     const groupHtml = groups.map((g) => {
       const open = g.m.id === state.sandboxModel;
-      const avgScore = avg(g.runs.filter((r) => r.score != null), 'score');
+      const st = stats.get(g.m.id);
       const successByName = new Map(), failedByName = new Map(), notMeasuredByName = new Map(), older = [];
       g.runs.forEach((r) => {
         const bucket = r.status === 'failed'
@@ -1732,16 +1765,20 @@ body.has-compare .content { padding-bottom: 120px; }
       const current = [...successByName.values()];
       const failed = [...failedByName.values()];
       const notMeasured = [...notMeasuredByName.values()];
-      const section = (title, list, cls) => list.length ? `<div class="sandbox-section"><p class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></p>${list.map((r) => `<div class="sandbox-run-row"><button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${esc(r.id)}"><span>${esc(r.name)}</span><small class="sandbox-run-stats">${num(r.decodeTps)} t/s · ${fmtSeconds(r.latencyMs)} · load ${fmtSeconds(r.loadMs)}</small><time>${timeAgo(r.createdAt)}</time></button><button class="icon-btn" type="button" data-action="open-test-preview" data-id="${esc(r.id)}" aria-label="Inspect ${esc(r.name)}" title="Inspect preview">${icon('eye')}</button></div>`).join('')}</div>` : '';
+      const avgText = st.avgScore == null ? '—' : st.avgScore.toFixed(1);
+      const perfText = st.decodeTps == null ? '— t/s' : `${num(st.decodeTps, 1)} t/s`;
+      const loadText = st.loadMs == null ? '—' : fmtSeconds(st.loadMs);
       return `<article class="model-group ${open ? 'is-open' : ''}"><div class="model-group-head">
-        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="color:${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>${avgScore == null ? 'No scores yet' : 'Avg ' + avgScore.toFixed(1)} · ${g.runs.length} tests</small></span><span class="model-count">${g.runs.length}</span>${icon('chevron', 'chev')}</button>
+        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="color:${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>Pass ${st.passed.length}/${st.tasks.length} · Fail ${st.failed.length} · Avg ${avgText} · ${perfText} · load ${loadText} · ${g.runs.length} runs</small></span><span class="model-count">${st.passed.length}/${st.tasks.length}</span>${icon('chevron', 'chev')}</button>
         ${open ? `<button class="icon-btn" type="button" data-action="close-model-group" aria-label="Close model group" title="Close">${icon('close')}</button>` : ''}</div>
-        ${open ? `<div class="model-runs">${section('Success', current)}${section('Failed', failed, 'is-failed')}${section('Not measured', notMeasured, 'is-older')}${section('Older runs', older, 'is-older')}</div>` : ''}</article>`;
+        ${open ? `<div class="model-runs">${openSection('Success', current)}${foldedSection('Failed', failed, 'is-failed')}${foldedSection('Not measured', notMeasured, 'is-older')}${foldedSection('Older runs', older, 'is-older')}</div>` : ''}</article>`;
     }).join('');
     const preview = selected ? previewContent(selected, state.sandboxTab, 'sandbox') : `<div class="empty">${icon('flask')}<h3>${state.sandboxModel ? 'Pick a sandbox run' : 'Open a model group'}</h3><p>Open a model group on the left to browse its sandbox runs.</p></div>`;
+    const toggle = failedOnly ? `<button class="btn btn-secondary btn-sm" type="button" data-action="toggle-failed-models">${state.showFailedModels ? 'Hide' : 'Show'} failed/empty models (${failedOnly})</button>` : '';
+    const hiddenNote = failedOnly && !state.showFailedModels ? ` · ${failedOnly} failed/empty model${failedOnly === 1 ? '' : 's'} hidden` : '';
     return `<div class="view">
-      ${viewHead('Sandbox', 'Experiments', 'Runs grouped by model. Click a group to open or close it, then inspect output, logs, thinking and raw response.', `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI commands</button>`)}
-      <div class="sandbox-grid"><section class="panel"><div class="panel-head"><div><h2>By model</h2><p>${groups.length} models · ${allRuns.length} tests · open a model to see its sandbox tasks</p></div></div><div class="panel-body"><div class="model-stack">${groupHtml || '<p class="snapshot-note">No sandbox runs yet.</p>'}</div></div></section>
+      ${viewHead('Sandbox', 'Experiments', 'Runs grouped by model. Failed and not-measured tests stay folded until you open them.', `${toggle}<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI commands</button>`)}
+      <div class="sandbox-grid"><section class="panel"><div class="panel-head"><div><h2>By model</h2><p>${groups.length} models · ${allRuns.length} tests${hiddenNote}</p></div></div><div class="panel-body"><div class="model-stack">${groupHtml || '<p class="snapshot-note">No sandbox runs for the current filter.</p>'}</div></div></section>
       <section class="panel"><div class="panel-body">${preview}</div></section></div>
     </div>`;
   }
@@ -1818,6 +1855,11 @@ body.has-compare .content { padding-bottom: 120px; }
     else if (tab === 'raw') body = `<pre class="code-block">${esc(r.raw)}</pre>`;
     else if (tab === 'timing') body = `<div class="timeline">${timelineRow(r, 'This run · ' + modelLabel(r.modelId), Math.max(totalMs(r), 1))}<div class="timeline-legend">${Object.keys(STAGE_CLASS).map((k) => `<span class="legend-item"><span class="legend-swatch ${STAGE_CLASS[k]}"></span>${k}</span>`).join('')}</div></div><div style="margin-top:var(--space-4)">${timingTable(r)}</div><p class="snapshot-note" style="margin-top:var(--space-3)">From prompt processing to finish${r.thinkingEnabled ? ', including a ' + esc(r.thinkingEffort || 'medium') + ' thinking step' : '; no thinking trace was captured'}.</p>`;
     else if (tab === 'artifacts') body = artifactList(r);
+    else if (r.sandbox && r.noOutput) body = `<div class="empty">${icon('file')}<h3>No viewable output</h3><p>The model reply did not contain a usable answer or artifact, so this run is not a pass. Open the raw response to audit what it produced.</p></div>`;
+    else if (r.sandbox && r.pruned) {
+      const n = (r.artifactsMissing || []).length;
+      body = `<div class="empty">${icon('file')}<h3>Artifacts pruned</h3><p>${n} file${n === 1 ? '' : 's'} were removed by the retention policy. The run result and score are kept; only the files are gone.</p></div>`;
+    }
     else if (r.output) body = `<pre class="code-block">${esc(r.output)}</pre>`;
     else if (r.sandbox && r.artifacts && r.artifacts.length) body = artifactList(r);
     else if (r.artifactsMissing && r.artifactsMissing.length) {
@@ -2575,6 +2617,7 @@ body.has-compare .content { padding-bottom: 120px; }
         }
         renderView(); break;
       }
+      case 'toggle-failed-models': state.showFailedModels = !state.showFailedModels; renderView(); break;
       case 'close-model-group': state.sandboxModel = null; state.sandboxRunId = null; renderView(); break;
       case 'select-sandbox-run': state.sandboxRunId = id; renderView(); break;
       case 'preview-tab': {

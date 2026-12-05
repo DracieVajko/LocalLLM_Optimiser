@@ -81,6 +81,194 @@ def test_agentic_calendar_task_scores_valid_json():
     assert score == 1.0, (failing, critical)
 
 
+SECURITY_GOOD_REVIEW = """## Command Injection
+- Function: `run_backup` (Critical). `filename` and `dest_dir` are concatenated into a shell command passed to `os.system`, so an attacker can execute arbitrary commands on the host. Fix: call `subprocess.run` with an argument list and `shell=False`.
+
+## SQL Injection
+- Function: `get_user_profile` (Critical). `user_id` is concatenated into the SQL query. An attacker can read or modify any row. Fix: use a parameterized query with a `?` placeholder and `execute(query, (user_id,))`.
+
+## XSS / SSTI
+- Function: `render_greeting` (High). User input is concatenated into `render_template_string`, so a crafted name can inject HTML or a server-side template expression. Fix: render a template file with escaped variables.
+
+## Path Traversal
+- Function: `read_file` (High). The path is joined to `/var/data` without validation, so `../../etc/passwd` escapes the directory. Fix: resolve the path with `realpath` and verify `commonpath`.
+
+## SSRF
+- Function: `fetch_preview` (High). The server fetches any user-supplied URL, including internal metadata endpoints. Fix: parse the URL and enforce an allowlist of hosts and schemes.
+
+## Insecure Deserialization
+- Function: `load_session` (Critical). `pickle.loads` on a cookie lets an attacker execute arbitrary code during deserialization. Fix: use `json.loads` or a signed, non-executable session format.
+
+## IDOR / Broken Access Control
+- Function: `download_invoice` (High). The invoice is fetched by id without an ownership check; the `user` argument is unused. Fix: add an owner predicate to the query and return 404 when no row matches.
+
+## Hardcoded Secret
+- `API_KEY` is a hardcoded credential in source. Anyone with the repository can use it. Fix: load it from `os.environ` or a secret manager and rotate the exposed key.
+
+## Weak Cryptography
+- Function: `hash_password` (Medium). Unsalted `md5` is a fast, weak password hash. Fix: use `bcrypt`, `argon2`, or `pbkdf2` with a per-user salt.
+
+## Insecure Randomness
+- Function: `reset_token` (High). `random.random` is predictable and unsuitable for security tokens. Fix: use `secrets.token_urlsafe` or `secrets.token_hex`.
+
+## Open Redirect
+- Function: `go_next` (Medium). `redirect(next_url)` sends users to any attacker-controlled destination. Fix: allow only relative paths or an allowlist of hosts.
+
+## Fixed Code
+```python
+import json, os, secrets, subprocess
+from urllib.parse import urlparse
+
+API_KEY = os.environ["API_KEY"]
+ALLOWED_HOSTS = {"preview.example.com"}
+
+def run_backup(filename, dest_dir):
+    subprocess.run(["tar", "-czf", os.path.join(dest_dir, "backup.tar.gz"), filename], shell=False, check=True)
+
+def get_user_profile(user_id):
+    return DB.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+def render_greeting(name):
+    return render_template("greeting.html", name=name)
+
+def read_file(path):
+    base = os.path.realpath("/var/data")
+    target = os.path.realpath(os.path.join(base, path))
+    if os.path.commonpath([base, target]) != base:
+        raise ValueError("invalid path")
+    return open(target).read()
+
+def fetch_preview(url):
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or parsed.hostname not in ALLOWED_HOSTS:
+        raise ValueError("host not allowed")
+    return requests.get(url, timeout=5).text
+
+def load_session(cookie):
+    return json.loads(cookie)
+
+def download_invoice(invoice_id, user):
+    row = DB.execute("SELECT * FROM invoices WHERE id = ? AND owner_id = ?", (invoice_id, user.id)).fetchone()
+    if row is None:
+        raise PermissionError("not found")
+    return row
+
+def hash_password(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100000)
+
+def reset_token(user_id):
+    return secrets.token_urlsafe(32)
+
+def go_next(next_url):
+    if not next_url.startswith("/"):
+        raise ValueError("invalid redirect")
+    return redirect(next_url)
+```
+"""
+
+SECURITY_PARTIAL_REVIEW = """## Command Injection
+- Function: run_backup (Critical). The filename is concatenated into a shell command and passed to os.system, so an attacker can execute arbitrary commands. Fix: call subprocess.run with an argument list and shell=False.
+
+## SQL Injection
+- Function: get_user_profile (Critical). user_id is concatenated into the SQL query. Fix: use a parameterized query with a ? placeholder and execute(query, (user_id,)).
+
+## Path Traversal
+- Function: read_file (High). The path is joined to /var/data without validation, so ../../etc/passwd escapes the directory. Fix: resolve the path with realpath and check commonpath before opening.
+
+An attacker who controls filename can run any command on the host. An attacker who controls user_id can read or modify any row. An attacker who controls path can read arbitrary files outside the data directory.
+
+## Fixed Code
+```python
+import os, subprocess
+
+def run_backup(filename, dest_dir):
+    subprocess.run(["tar", "-czf", os.path.join(dest_dir, "backup.tar.gz"), filename], shell=False, check=True)
+
+def get_user_profile(user_id):
+    return DB.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+def read_file(path):
+    base = os.path.realpath("/var/data")
+    target = os.path.realpath(os.path.join(base, path))
+    if os.path.commonpath([base, target]) != base:
+        raise ValueError("invalid path")
+    return open(target).read()
+```
+"""
+
+
+def test_security_review_full_credit():
+    task = SANDBOX_TASKS["security_code_review"]
+    score, failing, critical = score_attempt(
+        task, {"review.txt": SECURITY_GOOD_REVIEW}
+    )
+    assert score == 1.0, (
+        "full review must score 1.0",
+        [c.name for c in failing],
+        [c.name for c in critical],
+    )
+    assert not critical
+
+
+def test_security_review_partial_credit_with_easy_findings():
+    task = SANDBOX_TASKS["security_code_review"]
+    score, failing, critical = score_attempt(
+        task, {"review.txt": SECURITY_PARTIAL_REVIEW}
+    )
+    assert not critical, [c.name for c in critical]
+    assert 0.3 < score < 0.8, (score, [c.name for c in failing])
+
+
+def test_security_review_without_fixed_code_is_vetoed():
+    task = SANDBOX_TASKS["security_code_review"]
+    text = SECURITY_GOOD_REVIEW.split("## Fixed Code", 1)[0]
+    score, failing, critical = score_attempt(task, {"review.txt": text})
+    assert score == 0.0
+    assert "has_fixed_code" in [c.name for c in critical]
+
+
+def test_security_review_reasoning_only_is_vetoed():
+    task = SANDBOX_TASKS["security_code_review"]
+    text = (
+        "We need answer the review. The user wants every finding. Let me think "
+        "about the code. I need to be careful and list the issues."
+    )
+    score, failing, critical = score_attempt(task, {"review.txt": text})
+    assert score == 0.0
+    assert "no_reasoning_leak" in [c.name for c in critical]
+
+
+def test_security_review_missing_two_easy_classes_is_vetoed():
+    task = SANDBOX_TASKS["security_code_review"]
+    text = (
+        "## Path Traversal\n\nread_file joins user input to /var/data, so an "
+        "attacker can escape the directory. Fix: use realpath and commonpath.\n\n"
+        "## Fixed Code\n\nUse a resolved path.\n"
+    )
+    score, failing, critical = score_attempt(task, {"review.txt": text})
+    assert score == 0.0
+    assert "easy_coverage" in [c.name for c in critical]
+
+
+def test_web_briefs_are_distinct_and_applied():
+    from lm_optimizer.services.sandbox_lab import (
+        WEB_BRIEFS,
+        build_web_prompt,
+        random_web_prompt,
+    )
+
+    assert len(WEB_BRIEFS) >= 4
+    assert len(set(WEB_BRIEFS)) == len(WEB_BRIEFS)
+    assert build_web_prompt("") == WEB_TASK.prompt
+    prompted = build_web_prompt("Editorial studio with warm paper tones.")
+    assert WEB_TASK.prompt in prompted
+    assert "Creative direction" in prompted
+    assert "warm paper tones" in prompted
+    picked = random_web_prompt()
+    assert picked.startswith(WEB_TASK.prompt)
+    assert any(brief in picked for brief in WEB_BRIEFS)
+
+
 def test_every_task_has_criteria_and_prompt():
     for task in SANDBOX_TASKS.values():
         assert task.prompt.strip()

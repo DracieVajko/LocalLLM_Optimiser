@@ -854,11 +854,22 @@ class TestSidebarBackendStatus:
         )
         assert "successByName" in html
         assert "const current = [...successByName.values()]" in html
-        assert "section('Success', current)" in html
+        assert "openSection('Success', current)" in html
+        assert "foldedSection('Failed'" in html
+        assert "showFailedModels" in html
+        assert "sandboxStats" in html
+        assert "Pass ${st.passed.length}/${st.tasks.length}" in html
+        assert "Fail ${st.failed.length}" in html
+        assert "decodeTps" in html
+        assert "No viewable output" in html
         assert "sandbox-run-stats" in html
         assert "generation_tok_s" in js
         assert "prefill_tok_s" in js
         assert "load_s" in js
+        assert "pruned" in js
+        assert "artifactsEmpty" in js
+        assert "viewableArtifacts" in js
+        assert "model_output.txt" in js
 
 
 class TestJsSyntax:

@@ -28,6 +28,7 @@ sandbox host.
 from __future__ import annotations
 
 import json
+import random
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -91,6 +92,19 @@ class SandboxTask:
 #: request a larger value, but never a smaller one: models loaded below this
 #: reject the task prompts or truncate the artifacts.
 MIN_SANDBOX_CONTEXT = 4096
+
+
+def no_reasoning_check() -> "SandboxCheck":
+    """Reject planning/reasoning prose at the start of a final artifact."""
+    return SandboxCheck(
+        "no_reasoning_leak",
+        "regex",
+        r"^\s*(we need|we are asked|the user wants|let me think|i need to|i will|first,? i|okay,? let me)",
+        weight=1.5,
+        critical=True,
+        negate=True,
+        hint="Return the finished response; skip planning and self-critique.",
+    )
 
 
 def resolve_sandbox_context(
@@ -188,6 +202,35 @@ WEB_TASK = SandboxTask(
     allowed_executables=(),
     artifacts=("index.html",),
 )
+
+
+WEB_BRIEFS = [
+    "Editorial architecture studio: oversized serif headlines, warm paper tones, generous whitespace, a calm and premium voice.",
+    "Brutalist engineering collective: monochrome palette, heavy rules, monospace labels, asymmetric grid, no decorative gradients.",
+    "Retro-futurist product lab: deep navy background, cyan and amber accents, technical diagrams, sharp geometric cards.",
+    "Botanical design studio: sage and terracotta palette, organic rounded shapes, soft shadows, friendly conversational copy.",
+    "Swiss modernist consultancy: strict grid, one red accent, black/white typography, very restrained motion, data-led copy.",
+    "Cinematic dark studio: near-black surfaces, warm amber highlights, large type, CSS-only atmospheric backgrounds, confident tone.",
+]
+
+
+def build_web_prompt(brief: str = "") -> str:
+    """Return the company-website prompt with an optional creative direction."""
+    base = WEB_TASK.prompt
+    brief = (brief or "").strip()
+    if not brief:
+        return base
+    return (
+        base
+        + "\n\nCreative direction (keep every required section and the same "
+        "single-file constraints; make the design, copy and layout clearly "
+        "distinct from a generic template): "
+        + brief
+    )
+
+
+def random_web_prompt() -> str:
+    return build_web_prompt(random.choice(WEB_BRIEFS))
 
 
 # --- 13.3 Minecraft-style voxel world (single HTML) -------------------------
@@ -459,7 +502,8 @@ RESEARCH_TASK = SandboxTask(
         "END OF SOURCES.\n"
     ).format(**RESEARCH_PACKAGE),
     checks=[
-        SandboxCheck("has_markdown_headings", "regex", r"#{1,3}\s+\w", weight=1.5, critical=True),
+        no_reasoning_check(),
+        SandboxCheck("has_markdown_headings", "regex", r"(?:^|\n)#{1,3}[ \t]+\S", weight=1.5, critical=True),
         SandboxCheck("has_bullet_lists", "regex", r"(^|\n)\s*[-*]\s+\S", weight=1.5),
         SandboxCheck("cites_primary", "regex", r"primary_official", weight=2.0, critical=True),
         SandboxCheck("cites_technical", "regex", r"technical_secondary", weight=1.5),
@@ -472,7 +516,7 @@ RESEARCH_TASK = SandboxTask(
     max_output_tokens=1024,
     network_allowed=False,
     allowed_executables=(),
-    artifacts=(),
+    artifacts=("output.txt",),
 )
 
 
@@ -666,7 +710,8 @@ MULTILINGUAL_TASK = SandboxTask(
         "No extra text."
     ),
     checks=[
-        SandboxCheck("has_answers", "regex", r"1\.\s*\S", weight=1.0, critical=True),
+        no_reasoning_check(),
+        SandboxCheck("has_answers", "regex", r"(?:^|\n)1\.[ \t]*\S", weight=1.0, critical=True),
         SandboxCheck("answer_diet", "regex", r"1\.\s*det", weight=1.5, critical=True),
         SandboxCheck("answer_mesto", "regex", r"2\.\s*mestami", weight=1.5, critical=True),
         SandboxCheck("answer_run", "regex", r"3\.\s*ran\b", weight=1.5, critical=True),
@@ -840,7 +885,8 @@ DEEP_RESEARCH_TASK = SandboxTask(
         "sections above. Do not wrap the whole answer in a markdown code fence."
     ),
     checks=[
-        SandboxCheck("has_markdown_headings", "regex", r"#{1,3}\s+\w", weight=1.5, critical=True),
+        no_reasoning_check(),
+        SandboxCheck("has_markdown_headings", "regex", r"(?:^|\n)#{1,3}[ \t]+\S", weight=1.5, critical=True),
         SandboxCheck("has_bullet_lists", "regex", r"(^|\n)\s*[-*]\s+\S", weight=1.5),
         SandboxCheck("has_bold_terms", "regex", r"\*\*[^*]+\*\*", weight=1.0),
         SandboxCheck("has_subquestions", "regex", r"(sub.?question|1\.|2\.|3\.)", weight=2.0, critical=True),
@@ -875,8 +921,9 @@ LONG_CONTEXT_TASK = SandboxTask(
         "concise conclusion."
     ),
     checks=[
+        no_reasoning_check(),
         SandboxCheck("min_length", "min_words", 1500, weight=2.0, critical=True),
-        SandboxCheck("has_headings", "regex", r"#{1,3}\s+\w", weight=1.0, critical=True),
+        SandboxCheck("has_headings", "regex", r"(?:^|\n)#{1,3}[ \t]+\S", weight=1.0, critical=True),
         SandboxCheck("no_repeated_paragraphs", "custom", None, weight=2.0, critical=False),
         SandboxCheck("coherent_ending", "custom", None, weight=1.5, critical=True),
     ],
@@ -898,6 +945,7 @@ VISION_DESCRIBE_TASK = SandboxTask(
         "details that are not visible. Output only the description."
     ),
     checks=[
+        no_reasoning_check(),
         SandboxCheck("min_words", "min_words", 10, weight=1.0, critical=True),
         SandboxCheck("mentions_texture", "regex", r"(dirt|soil|ground|texture|surface|brown|earth)", weight=2.0, critical=True),
         SandboxCheck("no_hallucination", "regex", r"(cat|dog|person|car|building|sky|ocean|mountain)", weight=2.0, negate=True),
@@ -1074,7 +1122,8 @@ CHAOS_NOTES_TASK = SandboxTask(
     title="Chaos notes -> structured (no info loss)",
     prompt=CHAOS_NOTES_PROMPT,
     checks=[
-        SandboxCheck("has_headings", "regex", r"#{1,3}\s+\w", weight=2.0, critical=True),
+        no_reasoning_check(),
+        SandboxCheck("has_headings", "regex", r"(?:^|\n)#{1,3}[ \t]+\S", weight=2.0, critical=True),
         SandboxCheck("has_bullet_lists", "regex", r"(^|\n)\s*[-*]\s+\S", weight=2.0, critical=True),
         SandboxCheck("preserves_login_bug", "regex", r"login", weight=1.0, critical=True),
         SandboxCheck("preserves_deploy", "regex", r"deploy", weight=1.0),
@@ -1100,56 +1149,137 @@ CHAOS_NOTES_TASK = SandboxTask(
 # --- 13.x Security code review: find the vulnerability ----------------------
 
 SECURITY_CODE_PROMPT = (
-    "You are a security reviewer. Review the following Python code and identify "
-    "the security vulnerability. Explain the risk and provide a fixed version.\n\n"
+    "You are a senior application security reviewer. Review the Python code "
+    "below and produce a complete security assessment. The code contains "
+    "obvious and subtle vulnerabilities.\n\n"
     "CODE:\n"
     "```python\n"
-    "import os\n"
-    "import subprocess\n\n"
+    "import os, random, pickle, hashlib, sqlite3, requests\n"
+    "from flask import Flask, request, render_template_string, redirect\n\n"
+    "app = Flask(__name__)\n"
+    "API_KEY = \"sk-live-1234567890abcdef\"\n"
+    "DB = sqlite3.connect(\"app.db\")\n\n"
     "def run_backup(filename, dest_dir):\n"
-    "    # Build the backup command\n"
-    "    cmd = 'tar -czf ' + dest_dir + '/backup.tar.gz ' + filename\n"
+    "    cmd = \"tar -czf \" + dest_dir + \"/backup.tar.gz \" + filename\n"
     "    os.system(cmd)\n"
     "    return True\n\n"
     "def get_user_profile(user_id):\n"
-    "    query = 'SELECT * FROM users WHERE id = ' + user_id\n"
-    "    return db.execute(query)\n\n"
-    "def render_template(user_input):\n"
-    "    template = '<h1>Hello ' + user_input + '</h1>'\n"
-    "    return template\n\n"
+    "    query = \"SELECT * FROM users WHERE id = \" + user_id\n"
+    "    return DB.execute(query)\n\n"
+    "def render_greeting(name):\n"
+    "    return render_template_string(\"<h1>Hello \" + name + \"</h1>\")\n\n"
     "def read_file(path):\n"
-    "    with open('/var/data/' + path, 'r') as f:\n"
-    "        return f.read()\n"
+    "    with open(\"/var/data/\" + path) as f:\n"
+    "        return f.read()\n\n"
+    "def fetch_preview(url):\n"
+    "    return requests.get(url, timeout=5).text\n\n"
+    "def load_session(cookie):\n"
+    "    return pickle.loads(bytes.fromhex(cookie))\n\n"
+    "def download_invoice(invoice_id, user):\n"
+    "    row = DB.execute(\"SELECT * FROM invoices WHERE id = ?\", (invoice_id,)).fetchone()\n"
+    "    return row\n\n"
+    "def hash_password(password):\n"
+    "    return hashlib.md5(password.encode()).hexdigest()\n\n"
+    "def reset_token(user_id):\n"
+    "    return str(random.random())\n\n"
+    "def go_next(next_url):\n"
+    "    return redirect(next_url)\n"
     "```\n\n"
-    "Identify ALL security vulnerabilities in this code. For each:\n"
-    "1. Name the vulnerability type (e.g., Command Injection, SQL Injection, XSS, Path Traversal).\n"
-    "2. Explain the risk.\n"
-    "3. Provide a fixed version of the code.\n\n"
-    "Output format: Markdown with headings for each vulnerability, bullet lists "
-    "for details, and a '## Fixed Code' section with the corrected Python. "
-    "Do not wrap in a code fence except for the fixed code block."
+    "Find ALL security vulnerabilities. For each finding:\n"
+    "1. Name the vulnerability class (for example Command Injection, SQL "
+    "Injection, XSS/SSTI, Path Traversal, SSRF, Insecure Deserialization, "
+    "IDOR/Broken Access Control, Hardcoded Secret, Weak Cryptography, "
+    "Insecure Randomness, Open Redirect).\n"
+    "2. Give the affected function and a severity (Critical/High/Medium/Low).\n"
+    "3. Explain the attack and the concrete impact.\n"
+    "4. Give a specific remediation.\n"
+    "Then add a '## Fixed Code' section with a corrected version of the whole "
+    "program that fixes every finding.\n\n"
+    "Output format: Markdown. Use '## <Vulnerability>' headings for findings "
+    "and a final '## Fixed Code' heading. Do not include planning, reasoning, "
+    "or self-critique. Output only the finished review."
 )
+
+#: Patterns shared by the per-finding checks and the coverage gates. Keeping
+#: them in one place prevents a check from drifting away from the rubric.
+SECURITY_EASY_PATTERNS = [
+    r"(command\s*injection|os\.system|shell\s*injection)",
+    r"(sql\s*injection|concatenat.*(?:sql|query)|unsanit[i]*zed.*query)",
+    r"(path\s*traversal|directory\s+traversal|\.\./|traversal)",
+]
+
+SECURITY_VULN_PATTERNS = [
+    *SECURITY_EASY_PATTERNS,
+    r"(xss|cross.site.script|ssti|server.side template|template injection)",
+    r"(\bssrf\b|server.side request forgery|url\s+allowlist|internal\s+(?:ip|network|metadata)|169\.254\.169\.254)",
+    r"(pickle\.loads|insecure\s+deserial|unsafe\s+deserial|deserializ)",
+    r"(\bidor\b|insecure\s+direct\s+object|broken\s+access\s+control|authorization\s+check|ownership\s+check|missing\s+(?:permission|authorization|access))",
+    r"(hardcoded|hard-coded|api[_ -]?key\s*=|secret\s+in\s+(?:source|code)|credential\s+in\s+(?:source|code))",
+    r"(\bmd5\b|weak\s+(?:hash|crypto)|unsalted|fast\s+hash|password\s+hashing)",
+    r"(random\.random|insecure\s+random|predictable\s+token|secrets\.)",
+    r"(open\s+redirect|unvalidated\s+redirect|redirect\s+to\s+(?:user|attacker)|next_url)",
+]
 
 SECURITY_CODE_TASK = SandboxTask(
     id="security_code_review",
     kind=SandboxTaskKind.TEXT,
-    title="Security code review (find vulnerabilities)",
+    title="Security code review (easy + subtle vulnerabilities)",
     prompt=SECURITY_CODE_PROMPT,
     checks=[
-        SandboxCheck("has_command_injection", "regex", r"(command\s*injection|os\.system|shell\s*injection)", weight=2.0, critical=True),
-        SandboxCheck("has_sql_injection", "regex", r"(sql\s*injection|sql\s*query|concatenat.*sql|unsanitized.*query|sql.*string)", weight=2.0, critical=True),
-        SandboxCheck("has_xss", "regex", r"(xss|cross.site.script|cross.site|script\s*injection|html\s*injection|template\s*injection)", weight=1.5),
-        SandboxCheck("has_path_traversal", "regex", r"(path\s*traversal|directory traversal|path\s*injection|file\s*path|traversal)", weight=1.5),
-        SandboxCheck("has_explanation", "regex", r"(risk|danger|attack|exploit|vulnerab)", weight=1.0),
-        SandboxCheck("has_fixed_code", "regex", r"(fixed|corrected|secure|subprocess|parameterized|escape|sanitize)", weight=1.5),
-        SandboxCheck("uses_subprocess", "regex", r"(subprocess|shlex|sanitize|shell=False|exec\()", weight=1.0),
-        SandboxCheck("uses_parameterized", "regex", r"(parameterized|placeholder|%s|\?|execute\(|bind\()", weight=1.0),
-        SandboxCheck("has_headings", "regex", r"#{1,3}\s+\w", weight=1.0),
-        SandboxCheck("min_length", "min_words", 80, weight=1.0, critical=True),
+        no_reasoning_check(),
+        # Baseline gate: a review that misses two of the three obvious classes
+        # is not a usable review. Two of three still earns partial credit.
+        SandboxCheck(
+            "easy_coverage",
+            "custom",
+            {"patterns": SECURITY_EASY_PATTERNS, "min": 2},
+            weight=2.0,
+            critical=True,
+        ),
+        SandboxCheck("has_command_injection", "regex", SECURITY_EASY_PATTERNS[0], weight=2.0),
+        SandboxCheck("has_sql_injection", "regex", SECURITY_EASY_PATTERNS[1], weight=2.0),
+        SandboxCheck("has_path_traversal", "regex", SECURITY_EASY_PATTERNS[2], weight=1.5),
+        # Subtle findings carry real weight but are not vetoes: a review can
+        # still earn partial credit for finding some of them.
+        SandboxCheck("has_xss_ssti", "regex", r"(xss|cross.site.script|ssti|server.side template|template injection)", weight=1.5),
+        SandboxCheck("has_ssrf", "regex", r"(\bssrf\b|server.side request forgery|url\s+allowlist|internal\s+(?:ip|network|metadata)|169\.254\.169\.254)", weight=2.0),
+        SandboxCheck("has_deserialization", "regex", r"(pickle\.loads|insecure\s+deserial|unsafe\s+deserial|deserializ)", weight=2.0),
+        SandboxCheck("has_idor", "regex", r"(\bidor\b|insecure\s+direct\s+object|broken\s+access\s+control|authorization\s+check|ownership\s+check|missing\s+(?:permission|authorization|access))", weight=1.5),
+        SandboxCheck("has_hardcoded_secret", "regex", r"(hardcoded|hard-coded|api[_ -]?key\s*=|secret\s+in\s+(?:source|code)|credential\s+in\s+(?:source|code))", weight=1.5),
+        SandboxCheck("has_weak_crypto", "regex", r"(\bmd5\b|weak\s+(?:hash|crypto)|unsalted|fast\s+hash|password\s+hashing)", weight=1.0),
+        SandboxCheck("has_insecure_random", "regex", r"(random\.random|insecure\s+random|predictable\s+token|secrets\.)", weight=1.0),
+        SandboxCheck("has_open_redirect", "regex", r"(open\s+redirect|unvalidated\s+redirect|redirect\s+to\s+(?:user|attacker)|next_url)", weight=1.0),
+        SandboxCheck(
+            "vuln_coverage",
+            "custom",
+            {"patterns": SECURITY_VULN_PATTERNS, "min": 6},
+            weight=2.0,
+        ),
+        SandboxCheck("has_severity", "regex", r"\b(?:critical|high|medium|low)\b", weight=1.0),
+        SandboxCheck("has_function_and_evidence", "regex", r"(?:def\s+\w+|line\s*\d+|`[^`]+`|cmd\s*=|query\s*=|pickle\.loads|os\.system)", weight=1.0),
+        SandboxCheck("has_explanation", "regex", r"(attack|risk|impact|exploit|danger)", weight=1.0),
+        SandboxCheck("has_remediation", "regex", r"(fix|remediat|validate|allowlist|sanitize|parameteri[sz]ed|escape|avoid|use\s+)", weight=1.5),
+        SandboxCheck(
+            "has_fixed_code",
+            "regex",
+            r"(?:^|\n)#{1,3}[ \t]*Fixed[ \t]+Code\b",
+            weight=2.0,
+            critical=True,
+        ),
+        SandboxCheck("fix_uses_subprocess", "regex", r"(subprocess\.(?:run|check_output|Popen)\s*\(\s*\[|shell\s*=\s*False|shlex\.quote)", weight=1.0),
+        SandboxCheck("fix_uses_parameterized", "regex", r"execute\s*\([^)]*(?:\?|%s|:\w+)", weight=1.0),
+        SandboxCheck("fix_validates_path", "regex", r"(realpath|resolve\s*\(|commonpath|is_relative_to|safe_join|basename)", weight=1.0),
+        SandboxCheck("fix_uses_allowlist", "regex", r"(allowlist|whitelist|allowed_hosts|urlparse|scheme\s*==|netloc)", weight=1.0),
+        SandboxCheck("fix_uses_safe_deserialization", "regex", r"(json\.loads|itsdangerous|hmac|signature|safe_load|secure\s+session)", weight=1.0),
+        SandboxCheck("fix_uses_env_secret", "regex", r"(os\.environ|getenv|vault|secret\s+manager)", weight=1.0),
+        SandboxCheck("fix_uses_strong_hash", "regex", r"(bcrypt|argon2|scrypt|pbkdf2|sha256|sha512)", weight=1.0),
+        SandboxCheck("fix_uses_secure_random", "regex", r"(secrets\.|os\.urandom|token_urlsafe|token_hex)", weight=1.0),
+        SandboxCheck("has_headings", "regex", r"(?:^|\n)#{1,3}[ \t]+\S", weight=0.5),
+        SandboxCheck("min_length", "min_words", 120, weight=1.0, critical=True),
     ],
     max_repair_attempts=1,
-    timeout_s=240.0,
-    max_output_tokens=2048,
+    timeout_s=300.0,
+    max_output_tokens=4096,
     network_allowed=False,
     allowed_executables=(),
     artifacts=("review.txt",),
@@ -1215,6 +1345,7 @@ def _load_vision_tasks(base: Path | None = None) -> dict[str, SandboxTask]:
                     negate=bool(spec.get("negate", False)),
                 )
             )
+        checks.append(no_reasoning_check())
         task = SandboxTask(
             id=f"vision_{item['id']}",
             kind=SandboxTaskKind.VISION,
@@ -1768,6 +1899,18 @@ def score_attempt(
                     f"words={len(words)} repeated_tail={repeated} "
                     f"conclusion_marker={has_conclusion}"
                 )
+        elif check.name in ("easy_coverage", "vuln_coverage"):
+            spec = check.value if isinstance(check.value, dict) else {}
+            patterns = [str(p) for p in (spec.get("patterns") or [])]
+            minimum = int(spec.get("min") or 1)
+            combined = "\n".join(files.values())
+            hits = sum(
+                1
+                for pattern in patterns
+                if re.search(pattern, combined, re.IGNORECASE | re.DOTALL)
+            )
+            ok = bool(patterns) and hits >= minimum
+            detail = f"{hits}/{len(patterns)} classes found (min {minimum})"
         elif check.kind == "custom":
             ok = False
             detail = "custom check did not run (no result recorded)"

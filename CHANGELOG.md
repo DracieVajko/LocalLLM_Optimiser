@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed — sandbox verdicts, reasoning leaks and security rubric
+- A sandbox result is a pass only with a non-empty, viewable artifact. Pruned, empty and sidecar-only runs are downgraded to failed/not measured in the API and the UI; the audit of 167 latest rows downgraded 31 stored successes that had no surviving primary artifact.
+- Audit sidecars (`model_output.txt`, `thinking.log`, `debug.json`) are excluded from scoring. `research_synthesis` now declares `output.txt`; previously `artifacts=()` let sidecars and `debug.json` satisfy checks, which is how a reasoning-only Inkling reply scored 1.0.
+- Reasoning preambles are trimmed from prose artifacts, a critical `no_reasoning_leak` check covers research/vision/security/text tasks, and a reasoning-only reply is recorded as `not_measured`. The historical Inkling research and vision false passes now score 0.
+- Sandbox models are grouped success-first; failed/empty models are hidden by default, Failed/Not measured sections are folded, and each model header shows pass/fail counts, average score and decode/load performance.
+- Security review benchmark rebuilt with four easy and seven subtle vulnerability classes, an easy-coverage gate, weighted findings, fixed-code quality checks and partial credit. A complete review scores 1.0; an easy-only review with a fix scores 0.519; a missing fixed code or reasoning-only reply is vetoed.
+- Company-website runs choose one of six creative briefs and use temperature 0.7 in both API and CLI paths; other sandbox tasks keep deterministic sampling.
+- Scoring rubric version is now 8, so legacy rows are never averaged with the new verdicts.
+
 ### Fixed — engine audit, alignment and debug console
 - Ruff fatal checks (`E9,F63,F7,F82`) are clean: fixed undefined `result` in `lab score-report`, module-level `_task_version`, and missing `sandbox_rows`/`latest`/`tasks` in the bake-off summary.
 - Unified vertical alignment: toolbar controls, table headers, pills, status cards and modal motion now share one rhythm; buttons/icons stay centred at all widths.
