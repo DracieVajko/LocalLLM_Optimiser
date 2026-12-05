@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+import uuid
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from lm_optimizer.services.duel import DuelSide, build_blind_pair
 
 #: Audit sidecars are never evidence. They are kept for human inspection only.
 SIDECARS = frozenset(
@@ -15,6 +18,7 @@ SIDECARS = frozenset(
 DEFAULT_CAP = 4000
 MAX_EXCERPTS = 5
 SCORE_MISMATCH_DELTA = 0.2
+RESULTS_PATH = Path("results/sandbox_ai_compare.jsonl")
 
 
 @dataclass
@@ -451,3 +455,161 @@ def aggregate(
         judge_pick=judge_pick,
         flags=flags,
     )
+
+
+def append_result(record: dict[str, Any], path: Path | None = None) -> None:
+    """Append one compare record to the auditable JSONL log."""
+    target = Path(path) if path is not None else RESULTS_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def load_history(limit: int = 20, path: Path | None = None) -> list[dict[str, Any]]:
+    """Read the most recent compare records."""
+    target = Path(path) if path is not None else RESULTS_PATH
+    if not target.is_file():
+        return []
+    records = []
+    for line in target.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    return records[-limit:]
+
+
+async def run_ai_compare(
+    model_a: str,
+    model_b: str,
+    judge_model: str,
+    scope: str = "tests",
+    seed: int = 42,
+    *,
+    rows: list[dict[str, Any]] | None = None,
+    judge: Any = None,
+    cap: int = DEFAULT_CAP,
+    progress: Any = None,
+) -> dict[str, Any]:
+    """Run both passes and return a validated, persisted compare verdict."""
+    if scope not in ("tests", "runs"):
+        raise ValueError(f"unknown scope {scope!r}; expected 'tests' or 'runs'")
+    if judge_model in (model_a, model_b):
+        raise ValueError("judge model must not be one of the candidates")
+    if rows is None:
+        from lm_optimizer.services.sandbox_history import list_runs
+
+        rows = list_runs(1000)
+    if judge is None:
+        from lm_optimizer.services.sandbox_ai_judge import LocalAiJudge
+
+        judge = LocalAiJudge(judge_model)
+    task_ids = sorted(
+        {
+            str(row.get("task"))
+            for row in rows
+            if row.get("model") in (model_a, model_b) and row.get("task")
+        }
+    )
+    evidence_a = build_evidence(model_a, task_ids, rows, scope, cap)
+    evidence_b = build_evidence(model_b, task_ids, rows, scope, cap)
+    pair = build_blind_pair(
+        DuelSide(model_id=model_a), DuelSide(model_id=model_b), seed=seed
+    )
+    label_to_model = {"A": pair.candidate_a, "B": pair.candidate_b}
+    swapped = pair.candidate_a != model_a
+    label_evidence = {
+        "A": evidence_b if swapped else evidence_a,
+        "B": evidence_a if swapped else evidence_b,
+    }
+    verdicts: list[TaskVerdict] = []
+    for index, task_id in enumerate(task_ids):
+        evidence_for_a = label_evidence["A"][task_id]
+        evidence_for_b = label_evidence["B"][task_id]
+        if not evidence_for_a.has_evidence and not evidence_for_b.has_evidence:
+            verdict = TaskVerdict(
+                task_id, None, 0.0, "", "", "", False, ["no_evidence"], "tie"
+            )
+        elif not evidence_for_a.has_evidence or not evidence_for_b.has_evidence:
+            label = "A" if evidence_for_a.has_evidence else "B"
+            verdict = TaskVerdict(
+                task_id,
+                label_to_model[label],
+                0.5,
+                "",
+                "",
+                "",
+                False,
+                ["auto_win_no_evidence"],
+                label,
+            )
+        else:
+            prompt = build_task_prompt(task_id, evidence_for_a, evidence_for_b)
+            try:
+                content = await judge.complete(prompt)
+                parsed = parse_task_json(content)
+                if not parsed["valid"]:
+                    content = await judge.complete(
+                        prompt + "\nReturn ONLY valid JSON, no extra text."
+                    )
+                    parsed = parse_task_json(content)
+            except Exception as exc:  # noqa: BLE001
+                parsed = {
+                    "valid": False,
+                    "winner": "unresolved",
+                    "reason": f"{type(exc).__name__}: {exc}"[:200],
+                }
+            verdict = validate_task(
+                parsed,
+                pair.candidate_a,
+                pair.candidate_b,
+                evidence_for_a,
+                evidence_for_b,
+            )
+            if not parsed.get("valid") and "unresolved" not in verdict.flags:
+                verdict.flags.append("unresolved")
+        verdicts.append(verdict)
+        if progress is not None:
+            progress(task_id, index + 1, len(task_ids))
+    score_lines: dict[str, float | None] = {}
+    for label in ("A", "B"):
+        scores = [
+            evidence.score
+            for evidence in label_evidence[label].values()
+            if evidence.score is not None
+        ]
+        score_lines[label] = round(sum(scores) / len(scores), 3) if scores else None
+    try:
+        overall_raw = await judge.complete(
+            build_overall_prompt(verdicts, score_lines)
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "job_id": uuid.uuid4().hex,
+            "model_a": model_a,
+            "model_b": model_b,
+            "scope": scope,
+            "error": f"{type(exc).__name__}: {exc}"[:300],
+        }
+    overall = aggregate(
+        verdicts,
+        parse_overall_json(overall_raw),
+        pair.candidate_a,
+        pair.candidate_b,
+    )
+    record = {
+        "job_id": uuid.uuid4().hex,
+        "model_a": model_a,
+        "model_b": model_b,
+        "judge_model": judge_model,
+        "scope": scope,
+        "seed": seed,
+        "tasks": [asdict(verdict) for verdict in verdicts],
+        "overall": asdict(overall),
+        "flags": list(overall.flags),
+        "error": "",
+    }
+    append_result(record)
+    return record

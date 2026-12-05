@@ -15,6 +15,7 @@ from lm_optimizer.services.sandbox_ai_compare import (
     ui_verdict,
     validate_task,
 )
+from lm_optimizer.services.sandbox_ai_compare import load_history, run_ai_compare
 
 
 def test_ui_score_prefers_penalized_after_repair():
@@ -157,3 +158,42 @@ def test_aggregate_no_majority():
     overall = aggregate(verdicts, {"winner": "A", "confidence": 0.6, "rationale": "x",
                                    "strengths": [], "risks": [], "task_disagreements": []}, "m1", "m2")
     assert overall.winner == "m1" and "no_majority" in overall.flags
+
+
+class _FakeJudge:
+    def __init__(self):
+        self.prompts = []
+
+    async def complete(self, prompt):
+        self.prompts.append(prompt)
+        if "Return JSON for this task" in prompt:
+            return ('{"winner":"A","confidence":0.8,"evidence_a":"Subject: ok",'
+                    '"evidence_b":"","reason":"ok","score_conflict":false}')
+        return ('{"winner":"A","confidence":0.8,"rationale":"ok",'
+                '"strengths":[],"risks":[],"task_disagreements":[]}')
+
+
+async def test_run_ai_compare_end_to_end(tmp_path, monkeypatch):
+    rows = [
+        {"model": "m1", "task": "email_write", "ts": "2026-01-02",
+         "status": "measured", "final_success": True, "final_score": 1.0,
+         "first_pass_score": 1.0, "penalized_score": 1.0, "repair_count": 0,
+         "critical_failures": [], "artifacts": ["email.txt"],
+         "workdir": str(tmp_path)},
+        {"model": "m2", "task": "email_write", "ts": "2026-01-02",
+         "status": "measured", "final_success": True, "final_score": 0.5,
+         "first_pass_score": 0.5, "penalized_score": 0.5, "repair_count": 0,
+         "critical_failures": [], "artifacts": ["email.txt"],
+         "workdir": str(tmp_path)},
+    ]
+    (tmp_path / "email.txt").write_text("Subject: ok", encoding="utf-8")
+    monkeypatch.setattr("lm_optimizer.services.sandbox_ai_compare.RESULTS_PATH",
+                        tmp_path / "compare.jsonl")
+    seen = []
+    out = await run_ai_compare("m1", "m2", "judge", "tests", rows=rows,
+                               judge=_FakeJudge(), progress=lambda *a: seen.append(a))
+    assert out["overall"]["winner"] == out["tasks"][0]["winner"]
+    assert out["overall"]["winner"] in ("m1", "m2")
+    assert seen and seen[-1][1] == seen[-1][2]
+    assert (tmp_path / "compare.jsonl").exists()
+    assert load_history(1)[0]["model_a"] == "m1"
