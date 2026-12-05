@@ -870,6 +870,8 @@ class TestSidebarBackendStatus:
         assert "artifactsEmpty" in js
         assert "viewableArtifacts" in js
         assert "model_output.txt" in js
+        assert "historicalScore" in js
+        assert "(pruned || noOutput) ? null : headlineScore" in js
 
 
 class TestJsSyntax:

@@ -183,6 +183,15 @@
     // A result without a file the user can open is not a success, even if the
     // historical checks passed. Pruned and empty runs are failed in the UI.
     if (status === 'success' && (pruned || noOutput)) status = 'failed';
+    // A historical 100 from a run whose output is gone must not be shown as
+    // the headline score or averaged into the model's current quality.
+    const headlineScore = measured
+      ? score100(
+          r.repair_count > 0 && r.penalized_score != null
+            ? r.penalized_score
+            : (r.first_pass_score != null ? r.first_pass_score : r.final_score)
+        )
+      : null;
     const settings = r.settings || {};
     const config = Object.assign({}, settings, {
       contextSize: settings.context_length,
@@ -199,15 +208,10 @@
       createdAt: r.ts ? new Date(r.ts) : null,
       status,
       // Headline: repaired runs show their penalized score, so the help is
-      // visible and the score is honestly lower. The first-pass score stays
-      // available separately for comparison.
-      score: score100(
-        measured
-          ? (r.repair_count > 0 && r.penalized_score != null
-              ? r.penalized_score
-              : (r.first_pass_score != null ? r.first_pass_score : r.final_score))
-          : null
-      ),
+      // visible and the score is honestly lower. A pruned/empty run keeps its
+      // historical score in the raw record but is not a current quality result.
+      score: (pruned || noOutput) ? null : headlineScore,
+      historicalScore: headlineScore,
       finalScore: score100(r.final_score),
       penalizedScore: score100(r.penalized_score),
       firstPassScore: score100(r.first_pass_score),

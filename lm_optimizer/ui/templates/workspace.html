@@ -1768,8 +1768,9 @@ body.has-compare .content { padding-bottom: 120px; }
       const avgText = st.avgScore == null ? '—' : st.avgScore.toFixed(1);
       const perfText = st.decodeTps == null ? '— t/s' : `${num(st.decodeTps, 1)} t/s`;
       const loadText = st.loadMs == null ? '—' : fmtSeconds(st.loadMs);
+      const nmText = st.notMeasured.length ? ` · NM ${st.notMeasured.length}` : '';
       return `<article class="model-group ${open ? 'is-open' : ''}"><div class="model-group-head">
-        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="color:${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>Pass ${st.passed.length}/${st.tasks.length} · Fail ${st.failed.length} · Avg ${avgText} · ${perfText} · load ${loadText} · ${g.runs.length} runs</small></span><span class="model-count">${st.passed.length}/${st.tasks.length}</span>${icon('chevron', 'chev')}</button>
+        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="color:${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>Pass ${st.passed.length}/${st.tasks.length} · Fail ${st.failed.length}${nmText} · Avg ${avgText} · ${perfText} · load ${loadText} · ${g.runs.length} runs</small></span><span class="model-count">${st.passed.length}/${st.tasks.length}</span>${icon('chevron', 'chev')}</button>
         ${open ? `<button class="icon-btn" type="button" data-action="close-model-group" aria-label="Close model group" title="Close">${icon('close')}</button>` : ''}</div>
         ${open ? `<div class="model-runs">${openSection('Success', current)}${foldedSection('Failed', failed, 'is-failed')}${foldedSection('Not measured', notMeasured, 'is-older')}${foldedSection('Older runs', older, 'is-older')}</div>` : ''}</article>`;
     }).join('');
@@ -1839,8 +1840,11 @@ body.has-compare .content { padding-bottom: 120px; }
     const notMeasured = r.status === 'not_measured';
     const cls = r.status === 'running' ? 'verdict-idle' : (notMeasured ? 'verdict-idle' : (passed ? 'verdict-ok' : 'verdict-bad'));
     const headline = r.status === 'running' ? 'In progress' : (notMeasured ? 'Not measured' : (passed ? 'Passed' : 'Failed'));
+    const outputReason = r.pruned
+      ? 'artifacts pruned; output not viewable'
+      : (r.noOutput ? 'no viewable output' : (r.critical && r.critical.length ? r.critical.length + ' critical failure(s)' : 'no critical failures'));
     const detail = r.sandbox
-      ? `Sandbox · ${notMeasured ? 'render or checks not measured' : (r.critical && r.critical.length ? r.critical.length + ' critical failure(s)' : 'no critical failures')} · ${r.repairCount || 0} repair attempt(s)`
+      ? `Sandbox · ${notMeasured ? 'render or checks not measured' : outputReason} · ${r.repairCount || 0} repair attempt(s)`
       : `Optimisation · ${r.config && r.config.validated_winner ? 'validated winner' : 'no validated winner'} · threshold ${r.config && r.config.quality_threshold != null ? r.config.quality_threshold : '—'}`;
     return `<div class="verdict-card ${cls}"><div><span>Verdict</span><strong>${headline}</strong><small>${esc(detail)}</small></div><div><span>Score</span><strong>${scoreText(r)}</strong><small>${r.sandbox ? 'sandbox checks' : 'quality / threshold'}</small></div></div>`;
   }
@@ -1858,13 +1862,13 @@ body.has-compare .content { padding-bottom: 120px; }
     else if (r.sandbox && r.noOutput) body = `<div class="empty">${icon('file')}<h3>No viewable output</h3><p>The model reply did not contain a usable answer or artifact, so this run is not a pass. Open the raw response to audit what it produced.</p></div>`;
     else if (r.sandbox && r.pruned) {
       const n = (r.artifactsMissing || []).length;
-      body = `<div class="empty">${icon('file')}<h3>Artifacts pruned</h3><p>${n} file${n === 1 ? '' : 's'} were removed by the retention policy. The run result and score are kept; only the files are gone.</p></div>`;
+      body = `<div class="empty">${icon('file')}<h3>Artifacts pruned</h3><p>${n} file${n === 1 ? '' : 's'} were removed by the retention policy. The historical score stays in the raw record but is not counted as a pass because the output cannot be viewed.</p></div>`;
     }
     else if (r.output) body = `<pre class="code-block">${esc(r.output)}</pre>`;
     else if (r.sandbox && r.artifacts && r.artifacts.length) body = artifactList(r);
     else if (r.artifactsMissing && r.artifactsMissing.length) {
       const n = r.artifactsMissing.length;
-      body = `<div class="empty">${icon('file')}<h3>Artifacts pruned</h3><p>${n} file${n === 1 ? '' : 's'} were removed by the retention policy. The run result and score are kept; only the files are gone.</p></div>`;
+      body = `<div class="empty">${icon('file')}<h3>Artifacts pruned</h3><p>${n} file${n === 1 ? '' : 's'} were removed by the retention policy. The historical score stays in the raw record but is not counted as a pass because the output cannot be viewed.</p></div>`;
     }
     else body = `<div class="empty">${icon('info')}<h3>No output captured</h3><p>${r.status === 'failed' ? 'This run failed before producing a response. Check the logs.' : r.status === 'not_measured' ? 'Render or checks were not measured (no browser or service unavailable).' : 'This run has not produced output yet.'}</p></div>`;
     return `<div class="preview-head"><div><p class="eyebrow">${esc(modelName(r.modelId))}</p><h2 style="font-size:var(--text-xl);margin-top:4px">${esc(r.name)}</h2></div>
