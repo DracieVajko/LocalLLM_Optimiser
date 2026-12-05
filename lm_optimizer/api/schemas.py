@@ -398,6 +398,14 @@ class JudgeRequest(BaseModel):
     wait: bool = False
 
 
+class AiCompareRequest(BaseModel):
+    model_a: str
+    model_b: str
+    judge_model: str
+    scope: str = "tests"
+    seed: int = 42
+
+
 class JudgeVerdictResponse(BaseModel):
     judge_id: str
     status: str  # pending | completed | failed
