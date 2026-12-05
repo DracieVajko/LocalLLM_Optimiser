@@ -110,6 +110,27 @@ For each selected `(model, task)`:
   the raw text (the extractor already removes prose).
 - Compute a sha256 of the excerpt for provenance.
 
+### Verdict and score mapping (decided after builder check)
+
+- "Latest run" always means the newest row for that `(model, task)` by `ts`.
+- Reuse the UI-equivalent verdict mapping instead of a literal
+  `status == "failed"`: `success` = status `measured` and `final_success=true`
+  and viewable; `failed` = `measured` with `final_success=false`, or the
+  pruned/no-output/empty downgrade; `not_measured` = status `not_measured`.
+  Hard gates use this mapping.
+- The headline score is the same as `reference-api.js`: use `penalized_score`
+  when `repair_count > 0` and non-null, otherwise `first_pass_score` when
+  non-null, otherwise `final_score`. This value is sent as A/B score, used for
+  best/worst selection, the Pass 2 score table and the >0.2 cross-check.
+  `null` means no score; if both sides are null there is no score winner.
+- A side with no viewable output or no score is never sent to the judge as an
+  empty excerpt. The controller resolves that task deterministically: if only
+  one side has usable evidence, that side wins with flag `auto_win_no_evidence`;
+  if neither side has evidence, the task is `tie` with flag `no_evidence`.
+  Judge calls are skipped for those tasks.
+- The check summary uses only `critical_failures` from the row. `debug.json`
+  is an audit sidecar and is never read or sent as evidence or metadata.
+
 ### 2. Pass 1 — per-task judgement
 
 - Use `build_blind_pair` with a deterministic seed derived from the job so A/B
@@ -123,7 +144,9 @@ For each selected `(model, task)`:
   "evidence_a": "<verbatim quote>", "evidence_b": "<verbatim quote>",
   "reason": "<short>", "score_conflict": true|false}`.
 - Strict JSON parse with one retry using a stricter instruction; invalid output
-  becomes `unresolved` with an error string.
+  becomes `unresolved` with an error string. A non-tie verdict must contain a
+  non-empty quote from the winning side; a missing/empty winner quote downgrades
+  the task to `unresolved` with `no_evidence`. A losing-side quote is optional.
 
 ### 3. Controller validation (deterministic, no LLM)
 
@@ -138,6 +161,8 @@ For each selected `(model, task)`:
 - Score cross-check: if the judge winner disagrees with the higher score by more
   than 0.2 and `score_conflict` is false, keep the judge verdict but flag
   `score_mismatch`. If `score_conflict` is true, show `judge_flagged_score`.
+- A failed task judgement (invalid JSON, HTTP error or 300s per-call timeout)
+  marks only that task `unresolved`; the job continues with the other tasks.
 
 ### 4. Pass 2 — overall synthesis
 
@@ -151,6 +176,10 @@ For each selected `(model, task)`:
   If it conflicts, do not silently override: show both, label the majority as
   `evidence_winner` and the judge pick as `judge_pick`, and flag
   `overall_task_conflict`.
+- `unresolved`, `no_evidence` and `tie` tasks are excluded from the majority but
+  remain in the result table. Majority = validated A wins vs B wins. If neither
+  side has a strict majority, accept the judge's overall pick and flag
+  `no_majority`.
 - Strict mode (A/B order swapped second pass) is wired as an option but off in
   v1; a task that flips is marked `unstable`.
 
@@ -168,6 +197,16 @@ For each selected `(model, task)`:
   progress `{done, total, current_task}`, verdict or error.
 - `GET /api/sandbox/ai-compare/history?limit=20` → recent JSONL records.
 - Background work via `BackgroundTasks`, matching `/api/judge`.
+
+### Operational decisions (decided after builder check)
+
+- Candidate models come from `/api/models` and must have at least one viewable
+  sandbox run; otherwise validation fails with "no evidence for model".
+- The judge model comes from installed models excluding both candidates.
+- One AI compare job runs at a time; a second POST returns HTTP 409 with the
+  active job id. Per judge-call timeout is 300s; a timeout resolves only that
+  task as `unresolved`.
+- Strict A/B-swapped mode stays off in v1.
 
 ### 6. UI
 
@@ -193,6 +232,22 @@ For each selected `(model, task)`:
   candidate, unknown model, bad scope), history read.
 - UI: JS syntax, presence of AI mode controls and judge exclusion.
 - CI uses the fake/heuristic judge; no real LM Studio call.
+
+## Builder-check resolutions
+
+The reviewer raised eight gaps; all were settled in the document above without
+user input because they are implementation decisions, not product choices:
+
+1. No-viewable/no-score tasks are resolved deterministically and skipped by the judge.
+2. Verdict and "latest run" follow the existing API/UI mapping.
+3. The score is the headline penalized/first-pass score from `reference-api.js`.
+4. Unresolved tasks are excluded from the majority and do not fail the job.
+5. Check detail is limited to `critical_failures`; `debug.json` is never read.
+6. Candidate and judge universes are validated against installed models with evidence.
+7. Jobs are serialized with a 300s per-call timeout.
+8. A winner-side evidence quote is mandatory; the losing-side quote is optional.
+
+These are designer calls, not open questions.
 
 ## Left to the builder
 
