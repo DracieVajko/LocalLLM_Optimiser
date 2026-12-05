@@ -1291,6 +1291,8 @@ body.has-compare .content { padding-bottom: 120px; }
     modelDetailId: null,     drawerId: null, drawerTab: 'output', pageRunId: null, pageTab: 'output', previewArtifactId: null, previewArtifactUrl: '',
     compareA: null, compareB: null, compareModelA: null, compareModelB: null,
     compareSection: 'sandbox', summarySection: 'all',
+    aiCompare: { mode: 'runs', modelA: '', modelB: '', judge: '', scope: 'tests', seed: 42, job: null, status: '', verdict: null, error: '', progress: { done: 0, total: 0, current_task: '' } },
+    aiPollTimer: null,
     theme: 'light', navOpen: false,
     loadedModels: new Set(loadJSON('llm-optimiser-loaded-models', [])),
     runs: window.__REF_RUNS || [],
@@ -2113,10 +2115,103 @@ body.has-compare .content { padding-bottom: 120px; }
     const d = b - a, good = betterHigher ? d > 0 : d < 0;
     return `<td class="delta-cell"><b class="${Math.abs(d) < 0.01 ? 'delta-flat' : good ? 'delta-up' : 'delta-down'}">${d > 0 ? '+' : ''}${d.toFixed(1)}</b></td>`;
   }
+  const AI_FLAG_LABELS = {
+    no_evidence: 'No viewable evidence',
+    unsupported_evidence: 'Judge quote not found in output',
+    hard_gate: 'Hard gate: critical failure or no output',
+    score_mismatch: 'Judge disagrees with score',
+    judge_flagged_score: 'Judge flagged score as wrong',
+    overall_task_conflict: 'Overall pick conflicts with task votes',
+    no_majority: 'No strict task majority',
+    unsupported_verdict: 'Invalid judge verdict',
+    auto_win_no_evidence: 'Won because the other side had no output',
+    unresolved: 'Judge could not decide this task'
+  };
+  function aiCandidateModels() {
+    const ids = new Set(state.runs.filter((r) => r.sandbox && (r.viewableArtifacts || []).length).map((r) => r.modelId));
+    return MODELS.filter((m) => ids.has(m.id));
+  }
+  function aiScoreFor(modelId, task) {
+    const r = state.runs.filter((x) => x.sandbox && x.modelId === modelId && x.name === task).sort((a, b) => b.createdAt - a.createdAt)[0];
+    return r ? scoreText(r) : '—';
+  }
+  function aiControls() {
+    const models = aiCandidateModels();
+    const c = state.aiCompare;
+    if (!c.modelA) c.modelA = models[0] ? models[0].id : '';
+    if (!c.modelB) c.modelB = (models.find((m) => m.id !== c.modelA) || models[0] || {}).id || '';
+    const judges = MODELS.filter((m) => m.id !== c.modelA && m.id !== c.modelB);
+    if (!c.judge || c.judge === c.modelA || c.judge === c.modelB) c.judge = judges[0] ? judges[0].id : '';
+    const modelOpts = (sel, exclude) => models.filter((m) => m.id !== exclude).map((m) => `<option value="${esc(m.id)}" ${sel === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+    const judgeOpts = judges.map((m) => `<option value="${esc(m.id)}" ${c.judge === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+    if (!models.length) return `<div class="empty">${icon('compare')}<h3>No sandbox evidence</h3><p>Run sandbox tests before using AI compare.</p></div>`;
+    return `<div class="compare-pickers compare-pickers-5">
+      <div class="picker"><label for="ai-a">Model A</label><select class="field-select" id="ai-a" data-bind="ai-model-a">${modelOpts(c.modelA, c.modelB)}</select></div>
+      <div class="picker"><label for="ai-b">Model B</label><select class="field-select" id="ai-b" data-bind="ai-model-b">${modelOpts(c.modelB, c.modelA)}</select></div>
+      <div class="picker"><label for="ai-j">Judge model</label><select class="field-select" id="ai-j" data-bind="ai-judge">${judgeOpts || '<option value="">No judge available</option>'}</select></div>
+      <div class="segment-toggle" role="group" aria-label="AI compare scope"><button type="button" class="${c.scope === 'tests' ? 'is-active' : ''}" data-action="set-ai-scope" data-scope="tests">All tests</button><button type="button" class="${c.scope === 'runs' ? 'is-active' : ''}" data-action="set-ai-scope" data-scope="runs">All runs</button></div>
+      <button class="btn btn-primary btn-sm" type="button" data-action="run-ai-compare">${icon('compare')} Run AI compare</button>
+    </div><p class="snapshot-note" style="margin-top:var(--space-3)">The judge sees both scores and outputs, anonymized as Candidate A/B, and must quote evidence from the outputs. It cannot be either candidate.</p>`;
+  }
+  async function startAiCompare() {
+    const c = state.aiCompare;
+    if (!c.modelA || !c.modelB || c.modelA === c.modelB) { toast('Pick two different models', true); return; }
+    if (!c.judge) { toast('Pick a judge model that is not a candidate', true); return; }
+    c.verdict = null; c.error = ''; c.status = 'pending'; c.job = null;
+    c.progress = { done: 0, total: 0, current_task: '' };
+    renderView();
+    const payload = { model_a: c.modelA, model_b: c.modelB, judge_model: c.judge, scope: c.scope, seed: c.seed };
+    const res = await fetch('/api/sandbox/ai-compare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { c.error = data.detail || ('HTTP ' + res.status); c.status = 'failed'; renderView(); return; }
+    c.job = data.job_id;
+    pollAiCompare();
+  }
+  function pollAiCompare() {
+    if (state.aiPollTimer) clearInterval(state.aiPollTimer);
+    const tick = async () => {
+      const c = state.aiCompare;
+      if (!c.job) return;
+      const res = await fetch('/api/sandbox/ai-compare/' + encodeURIComponent(c.job));
+      const data = await res.json().catch(() => ({}));
+      c.status = data.status || c.status;
+      c.progress = data.progress || c.progress;
+      c.error = data.error || '';
+      if (data.verdict) c.verdict = data.verdict;
+      renderView();
+      if (data.status === 'completed' || data.status === 'failed') { clearInterval(state.aiPollTimer); state.aiPollTimer = null; }
+    };
+    state.aiPollTimer = setInterval(tick, 1500);
+    tick();
+  }
+  function renderAiVerdict() {
+    const c = state.aiCompare;
+    const v = c.verdict;
+    if (c.error) return `<section class="panel"><div class="empty">${icon('info')}<h3>AI compare failed</h3><p>${esc(c.error)}</p></div></section>`;
+    if (!v) return `<section class="panel"><div class="empty">${icon('compare')}<h3>No AI comparison yet</h3><p>Pick two models and a judge, then run the comparison.</p></div></section>`;
+    const overall = v.overall || {};
+    const winner = overall.winner ? modelName(overall.winner) : 'No winner';
+    const tasks = v.tasks || [];
+    const allFlags = [...new Set([...(overall.flags || []), ...tasks.flatMap((t) => t.flags || [])])];
+    const rows = tasks.map((t) => `<tr><td>${esc(t.task_id)}</td><td>${aiScoreFor(c.modelA, t.task_id)}</td><td>${aiScoreFor(c.modelB, t.task_id)}</td><td>${t.winner ? esc(modelName(t.winner)) : '—'}</td><td>${esc(t.raw_winner || '—')}</td><td>${esc(String(t.evidence_a || t.evidence_b || '').slice(0, 180))}</td><td>${(t.flags || []).map((f) => `<span class="badge">${esc(AI_FLAG_LABELS[f] || f)}</span>`).join(' ')}</td></tr>`).join('');
+    const progress = c.status === 'pending' || c.status === 'running' ? `<p class="snapshot-note">Task ${c.progress.done}/${c.progress.total} · ${esc(c.progress.current_task || '')}</p>` : '';
+    return `<section class="panel"><div class="panel-head"><div><h2>Judge verdict</h2><p>Both scores and outputs were reviewed, anonymized as Candidate A/B</p></div></div><div class="panel-body">${progress}
+      <div class="verdict-card ${overall.winner ? 'verdict-ok' : 'verdict-idle'}"><div><span>Winner</span><strong>${esc(winner)}</strong><small>${esc(overall.rationale || '')}</small></div><div><span>Confidence</span><strong>${overall.confidence == null ? '—' : (overall.confidence * 100).toFixed(0) + '%'}</strong><small>evidence winner: ${esc(overall.evidence_winner ? modelName(overall.evidence_winner) : '—')}</small></div></div>
+      ${allFlags.length ? `<div class="page-actions" style="margin-top:var(--space-3)">${allFlags.map((f) => `<span class="badge">${esc(AI_FLAG_LABELS[f] || f)}</span>`).join(' ')}</div>` : ''}
+      <div class="table-wrap" style="margin-top:var(--space-4)"><table><thead><tr><th>Task</th><th>A score</th><th>B score</th><th>Judge winner</th><th>Blind label</th><th>Evidence</th><th>Flags</th></tr></thead><tbody>${rows || '<tr><td colspan="7">No tasks</td></tr>'}</tbody></table></div>
+    </div></section>`;
+  }
   function renderCompare() {
     const runs = state.runs;
     const chatModels = MODELS.filter((m) => m.kind === 'chat');
     if (!chatModels.length) return `<div class="view">${viewHead('Compare', 'Analysis', 'No chat models are available.')}<section class="panel"><div class="empty">${icon('compare')}<h3>No models to compare</h3><p>Install or load a model first.</p></div></section></div>`;
+    const modeToggle = `<div class="segment-toggle" role="group" aria-label="Comparison mode"><button type="button" class="${state.aiCompare.mode === 'runs' ? 'is-active' : ''}" data-action="set-compare-mode" data-mode="runs">Run vs run</button><button type="button" class="${state.aiCompare.mode === 'ai' ? 'is-active' : ''}" data-action="set-compare-mode" data-mode="ai">AI model compare</button></div>`;
+    if (state.aiCompare.mode === 'ai') return `<div class="view">
+      ${viewHead('Compare', 'Analysis', 'AI judge reviews scores and outputs together, then picks a winner.', `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="sandbox">${icon('flask')} Sandbox</button>`)}
+      ${modeToggle}
+      <section class="panel"><div class="panel-body">${aiControls()}</div></section>
+      ${renderAiVerdict()}
+    </div>`;
     if (!state.compareModelA) state.compareModelA = (runs.find((r) => r.sandbox) || runs[0])?.modelId || chatModels[0].id;
     if (!state.compareModelB) state.compareModelB = chatModels.find((m) => m.id !== state.compareModelA)?.id || state.compareModelA;
     const testsFor = (modelId) => runs.filter((r) => r.modelId === modelId && r.status !== 'running' && (r.kind || 'sandbox') === state.compareSection);
@@ -2140,6 +2235,7 @@ body.has-compare .content { padding-bottom: 120px; }
       <div style="margin-top:var(--space-4)"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect run ${icon('arrowRight')}</button></div></article>`;
     return `<div class="view">
       ${viewHead('Compare', 'Analysis', 'Model-to-model and run-to-run comparison: metric deltas, score history and a line-by-line output difference.', `<button class="btn btn-secondary btn-sm" type="button" data-action="swap-compare">${icon('swap')} Swap</button><button class="btn btn-secondary btn-sm" type="button" data-action="clear-compare">Clear</button>`)}
+      ${modeToggle}
       <div class="segment-toggle" role="group" aria-label="Comparison section"><button type="button" class="${state.compareSection === 'optimize' ? 'is-active' : ''}" data-action="set-compare-section" data-section="optimize">Optimise · config search</button><button type="button" class="${state.compareSection === 'sandbox' ? 'is-active' : ''}" data-action="set-compare-section" data-section="sandbox">Sandbox · intelligence tests</button></div>
       <section class="panel"><div class="panel-body"><div class="compare-pickers compare-pickers-5">
         <div class="picker"><label for="cm-a">Model A</label><select class="field-select" id="cm-a" data-bind="compare-model-a">${modelOptions(state.compareModelA)}</select></div>
@@ -2646,6 +2742,9 @@ body.has-compare .content { padding-bottom: 120px; }
         renderView(); window.scrollTo(0, 0); break;
       }
       case 'view-compare': rememberView(); state.view = 'compare'; renderView(); window.scrollTo(0, 0); break;
+      case 'set-compare-mode': state.aiCompare.mode = el.dataset.mode; if (state.aiPollTimer) { clearInterval(state.aiPollTimer); state.aiPollTimer = null; } renderView(); break;
+      case 'run-ai-compare': startAiCompare(); break;
+      case 'set-ai-scope': state.aiCompare.scope = el.dataset.scope; renderView(); break;
       case 'set-compare-section': state.compareSection = el.dataset.section; state.compareA = null; state.compareB = null; state.compareModelA = null; state.compareModelB = null; renderView(); break;
       case 'set-summary-section': state.summarySection = el.dataset.section; renderView(); break;
       case 'swap-compare': { const a = state.compareA, ma = state.compareModelA; state.compareA = state.compareB; state.compareModelA = state.compareModelB; state.compareB = a; state.compareModelB = ma; renderView(); break; }
@@ -2895,6 +2994,9 @@ body.has-compare .content { padding-bottom: 120px; }
       else if (bind === 'compare-model-b') { state.compareModelB = e.target.value; state.compareB = null; }
       else if (bind === 'compare-a') state.compareA = e.target.value;
       else if (bind === 'compare-b') state.compareB = e.target.value;
+      else if (bind === 'ai-model-a') { state.aiCompare.modelA = e.target.value; state.aiCompare.verdict = null; }
+      else if (bind === 'ai-model-b') { state.aiCompare.modelB = e.target.value; state.aiCompare.verdict = null; }
+      else if (bind === 'ai-judge') state.aiCompare.judge = e.target.value;
       setTimeout(() => renderView(), 0);
     });
     document.addEventListener('input', (e) => {
