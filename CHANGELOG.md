@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed — review package 1c64bce8 follow-up
+- Verified the reported Model-detail `scored` crash is already fixed on current `main`; added an inline-script `node --check` test and CI ESLint `no-undef` so the class of regression is caught before release.
+- Consolidated the embedded Minecraft texture atlas from four identical copies to one and pinned its decoded PNG SHA-256 (3,714 bytes).
+- Re-verified the other P0/P1 claims against current code: vision/render skip tri-state, per-task output budgets, loopback blocking, non-simulated load state, bounded min-speed/watchdog settings, CSP and inert focus handling are already in place.
+
 ### Fixed — repository quality audit
 - Sandbox generation now honours the task timeout: `min_speed` caps the chat request and a timed-out POST is not retried. API and CLI use the same cap.
 - `ModelGate` unloads a wrong-context engine before failing, so a bad instance cannot block every later model with "no free model slot".

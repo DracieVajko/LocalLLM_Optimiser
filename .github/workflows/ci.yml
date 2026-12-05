@@ -112,3 +112,20 @@ jobs:
       - name: UI syntax check
         run: |
           python -c "import glob, subprocess; [subprocess.check_call(['node', '--check', f]) for f in glob.glob('lm_optimizer/ui/static/js/*.js')]"
+      - name: UI inline script lint
+        # The workspace template is one large inline <script>; node --check on
+        # static/js never saw it. ESLint no-undef catches the class of bug that
+        # broke the Model detail page (an undeclared `scored`).
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, pathlib, re
+          html = pathlib.Path("lm_optimizer/ui/templates/workspace.html").read_text(encoding="utf-8")
+          blocks = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S | re.I)
+          target = pathlib.Path(os.environ["RUNNER_TEMP"]) / "workspace_inline.js"
+          target.write_text("\n".join(blocks), encoding="utf-8")
+          print(target)
+          PY
+          npx --yes eslint@8 --no-eslintrc --env browser,es2022 \
+            --parser-options '{"ecmaVersion":2022}' \
+            --rule 'no-undef:error' "$RUNNER_TEMP/workspace_inline.js"
