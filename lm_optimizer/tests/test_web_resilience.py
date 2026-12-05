@@ -934,3 +934,16 @@ class TestConfigDetailRoute:
             if hasattr(r, "path"):
                 paths.add(r.path)
         assert "/api/api/runs/{run_id}/configurations/{config_id}" not in paths
+
+
+class TestAiCompareUi:
+    def test_ai_compare_mode_is_wired(self):
+        from pathlib import Path
+
+        html = (Path(__file__).parent.parent / "ui/templates/workspace.html").read_text(encoding="utf-8")
+        for needle in ("set-compare-mode", "run-ai-compare", "aiCandidateModels",
+                       "renderAiVerdict", "pollAiCompare", "/api/sandbox/ai-compare",
+                       "no_evidence", "overall_task_conflict"):
+            assert needle in html, needle
+        assert "score_mismatch" in html
+        assert "evidence_winner" in html
