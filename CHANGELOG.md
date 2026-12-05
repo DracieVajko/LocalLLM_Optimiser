@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added — AI compare mode
+- Compare two models across all sandbox tests (or all runs) with a two-pass blind AI judge: per-task verdicts first, then an overall synthesis.
+- The judge receives both scores and output excerpts, anonymized as Candidate A/B; it cannot be one of the candidates and never sees model identity, size, speed or history.
+- Every non-tie verdict must quote the supplied output verbatim; quotes are validated, hard gates (critical failure or no viewable output) override the judge, and score/output/judge conflicts are shown explicitly.
+- Background API jobs (`POST/GET /api/sandbox/ai-compare`) with progress polling and a JSONL verdict log; the workspace Compare view has a dedicated AI mode with a per-task conflict table.
+- Scoring rubric version is unchanged; this only adds a judge over existing results.
+
 ### Fixed — sandbox verdicts, reasoning leaks and security rubric
 - A sandbox result is a pass only with a non-empty, viewable artifact. Pruned, empty and sidecar-only runs are downgraded to failed/not measured in the API and the UI; the audit of 167 latest rows downgraded 31 stored successes that had no surviving primary artifact.
 - Audit sidecars (`model_output.txt`, `thinking.log`, `debug.json`) are excluded from scoring. `research_synthesis` now declares `output.txt`; previously `artifacts=()` let sidecars and `debug.json` satisfy checks, which is how a reasoning-only Inkling reply scored 1.0.
