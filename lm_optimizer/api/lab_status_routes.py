@@ -30,6 +30,8 @@ def _backend_url(provider: str) -> str:
         return settings_repo.get("ollama_url", config.ollama_base_url)
     if provider == "llama-cpp":
         return settings_repo.get("llamacpp_url", config.llamacpp_base_url)
+    if provider == "unsloth":
+        return settings_repo.get("unsloth_url", config.unsloth_base_url)
     return settings_repo.get("lm_studio_url", "http://127.0.0.1:1234")
 
 
@@ -104,6 +106,12 @@ def reprobe_endpoints() -> dict:
             "url": settings_repo.get("llamacpp_url", config.llamacpp_base_url),
             "status": _check(settings_repo.get("llamacpp_url", config.llamacpp_base_url), "/health"),
             "active": active == "llama-cpp",
+        },
+        {
+            "name": "Unsloth",
+            "url": settings_repo.get("unsloth_url", config.unsloth_base_url),
+            "status": _check(settings_repo.get("unsloth_url", config.unsloth_base_url), "/v1/models"),
+            "active": active == "unsloth",
         },
         {
             "name": "Image endpoint",

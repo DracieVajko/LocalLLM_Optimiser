@@ -223,3 +223,43 @@ def test_workspace_settings_expose_unsloth():
     assert 'id="st-unsloth-key"' in html
     assert '<option value="unsloth"' in html
     assert "unsloth_url:" in html
+
+
+# --- lab status endpoints --------------------------------------------------
+
+
+def test_lab_status_backend_url_uses_unsloth_setting(monkeypatch):
+    from lm_optimizer.api import lab_status_routes
+
+    monkeypatch.setattr(
+        lab_status_routes.settings_repo,
+        "get",
+        lambda key, default=None: (
+            "http://127.0.0.1:9999" if key == "unsloth_url" else default
+        ),
+    )
+
+    assert lab_status_routes._backend_url("unsloth") == "http://127.0.0.1:9999"
+
+
+def test_reprobe_lists_the_unsloth_endpoint(monkeypatch):
+    from lm_optimizer.api import lab_status_routes
+
+    values = {
+        "provider_override": "unsloth",
+        "unsloth_url": "http://127.0.0.1:9999",
+    }
+    monkeypatch.setattr(
+        lab_status_routes.settings_repo,
+        "get",
+        lambda key, default=None: values.get(key, default),
+    )
+    monkeypatch.setattr(lab_status_routes, "_check", lambda url, path="": "online")
+
+    payload = lab_status_routes.reprobe_endpoints()
+
+    card = next(e for e in payload["endpoints"] if e["name"] == "Unsloth")
+    assert card["url"] == "http://127.0.0.1:9999"
+    assert card["status"] == "online"
+    assert card["active"] is True
+
