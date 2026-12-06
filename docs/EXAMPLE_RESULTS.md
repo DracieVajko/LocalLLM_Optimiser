@@ -6,7 +6,8 @@ They are examples of what the tooling produces, not marketing claims.
 
 ## Current verification snapshot (2026-12-06)
 
-- `python -m pytest -q`: **2066 passed, 2 deselected**.
+- `python -m pytest -q`: **2094 passed, 2 deselected** (after the score audit,
+  ladder API/view, unified components and personal-winner button).
 - `python -m ruff check --select F401,F811,F821 lm_optimizer tests`: clean.
 - Most recent full CI before this documentation pass: run `47510201212`,
   green on Ubuntu, macOS and Windows, including the inline workspace-script
@@ -34,6 +35,19 @@ API recorded every field the UI now expects:
 The reasoning-off call recorded 2.33 s generation and 0 thinking characters.
 This confirms the metrics are captured for failed runs too, not only for
 passes.
+
+### Score audit and LM Studio apply (2026-12-06)
+
+- `docs/audits/score-audit-2026-12-06.md` cross-checked all 272 stored sandbox
+  rows against their artefacts: 67 high-outlier-unviewable, 16
+  low-outlier-with-substantive-output and 80 pruned-but-scored findings (per
+  score kind), 0 code-fix findings. No history row was rewritten.
+- `docs/audits/lmstudio-apply-2026-12-06.md` records the six installed models
+  whose audited winners were written into LM Studio load defaults, with
+  backups and read-back verification. Qwythos is capped at 32768 (64K recall
+  failed); gpt-oss is applied at quality 0.900 as an explicit override.
+- Ladder view: read-only, fed by `/api/lab/ladder`; new measurements stay on
+  the header New run button.
 
 ## Historical reference run (2026-10-25/26)
 
