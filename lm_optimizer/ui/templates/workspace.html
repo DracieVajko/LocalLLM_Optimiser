@@ -299,7 +299,8 @@ pre { font-family: var(--font-mono); }
 }
 
 .content { width: 100%; max-width: 1480px; margin-inline: auto; padding: var(--space-8) var(--space-8) var(--space-12); }
-.view { display: grid; gap: var(--space-6); animation: view-in var(--motion-base) var(--ease-standard) both; }
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); animation: view-in var(--motion-base) var(--ease-standard) both; }
+.view > * { min-width: 0; }
 @keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
 .eyebrow { color: var(--meta); font-family: var(--font-mono); font-size: var(--text-tiny); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
@@ -600,7 +601,7 @@ tbody tr:hover { background: var(--surface-warm); }
 .toast.is-error .od-icon { color: var(--danger); }
 
 @media (max-width: 1180px) {
-  .charts-grid { grid-template-columns: 1fr; }
+  .charts-grid { grid-template-columns: minmax(0, 1fr); }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .snapshot { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .snapshot-item:nth-child(3) { border-right: 0; }
@@ -619,9 +620,23 @@ tbody tr:hover { background: var(--surface-warm); }
   .sandbox-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
+  .topbar { gap: var(--space-2); padding-inline: var(--space-3); }
+  .topbar-actions { gap: var(--space-1); }
   .topbar-actions .search-trigger span { display: none; }
   .search-trigger { padding-inline: var(--space-3); }
-  .snapshot, .kpi-grid, .system-grid, .compare-cards, .diff, .compare-pickers { grid-template-columns: 1fr; }
+  /* Keep the current page name, drop the breadcrumb prefix, and let it
+     truncate instead of pushing the actions off-screen at 390px. */
+  .crumb span:first-child, .crumb-sep { display: none; }
+  .crumb { min-width: 0; }
+  .crumb strong { display: block; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The icon stays and keeps its aria-label; the label costs 74px. */
+  #new-run-btn span { display: none; }
+  #new-run-btn { padding-inline: var(--space-2); }
+  /* A select's min-content width is its longest option; without this the
+     Overview toolbar forces the whole content column to 472px at 390px. */
+  .toolbar { flex-wrap: wrap; }
+  .toolbar .field-select { min-width: 0; max-width: 100%; flex: 1 1 140px; }
+  .snapshot, .kpi-grid, .system-grid, .compare-cards, .diff, .compare-pickers { grid-template-columns: minmax(0, 1fr); }
   .snapshot-item { border-right: 0; border-bottom: 1px solid var(--border-soft); }
   .snapshot-item:last-child { border-bottom: 0; }
   .donut-wrap { grid-template-columns: 1fr; justify-items: center; }
@@ -705,7 +720,7 @@ body.has-compare .content { padding-bottom: 120px; }
 .update-result a { color: var(--accent); }
 @media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
-  .kpi-grid { grid-template-columns: 1fr 1fr; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .artifact-card-big { grid-template-columns: 40px minmax(0, 1fr); }
   .artifact-actions { grid-column: 1 / -1; }
   .form-grid { grid-template-columns: 1fr; }
