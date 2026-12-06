@@ -46,7 +46,7 @@ def _write_markdown(directory, *, chosen_ctx=131072, peak=46.0, chosen=12.3, los
     )
 
 
-def _write_picks(directory, *, chosen_ctx=65536, model=MODEL):
+def _write_picks(directory, *, chosen_ctx=65536, loss=56.5, model=MODEL):
     (directory / "ladder_picks.json").write_text(
         json.dumps(
             {
@@ -56,7 +56,7 @@ def _write_picks(directory, *, chosen_ctx=65536, model=MODEL):
                         "chosen_ctx": chosen_ctx,
                         "peak_tok_s": 46.0,
                         "chosen_tok_s": 20.0,
-                        "loss_pct": 56.5,
+                        "loss_pct": loss,
                     }
                 ]
             },
@@ -144,6 +144,33 @@ def test_ladder_recall_failure_caps_context(client, monkeypatch, tmp_path):
     assert model["chosen_ctx"] == 32768
     assert model["recall"] == {"status": "fail", "rung": 65536}
     assert model["chosen_tok_s"] == 24.0
+
+
+def test_ladder_recall_failure_can_only_lower_the_chosen_context(
+    client, monkeypatch, tmp_path
+):
+    # Real qwen3.8-9b-distill evidence: Markdown chose 7168 and retrieval FAILed
+    # at 131072 while a 118272 rung existed. The FAIL cap must never raise the
+    # chosen context above what the speed rule chose.
+    directory = _results_dir(tmp_path, monkeypatch)
+    _write_markdown(directory, chosen_ctx=7168)
+    _write_explorer(
+        directory,
+        [
+            (4096, 30.0, "PASS", None),
+            (7168, 25.0, "PASS", None),
+            (118272, 8.0, "PASS", None),
+            (131072, 7.0, "PASS", False),
+        ],
+    )
+
+    r = client.get("/api/lab/ladder")
+
+    assert r.status_code == 200, r.text
+    model = r.json()["models"][0]
+    assert model["recall"] == {"status": "fail", "rung": 131072}
+    assert model["chosen_ctx"] == 7168
+    assert model["chosen_tok_s"] == 25.0
 
 
 def test_ladder_untested_recall_is_warning_not_cap(client, monkeypatch, tmp_path):
@@ -243,6 +270,34 @@ def test_ladder_falls_back_to_picks_when_markdown_has_no_row(client, monkeypatch
     model = r.json()["models"][0]
     assert model["chosen_ctx"] == 65536
     assert model["source"] == "ladder_picks.json"
+
+
+def test_ladder_markdown_reads_the_real_loss_vs_peak_header(client, monkeypatch, tmp_path):
+    # The real ladder_contexts.md header is "Loss vs peak", normalised to
+    # "lossvspeak"; without the alias every real row reported a null loss.
+    directory = _results_dir(tmp_path, monkeypatch)
+    (directory / "ladder_contexts.md").write_text(
+        "| model | chosen_ctx | peak_tok_s | chosen_tok_s | Loss vs peak |\n"
+        "| --- | ---: | ---: | ---: | ---: |\n"
+        f"| {MODEL} | 131072 | 46.0 | 12.3 | 73.3 |\n",
+        encoding="utf-8",
+    )
+
+    r = client.get("/api/lab/ladder")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["models"][0]["loss_pct"] == 73.3
+
+
+def test_ladder_picks_keeps_a_genuine_zero_loss(client, monkeypatch, tmp_path):
+    # A 0.0 loss is real evidence; `or` would collapse it to None.
+    directory = _results_dir(tmp_path, monkeypatch)
+    _write_picks(directory, loss=0.0)
+
+    r = client.get("/api/lab/ladder")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["models"][0]["loss_pct"] == 0.0
 
 
 def test_ladder_uses_newest_markdown_row_for_a_model(client, monkeypatch, tmp_path):

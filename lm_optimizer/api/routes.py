@@ -3415,7 +3415,7 @@ _LADDER_CTX_KEYS = {
 }
 _LADDER_PEAK_KEYS = {"peak", "peaktoks", "peakgenerationtoks"}
 _LADDER_CHOSEN_KEYS = {"chosentoks", "toks", "generationtoks"}
-_LADDER_LOSS_KEYS = {"loss", "losspct", "losspercent"}
+_LADDER_LOSS_KEYS = {"loss", "losspct", "losspercent", "lossvspeak"}
 _LADDER_LOG_GLOB = "ctx_*.log"
 
 # Real ladder runs are kept as plain logs, e.g. "  4096  PASS  9.5 tok/s"
@@ -3540,7 +3540,9 @@ def _ladder_picks_records(directory: Path) -> dict[str, dict[str, Any]]:
             "chosen_tok_s": _ladder_float(
                 item.get("chosen_tok_s") or item.get("chosen_tps") or item.get("tok_s")
             ),
-            "loss_pct": _ladder_float(item.get("loss_pct") or item.get("loss")),
+            "loss_pct": _ladder_float(
+                item["loss_pct"] if item.get("loss_pct") is not None else item.get("loss")
+            ),
             # The historical picks file names the log that holds this ladder.
             "log": item.get("log"),
             "source": item.get("source") or _LADDER_PICKS,
@@ -3691,7 +3693,7 @@ def _ladder_capped_ctx(chosen_ctx: int | None, rungs: list[dict], recall: dict) 
         return chosen_ctx
     if recall["status"] == "fail":
         below = sorted({rung["ctx"] for rung in rungs if rung["ctx"] < recall["rung"]})
-        return below[-1] if below else chosen_ctx
+        return min(chosen_ctx, below[-1]) if below else chosen_ctx
     return min(chosen_ctx, recall["rung"])
 
 
