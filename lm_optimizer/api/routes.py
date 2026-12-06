@@ -2,6 +2,8 @@
 
 import asyncio
 
+import json
+import re
 import sqlite3
 import threading
 import time
@@ -3399,6 +3401,285 @@ def lab_sandbox_tasks() -> dict[str, Any]:
             for task in SANDBOX_TASKS.values()
         ]
     }
+
+
+# Ladder evidence lives in the gitignored results/ tree. The path is a module
+# constant so API tests can redirect it to an isolated tmp_path fixture.
+_LADDER_RESULTS_DIR = Path("results")
+_LADDER_MARKDOWN = "ladder_contexts.md"
+_LADDER_PICKS = "ladder_picks.json"
+
+_LADDER_MODEL_KEYS = {"model", "modelid", "models"}
+_LADDER_CTX_KEYS = {
+    "chosenctx", "ctx", "context", "contextlength", "chosencontext", "chosencontextlength",
+}
+_LADDER_PEAK_KEYS = {"peak", "peaktoks", "peakgenerationtoks"}
+_LADDER_CHOSEN_KEYS = {"chosentoks", "toks", "generationtoks"}
+_LADDER_LOSS_KEYS = {"loss", "losspct", "losspercent"}
+
+
+def _ladder_key(text: Any) -> str:
+    """Normalise a markdown header cell for forgiving column matching."""
+    return re.sub(r"[^a-z0-9]", "", str(text).strip().lower())
+
+
+def _ladder_float(value: Any) -> float | None:
+    """First number in a cell, or None. Tolerates '46.0 tok/s', '18%', 'n/a'."""
+    if value is None or isinstance(value, bool):
+        return None
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value))
+    return float(match.group()) if match else None
+
+
+def _ladder_int(value: Any) -> int | None:
+    number = _ladder_float(value)
+    return int(number) if number is not None else None
+
+
+def _ladder_first(row: dict[str, str], keys: set[str]) -> Any:
+    for key in keys:
+        value = row.get(key)
+        if value is not None and str(value).strip():
+            return value
+    return None
+
+
+def _ladder_markdown_records(directory: Path) -> dict[str, dict[str, Any]]:
+    """Newest ladder_contexts.md row per model (last row for that model wins)."""
+    path = directory / _LADDER_MARKDOWN
+    if not path.is_file():
+        return {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+
+    records: dict[str, dict[str, Any]] = {}
+    columns: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        keys = [_ladder_key(cell) for cell in cells]
+        if not keys or all(set(key) <= set("-: ") for key in keys):
+            continue  # markdown separator row
+        if any(key in _LADDER_MODEL_KEYS for key in keys) and any(
+            key in _LADDER_CTX_KEYS for key in keys
+        ):
+            columns = keys
+            continue
+        if not columns:
+            continue
+        row = dict(zip(columns, cells))
+        model = _ladder_first(row, _LADDER_MODEL_KEYS)
+        if not model:
+            continue
+        records[str(model).strip()] = {
+            "chosen_ctx": _ladder_int(_ladder_first(row, _LADDER_CTX_KEYS)),
+            "peak_tok_s": _ladder_float(_ladder_first(row, _LADDER_PEAK_KEYS)),
+            "chosen_tok_s": _ladder_float(_ladder_first(row, _LADDER_CHOSEN_KEYS)),
+            "loss_pct": _ladder_float(_ladder_first(row, _LADDER_LOSS_KEYS)),
+            "source": _ladder_first(row, {"source"}) or _LADDER_MARKDOWN,
+        }
+    return records
+
+
+def _ladder_picks_records(directory: Path) -> dict[str, dict[str, Any]]:
+    """Historical ladder_picks.json, used only when Markdown has no row."""
+    path = directory / _LADDER_PICKS
+    if not path.is_file():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+
+    if isinstance(payload, dict):
+        models = payload.get("models")
+        candidates = (
+            models
+            if isinstance(models, list)
+            else [
+                {"model": key, **(value if isinstance(value, dict) else {})}
+                for key, value in payload.items()
+            ]
+        )
+    elif isinstance(payload, list):
+        candidates = payload
+    else:
+        return {}
+
+    records: dict[str, dict[str, Any]] = {}
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        model = item.get("model") or item.get("model_id")
+        if not model:
+            continue
+        records[str(model).strip()] = {
+            "chosen_ctx": _ladder_int(item.get("chosen_ctx") or item.get("ctx")),
+            "peak_tok_s": _ladder_float(item.get("peak_tok_s") or item.get("peak")),
+            "chosen_tok_s": _ladder_float(item.get("chosen_tok_s") or item.get("tok_s")),
+            "loss_pct": _ladder_float(item.get("loss_pct") or item.get("loss")),
+            "source": item.get("source") or _LADDER_PICKS,
+        }
+    return records
+
+
+def _ladder_explorer(directory: Path, model: str) -> tuple[list[dict], dict]:
+    """Rung values and recall evidence from the model's context-explorer report."""
+    empty = {"status": "untested", "rung": None}
+    name = str(model).replace("/", "_").replace(":", "_")
+    path = directory / f"context-explorer-{name}.json"
+    if not path.is_file():
+        return [], empty
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return [], empty
+    if not isinstance(payload, dict) or not isinstance(payload.get("points"), list):
+        return [], empty
+
+    rungs: list[dict] = []
+    passing: list[int] = []
+    failing: list[int] = []
+    for point in payload["points"]:
+        if not isinstance(point, dict):
+            continue
+        ctx = _ladder_int(point.get("ctx"))
+        if ctx is None or ctx <= 0:
+            continue
+        rungs.append(
+            {
+                "ctx": ctx,
+                "tok_s": _ladder_float(point.get("median_tok_s")),
+                "status": str(point.get("verdict") or "UNKNOWN"),
+            }
+        )
+        retrieval = point.get("retrieval_passed")
+        if isinstance(retrieval, str):
+            text = retrieval.strip().lower()
+            retrieval = (
+                True if text in ("true", "pass", "passed", "yes")
+                else False if text in ("false", "fail", "failed", "no")
+                else None
+            )
+        if retrieval is True:
+            passing.append(ctx)
+        elif retrieval is False:
+            failing.append(ctx)
+
+    rungs.sort(key=lambda rung: rung["ctx"])
+    # A failure is the conservative ceiling. With several, the lowest wins;
+    # an explicit PASS caps at the largest rung with passing recall.
+    if failing:
+        recall = {"status": "fail", "rung": min(failing)}
+    elif passing:
+        recall = {"status": "pass", "rung": max(passing)}
+    else:
+        recall = empty
+    return rungs, recall
+
+
+def _ladder_capped_ctx(chosen_ctx: int | None, rungs: list[dict], recall: dict) -> int | None:
+    """Apply the recall cap to the chosen context.
+
+    FAIL at rung N caps at the largest rung below N. If no such rung exists
+    there is no evidence for a lower usable context, so the chosen value is
+    left unchanged and the UI shows the recall warning instead.
+    """
+    if chosen_ctx is None or recall["status"] == "untested":
+        return chosen_ctx
+    if recall["status"] == "fail":
+        below = sorted({rung["ctx"] for rung in rungs if rung["ctx"] < recall["rung"]})
+        return below[-1] if below else chosen_ctx
+    return min(chosen_ctx, recall["rung"])
+
+
+def _ladder_db_evidence(model: str) -> tuple[dict, dict]:
+    """Stable winner and raw-fastest diagnostic from the newest DB run with a winner."""
+    stable = {"tok_s": None, "quality": None, "run_id": None}
+    raw_fastest = {"tok_s": None, "note": ""}
+    try:
+        runs = run_repo.get_by_model(model, 20) or []
+    except Exception:  # a broken DB row must not hide the file-based evidence
+        return stable, raw_fastest
+
+    for run in runs:
+        config_id = getattr(run, "best_config_id", None)
+        if not config_id:
+            continue
+        try:
+            best = config_repo.get(str(config_id))
+        except Exception:
+            best = None
+        tok_s = None
+        quality = None
+        if best is not None:
+            try:
+                tok_s = _ladder_float(best.get_avg_generation_tok_s())
+            except Exception:
+                tok_s = None
+            if tok_s == 0.0:  # no successful measurements, not a 0 tok/s winner
+                tok_s = None
+            score = getattr(best, "quality_score", None)
+            if score is not None:
+                quality = _ladder_float(getattr(score, "overall", None))
+        stable = {
+            "tok_s": tok_s,
+            "quality": quality,
+            "run_id": str(getattr(run, "id", "")) or None,
+        }
+        floor = (getattr(run, "search_space", None) or {}).get("speed_floor") or {}
+        fastest = _ladder_float(floor.get("fastest_tok_s")) if isinstance(floor, dict) else None
+        # The diagnostic fastest candidate has no quality verdict: never show
+        # it as the model's headline speed.
+        raw_fastest = {"tok_s": fastest, "note": "quality N/A" if fastest is not None else ""}
+        return stable, raw_fastest
+    return stable, raw_fastest
+
+
+@router.get("/lab/ladder")
+def lab_ladder() -> dict[str, Any]:
+    """Structured ladder evidence for the read-only WebUI view.
+
+    Source authority: ``ladder_contexts.md`` is newest and wins for the chosen
+    context; ``ladder_picks.json`` is a historical fallback; the
+    ``context-explorer-*.json`` files supply rung values and recall evidence
+    only. Every value is evidence-backed: unknown numbers stay null.
+    """
+    directory = Path(_LADDER_RESULTS_DIR)
+    markdown = _ladder_markdown_records(directory)
+    picks = _ladder_picks_records(directory)
+
+    models: list[dict[str, Any]] = []
+    for model in sorted(set(markdown) | set(picks)):
+        evidence = markdown.get(model) or picks[model]
+        rungs, recall = _ladder_explorer(directory, model)
+        chosen_ctx = _ladder_capped_ctx(evidence.get("chosen_ctx"), rungs, recall)
+        chosen_tok_s = next((r["tok_s"] for r in rungs if r["ctx"] == chosen_ctx), None)
+        if chosen_tok_s is None:
+            chosen_tok_s = evidence.get("chosen_tok_s")
+        peak = evidence.get("peak_tok_s")
+        if peak is None:
+            peak = max((r["tok_s"] for r in rungs if r["tok_s"] is not None), default=None)
+        stable, raw_fastest = _ladder_db_evidence(model)
+        models.append(
+            {
+                "model": model,
+                "chosen_ctx": chosen_ctx,
+                "peak_tok_s": peak,
+                "chosen_tok_s": chosen_tok_s,
+                "loss_pct": evidence.get("loss_pct"),
+                "source": evidence.get("source") or "unknown",
+                "rungs": rungs,
+                "recall": recall,
+                "stable": stable,
+                "raw_fastest": raw_fastest,
+            }
+        )
+    return {"models": models}
 
 
 def _parse_min_speed(payload: dict[str, Any]) -> float:
