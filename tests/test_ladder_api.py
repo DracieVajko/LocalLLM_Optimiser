@@ -284,3 +284,103 @@ def test_ladder_ignores_malformed_source_files(client, monkeypatch, tmp_path):
     assert model["chosen_ctx"] == 131072
     assert model["rungs"] == []
     assert model["recall"] == {"status": "untested", "rung": None}
+
+
+QWYTHOS = "qwythos-9b-claude-mythos-5-1m"
+
+
+def _write_log(directory, name, text):
+    (directory / name).write_text(text, encoding="utf-8")
+
+
+def test_ladder_log_rungs_and_retrieval_fail_cap_qwythos(client, monkeypatch, tmp_path):
+    """A ctx_<model>.log supplies rungs and caps the Markdown chosen context.
+
+    Regression for the controller smoke test: Markdown said 131072, and with
+    no explorer JSON the model came back with rungs=[] and recall=untested.
+    """
+    directory = _results_dir(tmp_path, monkeypatch)
+    _write_markdown(directory, model=QWYTHOS)
+    _write_log(
+        directory,
+        f"ctx_{QWYTHOS}.log",
+        "Context ladder: qwythos\n"
+        "  4096     PASS            9.5 tok/s\n"
+        "  8192     PASS            9.5 tok/s\n"
+        "  16384    PASS            9.3 tok/s\n"
+        "  32768    PASS            9.5 tok/s\n"
+        "  65536    PASS            9.5 tok/s\n"
+        "Retrieval: FAIL (key VERDIGEN-8412)\n",
+    )
+
+    r = client.get("/api/lab/ladder")
+
+    assert r.status_code == 200, r.text
+    model = r.json()["models"][0]
+    assert model["model"] == QWYTHOS
+    assert model["source"] == "ladder_contexts.md"
+    assert model["recall"] == {"status": "fail", "rung": 65536}
+    assert model["chosen_ctx"] == 32768
+    assert model["chosen_tok_s"] == 9.5
+    assert model["rungs"] == [
+        {"ctx": 4096, "tok_s": 9.5, "status": "PASS"},
+        {"ctx": 8192, "tok_s": 9.5, "status": "PASS"},
+        {"ctx": 16384, "tok_s": 9.3, "status": "PASS"},
+        {"ctx": 32768, "tok_s": 9.5, "status": "PASS"},
+        {"ctx": 65536, "tok_s": 9.5, "status": "PASS"},
+    ]
+
+
+def test_ladder_logs_named_by_picks_cover_qwythos_131072(client, monkeypatch, tmp_path):
+    """Real-shaped logs: picks points at one log, a second adds the top rung."""
+    directory = _results_dir(tmp_path, monkeypatch)
+    _write_markdown(directory, model=QWYTHOS, peak=9.5, chosen=9.5, loss=2.1)
+    (directory / "ladder_picks.json").write_text(
+        json.dumps(
+            [
+                {
+                    "model": QWYTHOS,
+                    "chosen": 65536,
+                    "peak": 9.5,
+                    "chosen_tps": 9.5,
+                    "loss_pct": 0.0,
+                    "rows": [
+                        {"ctx": ctx, "ok": True, "tok_s": tok}
+                        for ctx, tok in (
+                            (4096, 9.5), (8192, 9.5), (16384, 9.3),
+                            (32768, 9.5), (65536, 9.5),
+                        )
+                    ],
+                    "log": "results\\ctx_morning2_qwythos2.log",
+                }
+            ],
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    _write_log(
+        directory,
+        "ctx_morning2_qwythos2.log",
+        "  4096     PASS            9.5 tok/s\n"
+        "  8192     PASS            9.5 tok/s\n"
+        "  16384    PASS            9.3 tok/s\n"
+        "  32768    PASS            9.5 tok/s\n"
+        "  65536    PASS            9.5 tok/s\n"
+        "Retrieval: FAIL (key VERDIGEN-8412)\n",
+    )
+    _write_log(
+        directory,
+        "ctx_morning3_qwythos_131072.log",
+        "  131072   PASS            9.3 tok/s\n",
+    )
+
+    r = client.get("/api/lab/ladder")
+
+    assert r.status_code == 200, r.text
+    model = r.json()["models"][0]
+    assert model["recall"] == {"status": "fail", "rung": 65536}
+    assert model["chosen_ctx"] == 32768
+    assert [rung["ctx"] for rung in model["rungs"]] == [
+        4096, 8192, 16384, 32768, 65536, 131072
+    ]
+    assert model["peak_tok_s"] == 9.5

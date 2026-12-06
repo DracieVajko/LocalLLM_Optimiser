@@ -3416,6 +3416,21 @@ _LADDER_CTX_KEYS = {
 _LADDER_PEAK_KEYS = {"peak", "peaktoks", "peakgenerationtoks"}
 _LADDER_CHOSEN_KEYS = {"chosentoks", "toks", "generationtoks"}
 _LADDER_LOSS_KEYS = {"loss", "losspct", "losspercent"}
+_LADDER_LOG_GLOB = "ctx_*.log"
+
+# Real ladder runs are kept as plain logs, e.g. "  4096  PASS  9.5 tok/s"
+# followed by "Retrieval: FAIL (key VERDIGEN-8412)".
+_LADDER_LOG_RUNG = re.compile(
+    r"^\s*(?:ctx\s+)?(\d{3,})\s+(PASS|BORDERLINE|FAIL[A-Z_]*)\s+"
+    r"([0-9]+(?:\.[0-9]+)?)\s*(?:tok/s|tps)?",
+    re.IGNORECASE,
+)
+_LADDER_LOG_RETRIEVAL = re.compile(r"retrieval\s*[:=]?\s*(PASS|FAIL)\b", re.IGNORECASE)
+
+
+def _ladder_sanitize(model: str) -> str:
+    """Filename form used by the CLI for context-explorer and ctx logs."""
+    return str(model).replace("/", "_").replace(":", "_")
 
 
 def _ladder_key(text: Any) -> str:
@@ -3518,10 +3533,16 @@ def _ladder_picks_records(directory: Path) -> dict[str, dict[str, Any]]:
         if not model:
             continue
         records[str(model).strip()] = {
-            "chosen_ctx": _ladder_int(item.get("chosen_ctx") or item.get("ctx")),
+            "chosen_ctx": _ladder_int(
+                item.get("chosen_ctx") or item.get("chosen") or item.get("ctx")
+            ),
             "peak_tok_s": _ladder_float(item.get("peak_tok_s") or item.get("peak")),
-            "chosen_tok_s": _ladder_float(item.get("chosen_tok_s") or item.get("tok_s")),
+            "chosen_tok_s": _ladder_float(
+                item.get("chosen_tok_s") or item.get("chosen_tps") or item.get("tok_s")
+            ),
             "loss_pct": _ladder_float(item.get("loss_pct") or item.get("loss")),
+            # The historical picks file names the log that holds this ladder.
+            "log": item.get("log"),
             "source": item.get("source") or _LADDER_PICKS,
         }
     return records
@@ -3530,8 +3551,7 @@ def _ladder_picks_records(directory: Path) -> dict[str, dict[str, Any]]:
 def _ladder_explorer(directory: Path, model: str) -> tuple[list[dict], dict]:
     """Rung values and recall evidence from the model's context-explorer report."""
     empty = {"status": "untested", "rung": None}
-    name = str(model).replace("/", "_").replace(":", "_")
-    path = directory / f"context-explorer-{name}.json"
+    path = directory / f"context-explorer-{_ladder_sanitize(model)}.json"
     if not path.is_file():
         return [], empty
     try:
@@ -3580,6 +3600,84 @@ def _ladder_explorer(directory: Path, model: str) -> tuple[list[dict], dict]:
     else:
         recall = empty
     return rungs, recall
+
+
+def _ladder_log_paths(directory: Path, model: str, picks: dict | None) -> list[Path]:
+    """Locate ctx_*.log evidence for one model.
+
+    The historical picks file names the primary log; the CLI also writes
+    ``ctx_<model>.log``. A second log (e.g. the 131072 rung) is attributed by
+    a model key in its filename, such as ``ctx_morning3_qwythos_131072.log``.
+    """
+    names: set[str] = set()
+    explicit = (picks or {}).get("log")
+    if explicit:
+        names.add(Path(str(explicit).replace("\\", "/")).name)
+    names.add(f"ctx_{model}.log")
+    names.add(f"ctx_{_ladder_sanitize(model)}.log")
+
+    last = str(model).split("/")[-1]
+    keys = [last, re.split(r"[-_:]", last)[0]]
+    for path in directory.glob(_LADDER_LOG_GLOB):
+        stem = path.stem.lower()
+        if any(len(key) >= 4 and key.lower() in stem for key in keys):
+            names.add(path.name)
+
+    return [directory / name for name in sorted(names) if (directory / name).is_file()]
+
+
+def _ladder_logs_evidence(
+    directory: Path, model: str, picks: dict | None
+) -> tuple[list[dict], dict]:
+    """Rungs and recall verdicts from ctx_*.log files (JSON-free fallback).
+
+    A ``Retrieval: FAIL`` line belongs to the largest rung measured before
+    that line; the cap is then the largest rung strictly below it.
+    """
+    by_ctx: dict[int, dict] = {}
+    passing: list[int] = []
+    failing: list[int] = []
+
+    for path in _ladder_log_paths(directory, model, picks):
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as handle:
+                lines = handle.readlines()
+        except OSError:
+            continue
+
+        seen: list[int] = []
+        pending: list[str] = []
+        for line in lines:
+            rung = _LADDER_LOG_RUNG.match(line)
+            if rung:
+                ctx = int(rung.group(1))
+                seen.append(ctx)
+                by_ctx[ctx] = {
+                    "ctx": ctx,
+                    "tok_s": _ladder_float(rung.group(3)),
+                    "status": rung.group(2).upper(),
+                }
+            retrieval = _LADDER_LOG_RETRIEVAL.search(line)
+            if retrieval:
+                verdict = retrieval.group(1).upper()
+                at = max(seen, default=None)
+                if at is None:
+                    pending.append(verdict)  # resolve after the rungs are known
+                elif verdict == "FAIL":
+                    failing.append(at)
+                else:
+                    passing.append(at)
+        final = max(seen, default=None)
+        for verdict in pending:
+            if final is not None:
+                (failing if verdict == "FAIL" else passing).append(final)
+
+    recall = (
+        {"status": "fail", "rung": min(failing)} if failing
+        else {"status": "pass", "rung": max(passing)} if passing
+        else {"status": "untested", "rung": None}
+    )
+    return [by_ctx[ctx] for ctx in sorted(by_ctx)], recall
 
 
 def _ladder_capped_ctx(chosen_ctx: int | None, rungs: list[dict], recall: dict) -> int | None:
@@ -3647,7 +3745,9 @@ def lab_ladder() -> dict[str, Any]:
     Source authority: ``ladder_contexts.md`` is newest and wins for the chosen
     context; ``ladder_picks.json`` is a historical fallback; the
     ``context-explorer-*.json`` files supply rung values and recall evidence
-    only. Every value is evidence-backed: unknown numbers stay null.
+    when present. ``ctx_*.log`` files fill the gap when a model has no
+    explorer JSON (as with Qwythos). Every value is evidence-backed: unknown
+    numbers stay null.
     """
     directory = Path(_LADDER_RESULTS_DIR)
     markdown = _ladder_markdown_records(directory)
@@ -3657,6 +3757,11 @@ def lab_ladder() -> dict[str, Any]:
     for model in sorted(set(markdown) | set(picks)):
         evidence = markdown.get(model) or picks[model]
         rungs, recall = _ladder_explorer(directory, model)
+        log_rungs, log_recall = _ladder_logs_evidence(directory, model, picks.get(model))
+        if not rungs:
+            rungs = log_rungs
+        if recall["status"] == "untested" and log_recall["status"] != "untested":
+            recall = log_recall
         chosen_ctx = _ladder_capped_ctx(evidence.get("chosen_ctx"), rungs, recall)
         chosen_tok_s = next((r["tok_s"] for r in rungs if r["ctx"] == chosen_ctx), None)
         if chosen_tok_s is None:
