@@ -1566,6 +1566,14 @@ class RepairAttempt:
     #: Decode speed and estimated prefill speed for this attempt.
     generation_tok_s: float | None = None
     prefill_tok_s: float | None = None
+    #: Time spent inside the model call (excludes materialise/execute checks).
+    generate_s: float | None = None
+    #: Server-reported timing/token counters for this attempt.
+    ttft_s: float | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    #: Size of the model's separate thinking/reasoning channel.
+    thinking_chars: int = 0
     #: Names of the checks that failed on this attempt (with detail).
     failing_checks: list[str] = field(default_factory=list)
     #: What the model is told for the NEXT attempt.
@@ -1947,6 +1955,14 @@ class SandboxResult:
     generation_tok_s: float | None = None
     prefill_tok_s: float | None = None
     load_s: float | None = None
+    #: Total time spent in model calls across all attempts.
+    generate_s: float | None = None
+    #: Server-reported timing/token counters for the latest attempt.
+    ttft_s: float | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    #: Total size of the model's separate thinking/reasoning channel.
+    thinking_chars: int = 0
     #: ``measured`` when the model produced output that was scored; ``not_measured``
     #: when generation failed or returned nothing, so a 0.0 must not be read as a
     #: quality result.
@@ -1964,6 +1980,19 @@ class SandboxResult:
             if self.prefill_tok_s is not None
             else getattr(last, "prefill_tok_s", None)
         )
+        generate_s = (
+            self.generate_s
+            if self.generate_s is not None
+            else round(
+                sum(a.generate_s or 0.0 for a in self.attempts),
+                2,
+            )
+        )
+        thinking_chars = (
+            self.thinking_chars
+            if self.thinking_chars
+            else sum(a.thinking_chars or 0 for a in self.attempts)
+        )
         return {
             "task_id": self.task_id,
             "status": self.status,
@@ -1975,6 +2004,11 @@ class SandboxResult:
             "generation_tok_s": generation,
             "prefill_tok_s": prefill,
             "load_s": self.load_s,
+            "generate_s": generate_s,
+            "ttft_s": self.ttft_s if self.ttft_s is not None else getattr(last, "ttft_s", None),
+            "prompt_tokens": self.prompt_tokens if self.prompt_tokens is not None else getattr(last, "prompt_tokens", None),
+            "completion_tokens": self.completion_tokens if self.completion_tokens is not None else getattr(last, "completion_tokens", None),
+            "thinking_chars": thinking_chars,
             "attempts": [
                 {
                     "attempt": a.attempt,
@@ -1984,6 +2018,11 @@ class SandboxResult:
                     "duration_s": round(a.duration_s, 1),
                     "generation_tok_s": a.generation_tok_s,
                     "prefill_tok_s": a.prefill_tok_s,
+                    "generate_s": a.generate_s,
+                    "ttft_s": a.ttft_s,
+                    "prompt_tokens": a.prompt_tokens,
+                    "completion_tokens": a.completion_tokens,
+                    "thinking_chars": a.thinking_chars,
                     "failing_checks": list(a.failing_checks),
                 }
                 for a in self.attempts

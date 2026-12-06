@@ -418,6 +418,13 @@ class LMStudioClient:
 
         for item in items:
             quant = item.get("quantization") or {}
+            capabilities = item.get("capabilities")
+            supports_vision = (
+                capabilities.get("vision")
+                if isinstance(capabilities, dict)
+                and isinstance(capabilities.get("vision"), bool)
+                else None
+            )
             # The LM Studio load endpoint accepts the KEY (publisher/model),
             # not the "@quant" variant id: probe confirmed 200 for
             # "qwen/qwen3-coder-30b" and 404 for "...@q4_k_m". `id` is
@@ -438,6 +445,7 @@ class LMStudioClient:
                 model_type=item.get("type"),
                 key=lm_key,
                 selected_variant=selected_variant,
+                supports_vision=supports_vision,
                 file_hash=self._compute_file_hash(item) if os.environ.get("COMPUTE_MODEL_HASHES") else None,
             )
             models.append(model)

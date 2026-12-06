@@ -3525,6 +3525,26 @@ async def _run_sandbox_job(
 
         client = await get_lm_client(echo_probe=False)
 
+        # A model without vision cannot run a vision task. The UI never offers
+        # one, but an API caller can still ask; refuse before paying the load
+        # cost instead of producing a misleading 400/HTTP failure row.
+        if definition.kind.value == "vision":
+            try:
+                models = await client.list_models(force_refresh=True)
+            except Exception:
+                models = []
+            identity = next((m for m in models if m.id == model), None)
+            if identity is not None and identity.supports_vision is False:
+                _sandbox_jobs[job_id] = {
+                    "status": "failed",
+                    "result": None,
+                    "error": (
+                        f"vision task skipped: {model} does not report vision "
+                        "support"
+                    ),
+                }
+                return
+
         # The API job must load the model itself; chat_completion alone cannot
         # guarantee a resident model and used to hang forever on a cold server.
         # Unload first so a stale instance with a different context can never

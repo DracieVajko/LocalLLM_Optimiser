@@ -387,3 +387,63 @@ def test_runner_records_generation_and_prefill_metrics(tmp_path):
     assert result.prefill_tok_s == 200.0
     assert payload["generation_tok_s"] == 12.5
     assert payload["prefill_tok_s"] == 200.0
+
+
+def test_runner_records_thinking_and_generation_time(tmp_path):
+    task = _task(checks=[], max_repair_attempts=0)
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task,
+        policy=SandboxPolicy(workdir=workdir),
+        workdir=workdir,
+    )
+
+    def generate(feedback: str) -> str:
+        return GeneratedText(
+            "<html></html>",
+            thinking="I should build a page first.",
+            stats={
+                "tokens_per_second": 9.5,
+                "time_to_first_token_seconds": 1.0,
+                "input_tokens": 120,
+                "total_output_tokens": 40,
+            },
+        )
+
+    payload = runner.run(generate).as_dict()
+    assert payload["thinking_chars"] == len("I should build a page first.")
+    assert payload["generate_s"] is not None and payload["generate_s"] >= 0
+    assert payload["ttft_s"] == 1.0
+    assert payload["prompt_tokens"] == 120
+    assert payload["completion_tokens"] == 40
+    assert payload["attempts"][0]["thinking_chars"] == payload["thinking_chars"]
+
+
+def test_runner_keeps_timing_when_output_is_empty(tmp_path):
+    task = _task(checks=[], max_repair_attempts=0)
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task,
+        policy=SandboxPolicy(workdir=workdir),
+        workdir=workdir,
+    )
+
+    def generate(feedback: str) -> str:
+        return GeneratedText(
+            "",
+            thinking="planning only",
+            stats={
+                "tokens_per_second": 7.0,
+                "time_to_first_token_seconds": 0.5,
+                "input_tokens": 50,
+                "total_output_tokens": 0,
+            },
+        )
+
+    result = runner.run(generate)
+    payload = result.as_dict()
+    assert result.status == "not_measured"
+    assert payload["generation_tok_s"] == 7.0
+    assert payload["prefill_tok_s"] == 100.0
+    assert payload["generate_s"] is not None
+    assert payload["thinking_chars"] > 0

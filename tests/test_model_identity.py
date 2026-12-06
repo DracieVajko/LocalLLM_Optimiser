@@ -38,6 +38,7 @@ API_MODELS = {
             "display_name": "Qwen3.8 9B",
             "quantization": {"name": "Q4_K_M"},
             "max_context_length": 32768,
+            "capabilities": {"vision": False},
         },
     ]
 }
@@ -70,6 +71,10 @@ def test_variant_models_use_the_key_as_load_id():
     plain = by_key["qwen3.8-9b-distill"]
     assert plain.id == "qwen3.8-9b-distill"
     assert plain.selected_variant == "qwen3.8-9b-distill"
+    # A provider-declared false hides vision tasks; an omitted capability stays
+    # None so the UI does not hide evidence it cannot classify.
+    assert plain.supports_vision is False
+    assert coder.supports_vision is None
 
 
 @pytest.mark.parametrize(

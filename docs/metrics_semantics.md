@@ -22,6 +22,28 @@ Authoritative reference for every speed/quality number the optimizer exports.
   Future exports must label the fields distinctly, e.g.
   `gen_tok_s_median_over_tests` vs `gen_tok_s_mean_over_tests`.
 
+## Sandbox history metrics
+
+Single-model sandbox rows (`results/sandbox_runs.jsonl`) use the server's own
+`stats` envelope, not a client-side estimate:
+
+| Field | Meaning |
+| --- | --- |
+| `generation_tok_s` | LM Studio `tokens_per_second` for the latest attempt |
+| `prefill_tok_s` | `input_tokens / time_to_first_token_seconds` |
+| `load_s` | time spent acquiring the model through `ModelGate` |
+| `generate_s` | wall time spent inside model calls across all attempts |
+| `ttft_s` | server `time_to_first_token_seconds` |
+| `prompt_tokens` / `completion_tokens` | server `input_tokens` / `total_output_tokens` |
+| `thinking_chars` | size of the **separate** reasoning channel captured in `thinking.log` |
+| `thinking_present` | whether that separate channel was non-empty |
+
+A model that writes its reasoning into the normal content channel has
+`thinking_chars = 0`; the complete raw reply is still preserved in
+`model_output.txt`. Rows created before metric capture keep null fields and are
+shown as `—` rather than invented. Failed and `not_measured` rows record the
+same timing fields as passes whenever the server reported them.
+
 ## Quality
 
 - Per output: 6 deterministic checks; per-test overall = mean of checks.

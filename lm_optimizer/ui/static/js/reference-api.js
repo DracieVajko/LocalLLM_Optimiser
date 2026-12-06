@@ -99,6 +99,9 @@
       context: m.context_limit == null ? null : Number(m.context_limit),
       numExperts: m.num_experts == null ? null : Number(m.num_experts),
       isMoe: Boolean(m.is_moe),
+      // null = the backend did not report the capability. Keep vision tasks
+      // visible for unknown models rather than hiding real evidence.
+      vision: m.supports_vision == null ? null : Boolean(m.supports_vision),
       sizeBytes: m.size_bytes == null ? null : Number(m.size_bytes)
     };
   }
@@ -218,15 +221,20 @@
       scoringVersion: r.scoring_version == null ? null : Number(r.scoring_version),
       latencyMs: r.duration_s == null ? null : Math.round(Number(r.duration_s) * 1000),
       loadMs: r.load_s == null ? null : Math.round(Number(r.load_s) * 1000),
+      generateMs: r.generate_s == null ? null : Math.round(Number(r.generate_s) * 1000),
+      ttftMs: r.ttft_s == null ? null : Math.round(Number(r.ttft_s) * 1000),
       decodeTps: r.generation_tok_s == null ? null : Number(r.generation_tok_s),
       prefillTps: r.prefill_tok_s == null ? null : Number(r.prefill_tok_s),
       contextSize: settings.context_length == null ? null : Number(settings.context_length),
-      contextFill: null, thinkingTokens: null,
+      contextFill: null,
+      thinkingTokens: null,
+      thinkingChars: r.thinking_chars == null ? null : Number(r.thinking_chars),
       stages: [], artifacts: r.artifacts || [], artifactsMissing: r.artifacts_missing || [],
       artifactsEmpty: empty, viewableArtifacts: viewable,
       thinkingEnabled: settings.thinking == null ? null : Boolean(settings.thinking),
       thinkingEffort: settings.reasoning_effort || '',
-      promptTokens: null, completionTokens: null,
+      promptTokens: r.prompt_tokens == null ? null : Number(r.prompt_tokens),
+      completionTokens: r.completion_tokens == null ? null : Number(r.completion_tokens),
       prompt: '', output: '', logs: r.error || '',
       thinking: '', raw: '', config,
       tags: r.origin === 'frontier' ? ['frontier'] : [],

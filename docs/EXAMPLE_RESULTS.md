@@ -4,9 +4,9 @@ These are real outputs from this repository on the reference machine
 (RTX 3060 Laptop 6 GB, 31 GB RAM, LM Studio with KV cache + 8 threads).
 They are examples of what the tooling produces, not marketing claims.
 
-## Current verification snapshot (2026-12-05)
+## Current verification snapshot (2026-12-06)
 
-- `python -m pytest -q`: **2062 passed, 2 deselected**.
+- `python -m pytest -q`: **2066 passed, 2 deselected**.
 - `python -m ruff check --select F401,F811,F821 lm_optimizer tests`: clean.
 - Most recent full CI before this documentation pass: run `47510201212`,
   green on Ubuntu, macOS and Windows, including the inline workspace-script
@@ -15,6 +15,25 @@ They are examples of what the tooling produces, not marketing claims.
   (frontier vs local `company_website` and `minecraft_world` screenshots).
 - Model tables: [`../SCOREBOARD.md`](../SCOREBOARD.md) and
   [`benchmarks/model_failures.md`](benchmarks/model_failures.md).
+
+### Metric capture check (2026-12-06)
+
+A real `language_puzzle` run on `nvidia-nemotron-3.5-bolt-e4b` through the Web
+API recorded every field the UI now expects:
+
+| Field | Value |
+|---|---:|
+| Decode | 58.5 tok/s |
+| Prefill | 2776.7 tok/s |
+| Load | 9.1 s (warm run; first run 27.7 s) |
+| Generation | 18.3 s |
+| TTFT | 0.157 s |
+| Prompt / completion tokens | 435 / 512 |
+| Separate thinking channel | 0 chars (model put its reasoning in the content; raw reply kept in `model_output.txt`) |
+
+The reasoning-off call recorded 2.33 s generation and 0 thinking characters.
+This confirms the metrics are captured for failed runs too, not only for
+passes.
 
 ## Historical reference run (2026-10-25/26)
 

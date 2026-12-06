@@ -81,6 +81,17 @@ def test_brewery_hosts_the_experiment_builder():
     assert "embed=1" in js
 
 
+def test_workspace_hides_vision_tasks_without_vision_capability():
+    html = _read("templates/workspace.html")
+    js = _read("static/js/reference-api.js")
+    assert "supports_vision" in js
+    assert "vision: m.supports_vision" in js
+    assert "function modelSupportsVision" in html
+    assert "function runFitsModel" in html
+    assert "state.runs = (window.__REF_RUNS || state.runs).filter(runFitsModel)" in html
+    assert "t.kind !== 'vision' || !m || m.vision !== false" in html
+
+
 def test_sandbox_history_has_pass_fail_summary_and_chart():
     js = _read("static/js/sandbox.js")
     assert "Pass / Fail" in js

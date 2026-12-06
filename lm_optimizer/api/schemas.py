@@ -75,6 +75,7 @@ class ModelIdentitySchema(BaseModel):
     is_moe: bool = False
     num_experts: int | None = None
     size_bytes: int | None = None
+    supports_vision: bool | None = None
 
 
 class LoadConfigSchema(BaseModel):

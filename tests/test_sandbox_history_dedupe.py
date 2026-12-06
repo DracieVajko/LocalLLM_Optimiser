@@ -358,6 +358,11 @@ def test_record_run_stores_generation_prefill_and_load_metrics(tmp_path: Path):
             "generation_tok_s": 12.5,
             "prefill_tok_s": 200.0,
             "load_s": 3.2,
+            "generate_s": 4.4,
+            "ttft_s": 0.6,
+            "prompt_tokens": 120,
+            "completion_tokens": 40,
+            "thinking_chars": 17,
             "attempts": [{"attempt": 0, "score": 1.0}],
         },
         path=history,
@@ -366,3 +371,9 @@ def test_record_run_stores_generation_prefill_and_load_metrics(tmp_path: Path):
     assert row["generation_tok_s"] == 12.5
     assert row["prefill_tok_s"] == 200.0
     assert row["load_s"] == 3.2
+    assert row["generate_s"] == 4.4
+    assert row["ttft_s"] == 0.6
+    assert row["prompt_tokens"] == 120
+    assert row["completion_tokens"] == 40
+    assert row["thinking_chars"] == 17
+    assert row["thinking_present"] is True

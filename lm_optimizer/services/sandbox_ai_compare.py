@@ -563,6 +563,25 @@ async def run_ai_compare(
             if row.get("model") in (model_a, model_b) and row.get("task")
         }
     )
+    # Vision is only a fair comparison when both models can see. If either
+    # local model lacks a projector, drop every vision task from both sides
+    # instead of awarding a free win to the model that has vision.
+    origins = {
+        str(row.get("model")): str(row.get("origin") or "local").lower()
+        for row in rows
+    }
+
+    def _vision_capable(model_id: str) -> bool:
+        if origins.get(model_id) == "frontier":
+            return True  # provider capability is not in the local evidence
+        from lm_optimizer.services.model_eligibility import has_vision
+
+        return has_vision(model_id)
+
+    if any(task.startswith("vision_") for task in task_ids) and not (
+        _vision_capable(model_a) and _vision_capable(model_b)
+    ):
+        task_ids = [task for task in task_ids if not task.startswith("vision_")]
     evidence_a = build_evidence(model_a, task_ids, rows, scope, cap)
     evidence_b = build_evidence(model_b, task_ids, rows, scope, cap)
     pair = build_blind_pair(

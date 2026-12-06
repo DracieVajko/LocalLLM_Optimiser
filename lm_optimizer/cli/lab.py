@@ -1194,6 +1194,18 @@ def _run_sandbox_one(
             f"Unknown sandbox task {task_id!r}. "
             f"Available: {', '.join(sorted(SANDBOX_TASKS))}"
         )
+    if (
+        origin != "frontier"
+        and model
+        and definition.kind.value == "vision"
+    ):
+        from lm_optimizer.services.model_eligibility import has_vision
+
+        if not has_vision(model):
+            raise ValueError(
+                f"{task_id} is a vision task, but {model} has no vision "
+                "capability (no mmproj projector)"
+            )
     if task_id == "company_website":
         definition = _replace(
             definition,
@@ -1298,7 +1310,7 @@ def _run_sandbox_one(
                         )
                         b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
                         images = [f"data:{mime};base64,{b64}"]
-                produced = await _chat(
+                first = await _chat(
                     client,
                     lease.model,
                     prompt,
@@ -1309,6 +1321,14 @@ def _run_sandbox_one(
                     timeout_cap_s=policy.timeout_s,
                     retry=False,
                 )
+                # Keep the stats and thinking channel across continuation
+                # calls: plain string concatenation would silently drop both
+                # and make the run look unmeasured.
+                from lm_optimizer.services.sandbox_runner import GeneratedText
+
+                produced = str(first)
+                last_stats = getattr(first, "stats", {}) or {}
+                thinking = getattr(first, "thinking", "") or ""
                 # Continuation: if the reply looks truncated, keep asking.
                 # Carry the original task and the full prior output; a tail-only
                 # prompt makes small models answer "I cannot continue..." and
@@ -1343,10 +1363,12 @@ def _run_sandbox_one(
                         )
                         if not extra.strip() or _is_continuation_refusal(extra):
                             break
-                        produced = produced + extra
+                        last_stats = getattr(extra, "stats", {}) or last_stats
+                        thinking += getattr(extra, "thinking", "") or ""
+                        produced = produced + str(extra)
                     except Exception:
                         break
-                return produced
+                return GeneratedText(produced, thinking=thinking, stats=last_stats)
 
             try:
                 return await runner.run_async(_generate)

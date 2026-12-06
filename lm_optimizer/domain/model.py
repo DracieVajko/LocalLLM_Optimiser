@@ -24,6 +24,9 @@ class ModelIdentity:
     key: str | None = None
     # Selected variant from LM Studio (e.g. "swift-qwen3.8-27b@q3_k_m")
     selected_variant: str | None = None
+    # Provider-declared vision capability. None means the backend did not say,
+    # so the UI must keep vision tasks visible instead of hiding evidence.
+    supports_vision: bool | None = None
     # SHA-256 hash of the model file (GGUF) for provenance/dedup.
     file_hash: str | None = None
 

@@ -1228,7 +1228,20 @@ body.has-compare .content { padding-bottom: 120px; }
     const key = String(id || '');
     const found = MODELS.find((m) => m.id === key);
     if (found) return found;
-    return { id: key, name: key || 'unknown model', label: key || 'unknown model', chart: key || 'unknown', color: MODEL_FALLBACK_COLORS[0], kind: 'chat', params: '—', quant: '—', context: null, sizeBytes: null };
+    return { id: key, name: key || 'unknown model', label: key || 'unknown model', chart: key || 'unknown', color: MODEL_FALLBACK_COLORS[0], kind: 'chat', params: '-', quant: '-', context: null, sizeBytes: null, vision: null };
+  }
+  // Vision tasks only exist for models whose provider reports vision. A null
+  // capability means "not reported", so the UI keeps the tasks visible rather
+  // than silently hiding evidence.
+  function modelSupportsVision(id) {
+    const m = MODELS.find((x) => x.id === String(id || ''));
+    return !m || m.vision !== false;
+  }
+  function isVisionRun(r) {
+    return Boolean(r && r.sandbox && /^vision_/.test(String(r.name || '')));
+  }
+  function runFitsModel(r) {
+    return !isVisionRun(r) || modelSupportsVision(r.modelId);
   }
   const modelLabel = (id) => modelById(id).label;
   const modelName = (id) => modelById(id).name;
@@ -1857,7 +1870,14 @@ body.has-compare .content { padding-bottom: 120px; }
       : [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['raw', 'Raw JSON'], ['timing', 'Timing'], ['artifacts', 'Artifacts']];
     let body;
     if (tab === 'logs') body = `<pre class="code-block">${esc(r.logs)}</pre>`;
-    else if (tab === 'thinking') body = r.thinking ? `<pre class="code-block">${esc(r.thinking)}</pre>` : `<div class="empty">${icon('info')}<h3>No thinking trace</h3><p>This model did not return a reasoning trace for the run.</p></div>`;
+    else if (tab === 'thinking') {
+      const hasThinkingLog = (r.artifacts || []).some((name) => String(name).split('/').pop() === 'thinking.log');
+      body = r.thinking
+        ? `<pre class="code-block">${esc(r.thinking)}</pre>`
+        : (r.thinkingChars || hasThinkingLog
+          ? `<div class="empty">${icon('info')}<h3>Thinking trace captured</h3><p>${r.thinkingChars ? num(r.thinkingChars, 0) + ' characters were' : 'The trace was'} saved as <code>thinking.log</code>. Open the Artifacts tab to view the raw trace.</p></div>`
+          : `<div class="empty">${icon('info')}<h3>No separate thinking trace</h3><p>${r.thinkingEnabled ? 'Thinking was enabled, but this model returned no separate reasoning channel. ' : 'Thinking was disabled for this run. '}The complete raw reply is preserved in <code>model_output.txt</code> (Artifacts tab), including any reasoning the model put in the content.</p></div>`);
+    }
     else if (tab === 'raw') body = `<pre class="code-block">${esc(r.raw)}</pre>`;
     else if (tab === 'timing') body = `<div class="timeline">${timelineRow(r, 'This run · ' + modelLabel(r.modelId), Math.max(totalMs(r), 1))}<div class="timeline-legend">${Object.keys(STAGE_CLASS).map((k) => `<span class="legend-item"><span class="legend-swatch ${STAGE_CLASS[k]}"></span>${k}</span>`).join('')}</div></div><div style="margin-top:var(--space-4)">${timingTable(r)}</div><p class="snapshot-note" style="margin-top:var(--space-3)">From prompt processing to finish${r.thinkingEnabled ? ', including a ' + esc(r.thinkingEffort || 'medium') + ' thinking step' : '; no thinking trace was captured'}.</p>`;
     else if (tab === 'artifacts') body = artifactList(r);
@@ -1880,9 +1900,9 @@ body.has-compare .content { padding-bottom: 120px; }
       <div class="meta-grid">
         <div><span>Status</span>${statusPill(r.status)}</div><div><span>Score</span><b>${scoreText(r)}</b></div>
         <div><span>Decode</span><b>${num(r.decodeTps)} tok/s</b></div><div><span>Prefill</span><b>${num(r.prefillTps)} tok/s</b></div>
-        <div><span>Context</span><b>${fmtContext(r.contextSize)} tokens</b></div><div><span>Fill</span><b>${num(r.contextFill, 0)}%</b></div><div><span>Thinking tokens</span><b>${num(r.thinkingTokens, 0)}</b></div><div><span>Load</span><b>${fmtSeconds(r.loadMs)}</b></div><div><span>Test duration</span><b>${fmtSeconds(r.latencyMs)}</b></div>
+        <div><span>Context</span><b>${fmtContext(r.contextSize)} tokens</b></div><div><span>Fill</span><b>${num(r.contextFill, 0)}%</b></div><div><span>Separate thinking</span><b>${r.thinkingChars == null ? '—' : (r.thinkingChars ? num(r.thinkingChars, 0) + ' chars' : 'none')}</b></div><div><span>Load</span><b>${fmtSeconds(r.loadMs)}</b></div><div><span>Generation</span><b>${fmtSeconds(r.generateMs)}</b></div><div><span>Test duration</span><b>${fmtSeconds(r.latencyMs)}</b></div>
         <div><span>Thinking</span><b>${r.thinkingEnabled ? 'On · ' + esc(r.thinkingEffort || 'medium') : 'Off'}</b></div>
-        <div><span>When</span><b>${fmtDate(r.createdAt)} ${fmtTime(r.createdAt)}</b></div><div><span>Tokens</span><b>${r.promptTokens} / ${r.completionTokens}</b></div>
+        <div><span>When</span><b>${fmtDate(r.createdAt)} ${fmtTime(r.createdAt)}</b></div><div><span>Tokens</span><b>${r.promptTokens == null && r.completionTokens == null ? 'not recorded' : num(r.promptTokens, 0) + ' / ' + num(r.completionTokens, 0)}</b></div>
       </div>
       <details class="config-details"><summary>Configuration used for this run</summary><div class="config-grid">${Object.entries(r.config || {}).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div></details>
       <div style="display:grid;gap:var(--space-4)"><div><h3 style="font-size:var(--text-sm);margin-bottom:var(--space-2)">Prompt</h3><div class="prompt-box">${esc(r.prompt)}</div></div>
@@ -2889,12 +2909,22 @@ body.has-compare .content { padding-bottom: 120px; }
     const modelSel = $('#nr-model');
     modelSel.innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
     if (preselect.model && models.some((m) => m.id === preselect.model)) modelSel.value = preselect.model;
-    const tasks = window.__REF_SANDBOX_TASKS || [];
     const taskSel = $('#nr-task');
-    taskSel.innerHTML = tasks.length
-      ? tasks.map((t) => `<option value="${esc(t.id)}">${esc(t.title || t.id)}</option>`).join('')
-      : '<option value="">No sandbox tasks available</option>';
-    if (preselect.task && tasks.some((t) => t.id === preselect.task)) taskSel.value = preselect.task;
+    function tasksForModel(modelId) {
+      const m = MODELS.find((x) => x.id === modelId);
+      return (window.__REF_SANDBOX_TASKS || []).filter(
+        (t) => t.kind !== 'vision' || !m || m.vision !== false
+      );
+    }
+    function renderTaskOptions(selectedTask) {
+      const tasks = tasksForModel(modelSel.value);
+      taskSel.innerHTML = tasks.length
+        ? tasks.map((t) => `<option value="${esc(t.id)}">${esc(t.title || t.id)}</option>`).join('')
+        : '<option value="">No sandbox tasks available for this model</option>';
+      if (selectedTask && tasks.some((t) => t.id === selectedTask)) taskSel.value = selectedTask;
+    }
+    modelSel.onchange = () => renderTaskOptions();
+    renderTaskOptions(preselect.task);
     $('#new-run-dialog').showModal();
   }
 
@@ -2937,6 +2967,12 @@ body.has-compare .content { padding-bottom: 120px; }
   async function submitNewRun() {
     const task = $('#nr-task').value, model = $('#nr-model').value;
     if (!task || !model) { toast('Choose a model and a sandbox task', true); return; }
+    const modelInfo = MODELS.find((m) => m.id === model);
+    const taskInfo = (window.__REF_SANDBOX_TASKS || []).find((t) => t.id === task);
+    if (taskInfo && taskInfo.kind === 'vision' && modelInfo && modelInfo.vision === false) {
+      toast('This model does not support vision — pick a text task', true);
+      return;
+    }
     const reasoning = ($('#nr-reasoning').value || 'off').trim();
     const btn = $('#nr-submit');
     btn.disabled = true; btn.textContent = 'Starting…';
@@ -3103,12 +3139,14 @@ body.has-compare .content { padding-bottom: 120px; }
     (window.__REF_RUNS || []).forEach((r) => {
       if (r.modelId && !seen.has(r.modelId)) {
         seen.add(r.modelId);
-        MODELS.push({ id: r.modelId, name: r.modelId, label: r.modelId, chart: r.modelId, color: MODEL_FALLBACK_COLORS[MODELS.length % MODEL_FALLBACK_COLORS.length], kind: 'chat', params: '—', quant: '—', context: null, sizeBytes: null });
+        MODELS.push({ id: r.modelId, name: r.modelId, label: r.modelId, chart: r.modelId, color: MODEL_FALLBACK_COLORS[MODELS.length % MODEL_FALLBACK_COLORS.length], kind: 'chat', params: '—', quant: '—', context: null, sizeBytes: null, vision: null });
       }
     });
     SYSTEM = window.__REF_SYSTEM || SYSTEM;
     updateBackendLines();
-    state.runs = window.__REF_RUNS || state.runs;
+    // A model without vision must not show failed vision tests at all. The
+    // history rows stay on disk; only the UI view is filtered.
+    state.runs = (window.__REF_RUNS || state.runs).filter(runFitsModel);
     state.loadedModels = new Set((window.__REF_LOADED || []).map((x) => x.id));
     state.loadedSig = (window.__REF_LOADED || []).map((x) => x.id).sort().join('|');
     renderView();

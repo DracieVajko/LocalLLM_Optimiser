@@ -258,6 +258,14 @@ lm-optimizer lab bakeoff --models qwen3.8-9b-distill,prism-ml/bonsai-27b \
 
 Results land in `results/bakeoff/runs.jsonl` (git-ignored) with load time,
 generation time, tokens, tokens per second and the sandbox score per task.
+Single-task runs in `results/sandbox_runs.jsonl` also record decode/prefill
+speed, generation time, time to first token, prompt/completion token counts and
+the size of the separate thinking channel.
+
+**Vision tasks follow the model capability.** A model whose LM Studio metadata
+reports `capabilities.vision: false` never shows vision tasks or their failed
+rows in the workspace. The history file keeps the rows; only the model view is
+filtered, so no evidence is silently deleted.
 
 **Two rules keep the numbers honest:**
 
@@ -488,6 +496,8 @@ Four words in a report mean something narrower than they look:
   between models or across optimizer versions.
 * `not_applicable` (vision without an `mmproj` projector) and `experimental`
   (vision tasks) are excluded from the primary mean.
+* Runs created before metric capture show `—` for speed/time fields; the value
+  was never stored, so it is not invented. New runs record the metrics above.
 * A higher recomputed final score than the selected winner is printed as a
   `NOTE:` in the report; the winner is still the median of its validation.
 

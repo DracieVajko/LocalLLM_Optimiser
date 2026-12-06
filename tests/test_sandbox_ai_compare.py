@@ -224,6 +224,27 @@ def test_build_task_prompt_includes_all_excerpts_and_stability():
     assert "Stability" in prompt or "runs" in prompt
 
 
+async def test_run_ai_compare_drops_vision_when_one_model_cannot_see(tmp_path, monkeypatch):
+    rows = _rows_for_orchestrator(tmp_path)
+    for model in ("m1", "m2"):
+        rows.append({
+            "model": model, "task": "vision_describe", "ts": "2026-01-02",
+            "status": "measured", "final_success": True, "final_score": 1.0,
+            "first_pass_score": 1.0, "penalized_score": 1.0, "repair_count": 0,
+            "critical_failures": [], "artifacts": ["email.txt"],
+            "workdir": str(tmp_path),
+        })
+    monkeypatch.setattr(
+        "lm_optimizer.services.model_eligibility.has_vision",
+        lambda model_id: model_id == "m2",
+    )
+    monkeypatch.setattr("lm_optimizer.services.sandbox_ai_compare.RESULTS_PATH",
+                        tmp_path / "compare.jsonl")
+    out = await run_ai_compare("m1", "m2", "judge", "tests", rows=rows,
+                               judge=_FakeJudge())
+    assert [task["task_id"] for task in out["tasks"]] == ["email_write"]
+
+
 async def test_run_ai_compare_skips_no_score_side(tmp_path, monkeypatch):
     rows = _rows_for_orchestrator(tmp_path)
     rows[1]["final_score"] = None

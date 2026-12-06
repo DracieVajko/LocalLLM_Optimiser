@@ -600,6 +600,13 @@ class SandboxRunner:
             except Exception as e:  # noqa: BLE001
                 result.error = f"{type(e).__name__}: {e}"[:200]
                 result.status = "not_measured"
+                # Even a crashed call has a real duration. Record it instead of
+                # leaving the run with no timing at all.
+                result.generate_s = round(
+                    (result.generate_s or 0.0)
+                    + (time.perf_counter() - gen_started),
+                    2,
+                )
                 debug_attempts.append(
                     {
                         "attempt": attempt,
@@ -616,6 +623,32 @@ class SandboxRunner:
                 )
                 break
             gen_s = time.perf_counter() - gen_started
+            # Capture server timing and thinking immediately. Empty/not-measured
+            # runs must still carry the real speed, token counts and thinking
+            # size, otherwise the history cannot explain what happened.
+            stats = getattr(produced, "stats", {}) or {}
+            gen_tps = stats.get("tokens_per_second")
+            ttft = stats.get("time_to_first_token_seconds")
+            input_tokens = stats.get("input_tokens")
+            output_tokens = stats.get("total_output_tokens")
+            prefill = (
+                float(input_tokens) / float(ttft)
+                if input_tokens and ttft
+                else None
+            )
+            thinking_chars = len(getattr(produced, "thinking", "") or "")
+            result.generate_s = round((result.generate_s or 0.0) + gen_s, 2)
+            if gen_tps is not None:
+                result.generation_tok_s = float(gen_tps)
+            if prefill is not None:
+                result.prefill_tok_s = prefill
+            if ttft is not None:
+                result.ttft_s = float(ttft)
+            if input_tokens is not None:
+                result.prompt_tokens = int(input_tokens)
+            if output_tokens is not None:
+                result.completion_tokens = int(output_tokens)
+            result.thinking_chars += thinking_chars
             logger.info(
                 "sandbox attempt generated",
                 task=self.task.id,
@@ -623,6 +656,7 @@ class SandboxRunner:
                 attempt=attempt,
                 generate_s=round(gen_s, 1),
                 output_chars=len(produced or ""),
+                thinking_chars=thinking_chars,
             )
 
             # Retain every piece of model text not written into the artefact.
@@ -953,15 +987,6 @@ class SandboxRunner:
             if score >= 0.999 and critical:
                 passed = False
                 score = min(score, 0.99)
-            stats = getattr(produced, "stats", {}) or {}
-            gen_tps = stats.get("tokens_per_second")
-            ttft = stats.get("time_to_first_token_seconds")
-            input_tokens = stats.get("input_tokens")
-            prefill = (
-                float(input_tokens) / float(ttft)
-                if input_tokens and ttft
-                else None
-            )
             record = RepairAttempt(
                 attempt=attempt,
                 output=produced[:4000],
@@ -972,13 +997,14 @@ class SandboxRunner:
                 duration_s=time.perf_counter() - started,
                 generation_tok_s=float(gen_tps) if gen_tps is not None else None,
                 prefill_tok_s=prefill,
+                generate_s=round(gen_s, 2),
+                ttft_s=float(ttft) if ttft is not None else None,
+                prompt_tokens=int(input_tokens) if input_tokens is not None else None,
+                completion_tokens=int(output_tokens) if output_tokens is not None else None,
+                thinking_chars=thinking_chars,
                 failing_checks=[c.name for c in failing],
             )
             result.attempts.append(record)
-            if gen_tps is not None:
-                result.generation_tok_s = float(gen_tps)
-            if prefill is not None:
-                result.prefill_tok_s = prefill
             debug_attempts.append(
                 {
                     "attempt": attempt,
