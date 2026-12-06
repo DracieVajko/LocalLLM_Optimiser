@@ -148,6 +148,8 @@ def get_backend_url(provider: str | None = None) -> str:
         return settings_repo.get("ollama_url", config.ollama_base_url)
     if resolved == "llama-cpp":
         return settings_repo.get("llamacpp_url", config.llamacpp_base_url)
+    if resolved == "unsloth":
+        return settings_repo.get("unsloth_url", config.unsloth_base_url)
     return get_lm_studio_url()
 
 
@@ -1761,18 +1763,19 @@ def get_settings() -> dict[str, Any]:
     except (TypeError, ValueError):
         pass
     values["api_token"] = ""
+    values["unsloth_api_key"] = ""
     return SettingsSchema(**values)
 
 
 @router.put("/settings")
 def update_settings(settings: SettingsSchema) -> dict[str, Any]:
-    """Update settings. An empty API token leaves the stored token unchanged."""
+    """Update settings. Empty secrets leave the stored values unchanged."""
 
     global _STATUS_OFFLINE_UNTIL
 
     previous = settings_repo.get("provider_override", "") or ""
     for key, value in settings.model_dump().items():
-        if key == "api_token" and not value:
+        if key in ("api_token", "unsloth_api_key") and not value:
             continue
         settings_repo.set(key, "" if value is None else str(value))
 

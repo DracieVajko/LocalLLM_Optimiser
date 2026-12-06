@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import dataclass
 
 import httpx
 from tenacity import (
@@ -45,6 +46,23 @@ _UNAUTHORIZED = 401
 _AUTH_ERROR_MESSAGE = (
     "Unsloth rejected the API key (401). Create one in Unsloth: Settings -> API."
 )
+
+
+@dataclass
+class UnslothCapabilities:
+    """What the inference-only Unsloth endpoint exposes.
+
+    Unsloth owns model loading, so there are no applicable load parameters and
+    no unload support; the flags say so instead of implying LM Studio features.
+    """
+
+    version: str = "unknown"
+    supports_load: bool = False
+    supports_unload: bool = False
+
+    def get_supported_load_params(self) -> list[str]:
+        """No load parameters can be applied through this endpoint."""
+        return []
 
 
 def _resolve_api_key(api_key: str | None) -> str:
@@ -108,6 +126,7 @@ class UnslothClient:
         self._client: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._connected = False
+        self._capabilities: UnslothCapabilities | None = None
         self._models_cache: list[ModelIdentity] = []
         self._loaded_models: set[str] = set()
 
@@ -168,6 +187,14 @@ class UnslothClient:
                 f"Unsloth server unreachable at {self.base_url}: {exc}"
             ) from exc
         self._connected = True
+        self._capabilities = UnslothCapabilities()
+
+    @property
+    def capabilities(self) -> UnslothCapabilities:
+        """Get detected server capabilities."""
+        if self._capabilities is None:
+            raise RuntimeError("Capabilities not detected. Call connect() first.")
+        return self._capabilities
 
     async def close(self) -> None:
         """Close the client connection."""
@@ -176,6 +203,7 @@ class UnslothClient:
             self._client = None
         self._loop = None
         self._connected = False
+        self._capabilities = None
 
     async def _request_with_retry(
         self,
@@ -407,3 +435,33 @@ class UnslothClient:
             message.get("reasoning_content") or message.get("reasoning") or ""
         )
         return data
+
+    # --- BackendClient seam (thin aliases only, no logic change) ---
+
+    def get_loaded_model(self, model_id: str) -> str | None:
+        """Loaded-model lookup for CLI parity (reads the /v1/models snapshot)."""
+        return model_id if model_id in self._loaded_models else None
+
+    async def generate(
+        self, model_id: str, prompt: str, options: dict | None = None
+    ) -> dict:
+        """Generate a completion (delegates to chat_completion)."""
+        opts = options or {}
+        return await self.chat_completion(
+            model=model_id,
+            input_text=prompt,
+            temperature=opts.get("temperature", 0.7),
+            max_output_tokens=opts.get(
+                "max_output_tokens", opts.get("max_tokens", 512)
+            ),
+            top_p=opts.get("top_p"),
+            top_k=opts.get("top_k"),
+            min_p=opts.get("min_p"),
+            presence_penalty=opts.get("presence_penalty"),
+            reasoning=opts.get("reasoning"),
+            stop_sequences=opts.get("stop_sequences") or opts.get("stop"),
+        )
+
+    async def unload(self, model_id: str) -> bool:
+        """Unload a model (delegates to the refusal: Unsloth owns the model)."""
+        return await self.unload_model(model_id)

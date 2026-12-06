@@ -2,8 +2,8 @@
 
 The WebUI and API historically assumed LM Studio.  This module keeps that
 default byte-for-byte while allowing an explicit provider override (LM Studio,
-Ollama or llama.cpp) from settings.  The CLI already has its own factory in
-``lm_optimizer.cli.main``; this is the async API-side counterpart.
+Ollama, llama.cpp or Unsloth Desktop) from settings.  The CLI already has its own
+factory in ``lm_optimizer.cli.main``; this is the async API-side counterpart.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any
 from lm_optimizer.backends.llamacpp.client import LlamaCppClient
 from lm_optimizer.backends.ollama.client import OllamaClient
 from lm_optimizer.services.host.lm_studio import LMStudioClient
+from lm_optimizer.services.host.unsloth import UnslothClient
 
 _PROVIDER_ALIASES = {
     "": "lm-studio",
@@ -25,6 +26,10 @@ _PROVIDER_ALIASES = {
     "llama-cpp": "llama-cpp",
     "llama_cpp": "llama-cpp",
     "llama.cpp": "llama-cpp",
+    "unsloth": "unsloth",
+    "unsloth-desktop": "unsloth",
+    "unsloth desktop": "unsloth",
+    "unsloth_studio": "unsloth",
 }
 
 
@@ -33,7 +38,7 @@ def normalize_provider(provider: str | None) -> str:
 
     raw = (provider or "").strip().lower()
     resolved = _PROVIDER_ALIASES.get(raw, raw)
-    if resolved not in ("lm-studio", "ollama", "llama-cpp"):
+    if resolved not in ("lm-studio", "ollama", "llama-cpp", "unsloth"):
         raise ValueError(f"Unsupported inference provider: {provider!r}")
     return resolved
 
@@ -67,6 +72,11 @@ async def create_backend_client(
 
     if resolved == "ollama":
         client = OllamaClient(base_url=base_url)
+        await client.connect(echo_probe=echo_probe)
+        return client
+
+    if resolved == "unsloth":
+        client = UnslothClient(base_url=base_url)
         await client.connect(echo_probe=echo_probe)
         return client
 

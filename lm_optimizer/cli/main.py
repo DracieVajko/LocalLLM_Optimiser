@@ -135,6 +135,8 @@ if TYPE_CHECKING:
 
     from lm_optimizer.services.host.lm_studio import LMStudioClient
 
+    from lm_optimizer.services.host.unsloth import UnslothClient
+
 
 def _lm_studio_client(base_url: str | None = None) -> "LMStudioClient":
     """Construct an LM Studio client (legacy behavior: validate + build)."""
@@ -160,7 +162,7 @@ def _lm_studio_client(base_url: str | None = None) -> "LMStudioClient":
     return client
 
 
-def get_client(base_url: str | None = None) -> "LMStudioClient | OllamaClient":
+def get_client(base_url: str | None = None) -> "LMStudioClient | OllamaClient | UnslothClient":
     """Create backend client, optionally overriding URL (without persisting).
 
     Default backend is lm-studio; that path is byte-identical to the legacy
@@ -175,7 +177,7 @@ def get_client(base_url: str | None = None) -> "LMStudioClient | OllamaClient":
     return _lm_studio_client(base_url)
 
 
-_VALID_BACKENDS = ("lm-studio", "ollama", "llama-cpp")
+_VALID_BACKENDS = ("lm-studio", "ollama", "llama-cpp", "unsloth")
 
 
 def _require_backend(backend: str) -> str:
@@ -195,7 +197,7 @@ def _require_backend(backend: str) -> str:
 
 def get_backend_client(
     backend: str | None = None, base_url: str | None = None
-) -> "LMStudioClient | OllamaClient":
+) -> "LMStudioClient | OllamaClient | UnslothClient":
     """Create a backend client by name (default: configured backend, lm-studio).
 
     The ``lm-studio`` path uses the legacy construction byte-for-byte.
@@ -220,6 +222,11 @@ def get_backend_client(
         from lm_optimizer.backends.llamacpp.client import LlamaCppClient
 
         return LlamaCppClient(base_url=base_url or config.llamacpp_base_url)
+
+    if resolved == "unsloth":
+        from lm_optimizer.services.host.unsloth import UnslothClient
+
+        return UnslothClient(base_url=base_url or config.unsloth_base_url)
 
     raise NotImplementedError("llama.cpp backend is phase 2")
 
@@ -831,7 +838,7 @@ def callback(
     backend: str | None = typer.Option(
         None,
         "--backend",
-        help="Inference backend: lm-studio (default), ollama, llama-cpp (phase 2)",
+        help="Inference backend: lm-studio (default), ollama, llama-cpp, unsloth",
     ),
 ):
     """LocalLLM Optimiser."""
@@ -866,6 +873,9 @@ def status(
 
     if (config.backend or "lm-studio") == "ollama":
         effective_url = url or config.ollama_base_url
+
+    elif (config.backend or "lm-studio") == "unsloth":
+        effective_url = url or config.unsloth_base_url
 
     else:
         effective_url = url or config.lm_studio.base_url
@@ -903,9 +913,12 @@ def status(
             else:
                 console.print("  GPU: Not detected")
 
-            console.print(
-                f"\n[bold]{'Ollama' if (config.backend or 'lm-studio') == 'ollama' else 'LM Studio'}[/bold]"
-            )
+            backend_label = {
+                "ollama": "Ollama",
+                "unsloth": "Unsloth Desktop",
+            }.get(config.backend or "lm-studio", "LM Studio")
+
+            console.print(f"\n[bold]{backend_label}[/bold]")
 
             console.print(f"  URL: {client.base_url}")
 
@@ -939,6 +952,9 @@ def models(
         "--full-ids",
         help="Print numbered full model IDs (one per line, no truncation)",
     ),
+    backend: str | None = typer.Option(
+        None, "--backend", help="Inference backend override (e.g. unsloth)"
+    ),
 ):
     """List all available models (load-free: never loads anything)."""
 
@@ -946,7 +962,7 @@ def models(
 
     async def _models():
 
-        client = get_client()
+        client = get_backend_client(backend) if backend else get_client()
 
         try:
             await client.connect(echo_probe=False)

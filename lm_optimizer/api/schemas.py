@@ -305,8 +305,10 @@ class SettingsSchema(BaseModel):
     prism_url: str = "http://127.0.0.1:8101"
     ollama_url: str = "http://127.0.0.1:11434"
     llamacpp_url: str = "http://127.0.0.1:8080"
+    unsloth_url: str = "http://127.0.0.1:8888"
     provider_override: str = ""
     api_token: str = ""
+    unsloth_api_key: str = ""
     web_host: str = "127.0.0.1"
     web_port: int = 8080
     default_profile: str = "balanced"

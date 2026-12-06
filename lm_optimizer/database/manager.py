@@ -225,6 +225,8 @@ class DatabaseManager:
             "ram_watchdog_threshold_pct": "0.95",
             "vision_model": "",
             "timeout_seconds": "300",
+            "unsloth_url": "http://127.0.0.1:8888",
+            "unsloth_api_key": "",
         }
         for key, value in defaults.items():
             conn.execute(

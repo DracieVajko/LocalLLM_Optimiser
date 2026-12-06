@@ -238,8 +238,9 @@ class Config(BaseSettings):
     model_gate: ModelGateConfig = Field(default_factory=ModelGateConfig)
     watchdog: WatchdogConfig = Field(default_factory=WatchdogConfig)
 
-    backend: Literal["lm-studio", "ollama", "llama-cpp"] = Field(
-        default="lm-studio", description="Inference backend (llama-cpp is phase 2)"
+    backend: Literal["lm-studio", "ollama", "llama-cpp", "unsloth"] = Field(
+        default="lm-studio",
+        description="Inference backend (llama-cpp is phase 2; Unsloth is inference-only)",
     )
     ollama_base_url: str = Field(
         default="http://127.0.0.1:11434", description="Ollama API base URL"
@@ -247,8 +248,13 @@ class Config(BaseSettings):
     llamacpp_base_url: str = Field(
         default="http://127.0.0.1:8080", description="llama.cpp server base URL (phase 2)"
     )
+    unsloth_base_url: str = Field(
+        default="http://127.0.0.1:8888", description="Unsloth Desktop API base URL"
+    )
 
-    @field_validator("ollama_base_url", "llamacpp_base_url", mode="before")
+    @field_validator(
+        "ollama_base_url", "llamacpp_base_url", "unsloth_base_url", mode="before"
+    )
     @classmethod
     def validate_backend_url(cls, v: str) -> str:
         """Validate backend URL is http(s) and not empty."""
