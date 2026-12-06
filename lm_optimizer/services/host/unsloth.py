@@ -1,0 +1,409 @@
+"""Unsloth Desktop host client (inference-only, phase A).
+
+Unsloth Desktop serves an authenticated, OpenAI-compatible ``llama-server``:
+``/v1/models``, ``/v1/props`` and ``/v1/chat/completions``. The app owns model
+loading, so this client never applies a load config and never unloads:
+
+- ``load_model`` is a verified no-op: it succeeds only when ``/v1/models``
+  already reports the model loaded, and always returns ``loaded_config=None``
+  so echo verification stays UNKNOWN instead of claiming a MATCH.
+- ``unload_model`` always refuses (returns False) and calls no endpoint;
+  ``ensure_unloaded`` is True only when nothing is loaded.
+
+Every request carries ``Authorization: Bearer <key>``. The key is resolved from
+the constructor, the ``unsloth_api_key`` setting, then ``UNSLOTH_API_KEY``, and
+is never rendered (``__repr__`` only says whether one is set).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+
+import httpx
+from tenacity import (
+    AsyncRetrying,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from lm_optimizer.database.repositories import settings_repo
+from lm_optimizer.domain.models import ModelIdentity
+from lm_optimizer.logging_config import get_logger
+from lm_optimizer.services.host.lm_studio import LoadModelResult
+
+logger = get_logger(__name__)
+
+UNSLOTH_DEFAULT_URL = "http://127.0.0.1:8888"
+
+# Transient-error retry policy (same shape as the other host clients).
+UNSLOTH_MAX_RETRIES = 3
+UNSLOTH_RETRY_DELAY = 1.0
+
+_UNAUTHORIZED = 401
+_AUTH_ERROR_MESSAGE = (
+    "Unsloth rejected the API key (401). Create one in Unsloth: Settings -> API."
+)
+
+
+def _resolve_api_key(api_key: str | None) -> str:
+    """Resolve the key: constructor, stored setting, then environment."""
+    if api_key:
+        return api_key
+    stored = settings_repo.get("unsloth_api_key", "")
+    if stored:
+        return stored
+    return os.environ.get("UNSLOTH_API_KEY", "")
+
+
+def _error_message(exc: httpx.HTTPStatusError) -> str:
+    """Extract the server error message from an HTTP error response."""
+    try:
+        data = exc.response.json()
+        err = data.get("error", data)
+        if isinstance(err, dict):
+            return str(err.get("message", err))
+        return str(err)
+    except Exception:
+        return f"HTTP {exc.response.status_code}"
+
+
+def _timings_to_stats(timings: dict | None) -> dict:
+    """Map llama-server ``timings`` onto the internal stats keys.
+
+    Missing fields stay absent (never invented), so a response without timings
+    yields an empty stats dict.
+    """
+    if not isinstance(timings, dict) or not timings:
+        return {}
+    stats: dict = {}
+    if timings.get("predicted_per_second") is not None:
+        stats["tokens_per_second"] = float(timings["predicted_per_second"])
+    if timings.get("prompt_ms") is not None:
+        stats["time_to_first_token_seconds"] = float(timings["prompt_ms"]) / 1000.0
+    if timings.get("prompt_n") is not None:
+        stats["input_tokens"] = int(timings["prompt_n"])
+    if timings.get("predicted_n") is not None:
+        stats["total_output_tokens"] = int(timings["predicted_n"])
+    return stats
+
+
+class UnslothClient:
+    """Inference-only client for Unsloth Desktop's authenticated API."""
+
+    backend_name: str = "unsloth"
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        timeout: float = 120.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.base_url = (base_url or UNSLOTH_DEFAULT_URL).rstrip("/")
+        self.timeout = timeout
+        self._transport = transport
+        self._api_key = _resolve_api_key(api_key)
+        self._client: httpx.AsyncClient | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._connected = False
+        self._models_cache: list[ModelIdentity] = []
+        self._loaded_models: set[str] = set()
+
+    def __repr__(self) -> str:
+        return (
+            f"UnslothClient(base_url={self.base_url!r}, "
+            f"api_key={'set' if self._api_key else 'unset'})"
+        )
+
+    async def __aenter__(self) -> UnslothClient:
+        await self.connect()
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        await self.close()
+
+    def _ensure_client(self) -> httpx.AsyncClient:
+        """Create (or reuse) the HTTP client for the running event loop."""
+        loop = asyncio.get_running_loop()
+        if self._client is not None and self._loop is not loop:
+            # A previous loop owned the old client (tests run several
+            # asyncio.run calls on one instance); drop it and start fresh.
+            self._client = None
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=httpx.Timeout(self.timeout),
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                transport=self._transport,
+            )
+            self._loop = loop
+        return self._client
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        """Get the HTTP client (created lazily)."""
+        return self._ensure_client()
+
+    async def connect(self, echo_probe: bool = True) -> None:
+        """Probe ``GET /v1/models`` and raise a clear error when it fails.
+
+        ``echo_probe`` is accepted for host-client signature parity; Unsloth
+        owns loading, so there is nothing to probe.
+        """
+        self._ensure_client()
+        try:
+            await self._request_with_retry("GET", "/v1/models")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == _UNAUTHORIZED:
+                raise ConnectionError(_AUTH_ERROR_MESSAGE) from exc
+            raise ConnectionError(
+                f"Unsloth server at {self.base_url} returned "
+                f"HTTP {exc.response.status_code}: {_error_message(exc)}"
+            ) from exc
+        except Exception as exc:
+            raise ConnectionError(
+                f"Unsloth server unreachable at {self.base_url}: {exc}"
+            ) from exc
+        self._connected = True
+
+    async def close(self) -> None:
+        """Close the client connection."""
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+        self._loop = None
+        self._connected = False
+
+    async def _request_with_retry(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_data: dict | None = None,
+        timeout_s: float | None = None,
+        attempts: int | None = None,
+    ) -> httpx.Response:
+        """Make an HTTP request, retrying transient transport failures only."""
+        retry_config = AsyncRetrying(
+            stop=stop_after_attempt(attempts or UNSLOTH_MAX_RETRIES),
+            wait=wait_exponential(multiplier=UNSLOTH_RETRY_DELAY, min=1, max=10),
+            retry=retry_if_exception_type(
+                (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError)
+            ),
+            reraise=True,
+        )
+
+        request_timeout = httpx.Timeout(timeout_s) if timeout_s else None
+        async for attempt in retry_config:
+            with attempt:
+                kwargs: dict = {}
+                if request_timeout is not None:
+                    kwargs["timeout"] = request_timeout
+                response = await self.client.request(method, path, json=json_data, **kwargs)
+                response.raise_for_status()
+                return response
+
+        raise RuntimeError("Retry logic failed unexpectedly")
+
+    async def list_models(self, force_refresh: bool = False) -> list[ModelIdentity]:
+        """List models from ``GET /v1/models`` and remember which are loaded."""
+        if force_refresh:
+            self._models_cache = []
+        if self._models_cache and not force_refresh:
+            return self._models_cache
+
+        response = await self._request_with_retry("GET", "/v1/models")
+        data = response.json()
+        items = data.get("data", []) if isinstance(data, dict) else []
+
+        models: list[ModelIdentity] = []
+        loaded: set[str] = set()
+        for item in items:
+            model_id = str(item.get("id") or "")
+            if not model_id:
+                continue
+            if item.get("loaded"):
+                loaded.add(model_id)
+            models.append(
+                ModelIdentity(
+                    id=model_id,
+                    name=item.get("name") or model_id,
+                    context_limit=item.get("context_length") or item.get("max_model_len"),
+                    size_bytes=item.get("size"),
+                )
+            )
+
+        self._models_cache = models
+        self._loaded_models = loaded
+        return models
+
+    async def get_model(self, model_id: str) -> ModelIdentity | None:
+        """Get a specific model's identity."""
+        for model in await self.list_models():
+            if model.id == model_id:
+                return model
+        return None
+
+    async def get_loaded_instances(self) -> list[dict]:
+        """Report loaded models as instance-shaped dicts (no config known)."""
+        models = await self.list_models(force_refresh=True)
+        return [
+            {"instance_id": model.id, "model": model.id, "config": {}}
+            for model in models
+            if model.id in self._loaded_models
+        ]
+
+    async def health_check(self) -> bool:
+        """True when ``/v1/models`` answers."""
+        try:
+            await self._request_with_retry("GET", "/v1/models")
+        except Exception:
+            return False
+        return True
+
+    async def load_model(
+        self,
+        model_id: str,
+        load_config: object,
+    ) -> LoadModelResult:
+        """Verified no-op: succeed only if Unsloth already loaded the model.
+
+        The applied configuration is unknown (the app owns loading), so the
+        result carries ``loaded_config=None`` - never a fabricated echo.
+        """
+        try:
+            await self.list_models(force_refresh=True)
+        except httpx.HTTPStatusError as exc:
+            return LoadModelResult(
+                success=False, error=f"Unsloth /v1/models failed: {_error_message(exc)}"
+            )
+        except Exception as exc:
+            return LoadModelResult(
+                success=False, error=f"Unsloth server unreachable: {exc}"
+            )
+
+        if model_id not in self._loaded_models:
+            return LoadModelResult(
+                success=False,
+                error=(
+                    f"Unsloth has not loaded {model_id!r}. Load it in the Unsloth "
+                    "app first; the requested load config was not applied."
+                ),
+            )
+
+        logger.warning(
+            "Unsloth manages loading; the applied load config is unknown",
+            model=model_id,
+            requested_config=(
+                load_config.to_dict() if hasattr(load_config, "to_dict") else None
+            ),
+        )
+        return LoadModelResult(success=True, identifier=model_id, loaded_config=None)
+
+    async def unload_model(
+        self, model_id: str | None = None, identifier: str | None = None
+    ) -> bool:
+        """Always refuse: the Unsloth app owns the model. No endpoint is called."""
+        logger.warning(
+            "Refusing to unload a model managed by Unsloth",
+            model=model_id,
+            identifier=identifier,
+        )
+        return False
+
+    async def ensure_unloaded(self, model_id: str) -> bool:
+        """True only when nothing is loaded; never unloads anything."""
+        try:
+            await self.list_models(force_refresh=True)
+        except Exception as exc:
+            logger.warning(
+                "Unsloth model state check failed", model=model_id, error=str(exc)
+            )
+            return False
+        if model_id in self._loaded_models:
+            logger.warning(
+                "Unsloth still has the model loaded; refusing to unload",
+                model=model_id,
+            )
+            return False
+        return True
+
+    async def chat_completion(
+        self,
+        model: str,
+        input_text: str,
+        images: list[str] | None = None,
+        temperature: float = 0.7,
+        max_output_tokens: int = 512,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        min_p: float | None = None,
+        presence_penalty: float | None = None,
+        reasoning: str | None = None,
+        stop_sequences: list[str] | None = None,
+        timeout_cap_s: float | None = None,
+        retry: bool = True,
+    ) -> dict:
+        """POST ``/v1/chat/completions`` and normalize llama-server metrics.
+
+        ``reasoning`` is accepted for host-client parity; Unsloth applies its
+        own reasoning settings, so it is not forwarded. Images become OpenAI
+        ``image_url`` content parts. The server's ``timings`` map onto
+        ``_stats`` and ``reasoning_content``/``reasoning`` onto
+        ``thinking_text``; anything the server did not report stays absent.
+        """
+        if images:
+            content: object = [{"type": "text", "text": input_text}]
+            for image in images:
+                content.append({"type": "image_url", "image_url": {"url": image}})
+        else:
+            content = input_text
+
+        body: dict = {
+            "model": model,
+            "messages": [{"role": "user", "content": content}],
+            "temperature": temperature,
+            "max_tokens": max_output_tokens,
+        }
+        body.update(
+            {
+                key: value
+                for key, value in (
+                    ("top_p", top_p),
+                    ("top_k", top_k),
+                    ("min_p", min_p),
+                    ("presence_penalty", presence_penalty),
+                )
+                if value is not None
+            }
+        )
+        if stop_sequences:
+            body["stop"] = stop_sequences
+
+        timeout_s: float | None = None
+        if timeout_cap_s is not None:
+            timeout_s = min(self.timeout, max(1.0, float(timeout_cap_s)))
+
+        response = await self._request_with_retry(
+            "POST",
+            "/v1/chat/completions",
+            json_data=body,
+            timeout_s=timeout_s,
+            attempts=1 if not retry else None,
+        )
+        data = response.json()
+        if not isinstance(data, dict):
+            data = {"choices": [], "raw": data}
+
+        choices = data.get("choices") or []
+        message = choices[0].get("message") if choices else None
+        if not isinstance(message, dict):
+            message = {}
+        data["_stats"] = _timings_to_stats(data.get("timings"))
+        data["thinking_text"] = (
+            message.get("reasoning_content") or message.get("reasoning") or ""
+        )
+        return data

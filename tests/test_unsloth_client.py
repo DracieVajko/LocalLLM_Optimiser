@@ -1,0 +1,150 @@
+"""UnslothClient contract tests over httpx.MockTransport (no live server)."""
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from lm_optimizer.domain.models import LoadConfiguration
+from lm_optimizer.services.host.unsloth import UnslothClient
+
+
+def _client(handler):
+    transport = httpx.MockTransport(handler)
+    return UnslothClient(
+        base_url="http://unsloth.test", api_key="sk-unsloth-test", transport=transport
+    )
+
+
+def test_wrong_key_is_a_clear_auth_error():
+    def handler(request):
+        return httpx.Response(401, json={"error": {"message": "Unauthorized"}})
+
+    client = _client(handler)
+    with pytest.raises(ConnectionError) as err:
+        asyncio.run(client.connect())
+    assert "Settings" in str(err.value) and "API" in str(err.value)
+
+
+def test_connect_accepts_a_valid_key():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, request.headers["Authorization"]))
+        return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": True}]})
+
+    client = _client(handler)
+    asyncio.run(client.connect())
+    assert seen == [("/v1/models", "Bearer sk-unsloth-test")]
+
+
+def test_key_is_not_in_repr_or_models():
+    def handler(request):
+        assert request.headers["Authorization"] == "Bearer sk-unsloth-test"
+        return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": True}]})
+
+    client = _client(handler)
+    assert "sk-unsloth-test" not in repr(client)
+    models = asyncio.run(client.list_models())
+    assert [m.id for m in models] == ["qwen4"]
+    assert "sk-unsloth-test" not in json.dumps([m.__dict__ for m in models], default=str)
+
+
+def test_load_model_requires_loaded_model():
+    def handler(request):
+        return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": False}]})
+
+    client = _client(handler)
+    result = asyncio.run(client.load_model("qwen4", LoadConfiguration(context_length=8192)))
+    assert result.success is False
+    assert "Unsloth" in (result.error or "")
+    assert result.loaded_config is None
+
+
+def test_load_model_succeeds_when_loaded_but_reports_unknown_config():
+    def handler(request):
+        return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": True}]})
+
+    client = _client(handler)
+    result = asyncio.run(client.load_model("qwen4", LoadConfiguration(context_length=8192)))
+    assert result.success is True
+    assert result.identifier == "qwen4"
+    assert result.loaded_config is None
+
+
+def test_unload_is_refused_and_never_removes_model():
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": True}]})
+
+    client = _client(handler)
+    assert asyncio.run(client.unload_model("qwen4")) is False
+    assert asyncio.run(client.ensure_unloaded("qwen4")) is False
+    assert not any("unload" in path for path in calls)
+
+
+def test_ensure_unloaded_is_true_when_nothing_is_loaded():
+    def handler(request):
+        return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": False}]})
+
+    client = _client(handler)
+    assert asyncio.run(client.ensure_unloaded("qwen4")) is True
+
+
+def test_chat_without_timings_keeps_metrics_null():
+    def handler(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "hi"}}], "usage": {}}
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=8))
+    assert response["choices"][0]["message"]["content"] == "hi"
+    assert response["_stats"] == {}
+
+
+def test_chat_maps_llama_server_timings():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "hi"}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 40, "total_tokens": 60},
+                "timings": {
+                    "prompt_n": 20,
+                    "prompt_ms": 100,
+                    "prompt_per_second": 200,
+                    "predicted_n": 40,
+                    "predicted_ms": 500,
+                    "predicted_per_second": 80,
+                },
+            },
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=8))
+    assert response["_stats"] == {
+        "tokens_per_second": 80.0,
+        "time_to_first_token_seconds": 0.1,
+        "input_tokens": 20,
+        "total_output_tokens": 40,
+    }
+
+
+def test_thinking_channel_is_carried():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "4", "reasoning_content": "2 + 2 = 4"}}
+                ]
+            },
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "2+2?"))
+    assert response["thinking_text"] == "2 + 2 = 4"
