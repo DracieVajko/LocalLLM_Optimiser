@@ -81,6 +81,16 @@ def test_brewery_hosts_the_experiment_builder():
     assert "embed=1" in js
 
 
+def test_workspace_uses_shared_component_classes():
+    html = _read("templates/workspace.html")
+    css = _read("static/css/workspace-components.css")
+    assert "/static/css/workspace-components.css" in html
+    for cls in (".panel", ".btn", ".field", ".pill", ".badge", ".notice",
+                ".table-wrap", ".page-actions", ".mt-3", ".text-muted"):
+        assert cls in css
+    assert 'style="margin-top:var(--space-3)"' not in html
+
+
 def test_workspace_hides_vision_tasks_without_vision_capability():
     html = _read("templates/workspace.html")
     js = _read("static/js/reference-api.js")
