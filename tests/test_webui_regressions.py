@@ -117,3 +117,27 @@ def test_sandbox_preview_renders_images_and_offers_popup():
     # history detail must also render image thumbnails
     hj = _read("static/js/history.js")
     assert "/api/sandbox/image?file_path=" in hj
+
+
+def test_workspace_has_readonly_ladder_view():
+    html = _read("templates/workspace.html")
+    js = _read("static/js/reference-api.js")
+    assert 'data-view="ladder"' in html
+    assert "function renderLadder" in html
+    assert "ladder: renderLadder" in html
+    assert "window.__REF_LADDER" in js
+    assert "/api/lab/ladder" in js
+
+
+def test_ladder_view_is_readonly_and_never_invents_a_loss():
+    html = _read("templates/workspace.html")
+    start = html.index("function renderLadder")
+    end = html.index("\n  function ", start + 1)
+    body = html[start:end]
+    # The header New run button stays the only place that starts measurements.
+    assert 'data-action="new-run"' not in body
+    assert "sandbox-run" not in body
+    # loss_pct is null for real Markdown rows (header: "Loss vs peak"): the
+    # view must say "not reported" instead of fabricating a percentage.
+    assert "loss_pct" in body
+    assert "not reported" in body

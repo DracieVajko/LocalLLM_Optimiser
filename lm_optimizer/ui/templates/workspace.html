@@ -989,6 +989,10 @@ body.has-compare .content { padding-bottom: 120px; }
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h12M13 5l3 3-3 3M20 16H8M11 13l-3 3 3 3"/></svg>
             <span>Compare</span>
           </button>
+          <button class="nav-item" type="button" data-view="ladder">
+            <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+            <span>Ladder</span>
+          </button>
           <p class="nav-label">Machine</p>
           <button class="nav-item" type="button" data-view="prism">
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-5 4 4 3-3 6 6"/></svg>
@@ -1298,6 +1302,7 @@ body.has-compare .content { padding-bottom: 120px; }
   const state = {
     view: 'overview',
     range: 'all', modelFilter: 'all', statusFilter: 'all', sort: 'recent', search: '',
+    ladderModel: null,
     tidy: false, selected: new Set(), tagMenuOpen: false,
     sandboxModel: null, sandboxRunId: null, sandboxTab: 'output', loadedSig: '',
     showFailedModels: false,
@@ -2343,6 +2348,55 @@ body.has-compare .content { padding-bottom: 120px; }
       <section class="panel"><div class="panel-head"><div><h2>Scheduled jobs</h2><p>Managed by the app scheduler CLI and API</p></div></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>Job</th><th>Kind</th><th>Models</th><th>Trigger</th><th>Status</th><th>Next run</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">No scheduled jobs.</div></td></tr>'}</tbody></table></div></div></section>
     </div>`;
   }
+  function ladderTok(v) {
+    return v == null || !Number.isFinite(Number(v)) ? 'not reported' : num(v) + ' tok/s';
+  }
+  function ladderRungPill(status) {
+    const s = String(status || 'UNKNOWN').toUpperCase();
+    const cls = s === 'PASS' ? 'pill-ok' : s === 'BORDERLINE' ? 'pill-warn' : s.startsWith('FAIL') ? 'pill-bad' : 'pill-neutral';
+    return `<span class="pill ${cls}"><span class="dot" aria-hidden="true"></span>${esc(status || 'UNKNOWN')}</span>`;
+  }
+  function ladderRecallPill(recall) {
+    const status = String((recall || {}).status || 'untested').toLowerCase();
+    const cls = status === 'pass' ? 'pill-ok' : status === 'fail' ? 'pill-bad' : 'pill-neutral';
+    const label = status.charAt(0).toUpperCase() + status.slice(1);
+    return `<span class="pill ${cls}"><span class="dot" aria-hidden="true"></span>${esc(label)}</span>`;
+  }
+  function renderLadder() {
+    const models = window.__REF_LADDER || [];
+    if (!models.length) {
+      return `<div class="view">${viewHead('Ladder', 'Workspace', 'Read-only context-ladder evidence. Nothing here starts a measurement.')}
+        <section class="panel"><div class="empty">${icon('layers')}<h3>No ladder evidence</h3><p>No ladder report, context-explorer JSON or ctx log was found in results/.</p></div></section></div>`;
+    }
+    const current = models.find((x) => x.model === state.ladderModel) || models[0];
+    const selector = models.length > 1
+      ? `<label class="field"><span>Model</span><select class="field-select" data-bind="ladder-model">${models.map((x) => `<option value="${esc(x.model)}"${x.model === current.model ? ' selected' : ''}>${esc(x.model)}</option>`).join('')}</select></label>`
+      : '';
+    const rungs = current.rungs || [];
+    const recall = current.recall || { status: 'untested', rung: null };
+    const stable = current.stable || {};
+    const fastest = current.raw_fastest || {};
+    const chosen = current.chosen_ctx;
+    const recallStatus = String(recall.status || 'untested').toLowerCase();
+    const card = (label, value, sub) => `<article class="panel kpi"><span class="kpi-label">${esc(label)}</span><strong class="kpi-value kpi-value--sm">${value}</strong><span class="kpi-sub">${sub}</span></article>`;
+    const cards = [
+      card('Peak decode', ladderTok(current.peak_tok_s), 'Fastest measured rung'),
+      card('Chosen context', chosen == null ? 'not reported' : `${fmtContext(chosen)}<small>tokens</small>`, chosen == null ? 'No chosen context in the evidence' : `${Number(chosen).toLocaleString()} tokens · ${current.chosen_tok_s == null ? 'speed not reported' : num(current.chosen_tok_s) + ' tok/s at this rung'}`),
+      card('Loss vs peak', current.loss_pct == null ? 'not reported' : `${num(current.loss_pct)}<small>%</small>`, current.loss_pct == null ? 'The ladder source did not report a loss percentage' : 'Decode speed lost against the peak rung'),
+      card('Recall', ladderRecallPill(recall), recall.rung == null ? 'No recall evidence' : `Checked at ${fmtContext(recall.rung)} · ${Number(recall.rung).toLocaleString()} tokens`),
+      card('Stable vs raw fastest', stable.tok_s == null ? 'not reported' : `${num(stable.tok_s)}<small>tok/s</small>`, `Stable winner${stable.quality == null ? '' : ' · quality ' + num(stable.quality)}${stable.run_id ? ' · run ' + esc(stable.run_id) : ''}<br>Raw fastest: ${fastest.tok_s == null ? 'not reported' : num(fastest.tok_s) + ' tok/s'}${fastest.note ? ' · ' + esc(fastest.note) : ''}`)
+    ].join('');
+    const recallNotice = recallStatus === 'fail'
+      ? `<div class="notice" role="status">${icon('info')}<span><strong>Recall failed${recall.rung == null ? '' : ' at ' + fmtContext(recall.rung)}.</strong> The chosen context is capped to the largest rung below the failure; with no lower rung it is left unchanged. Treat this context as unsafe until recall passes.</span></div>`
+      : '';
+    const rows = rungs.map((r) => `<tr><td class="cell-main">${fmtContext(r.ctx)}<small>${Number(r.ctx).toLocaleString()} tokens${r.ctx === chosen ? ' · chosen' : ''}</small></td><td class="cell-num">${r.tok_s == null ? 'not reported' : num(r.tok_s) + ' tok/s'}</td><td>${ladderRungPill(r.status)}</td></tr>`).join('');
+    return `<div class="view">
+      ${viewHead('Ladder', 'Workspace', 'Read-only context-ladder evidence: rung speeds, chosen context and recall verdicts. Nothing here starts a measurement.', selector)}
+      ${recallNotice}
+      <section class="kpi-grid" aria-label="Ladder summary">${cards}</section>
+      <section class="panel"><div class="panel-head"><div><h2>${esc(current.model)}</h2><p>Source: ${esc(current.source || 'unknown')} · ${rungs.length} rung(s)</p></div></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>Context</th><th>Decode</th><th>Rung status</th></tr></thead><tbody>${rows || '<tr><td colspan="3"><div class="empty">No rung values recorded for this model.</div></td></tr>'}</tbody></table></div></div></section>
+    </div>`;
+  }
   function errorBanner() {
     const errs = (window.__REF_ERRORS || []);
     if (!errs.length) return '';
@@ -2356,9 +2410,9 @@ body.has-compare .content { padding-bottom: 120px; }
   }
   function renderView() {
     const root = $('#view-root');
-    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, artifacts: renderArtifacts, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule };
+    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, artifacts: renderArtifacts, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule, ladder: renderLadder };
     root.innerHTML = errorBanner() + ((views[state.view] || renderOverview)());
-    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', artifacts: 'Artifacts', prism: 'Image endpoint', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule' };
+    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', artifacts: 'Artifacts', prism: 'Image endpoint', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule', ladder: 'Ladder' };
     $('#crumb-current').textContent = labels[state.view] || 'Overview';
     $$('.nav-item').forEach((el) => {
       const active = el.dataset.view === state.view || (state.view === 'model' && el.dataset.view === 'models');
@@ -3023,6 +3077,7 @@ body.has-compare .content { padding-bottom: 120px; }
       if (bind === 'harness') { state.harness = e.target.value; refreshPresetPreview(); return; }
       if (bind === 'config-source') { state.configSource = e.target.value; refreshPresetPreview(); return; }
       if (bind === 'range') state.range = e.target.value;
+      else if (bind === 'ladder-model') state.ladderModel = e.target.value;
       else if (bind === 'model-filter') state.modelFilter = e.target.value;
       else if (bind === 'status-filter') state.statusFilter = e.target.value;
       else if (bind === 'sort') state.sort = e.target.value;

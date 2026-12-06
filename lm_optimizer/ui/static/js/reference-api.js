@@ -38,6 +38,7 @@
   window.__REF_PRISM_RESULTS = {};
   window.__REF_PRISM_OUTPUTS = [];
   window.__REF_SANDBOX_TASKS = [];
+  window.__REF_LADDER = [];
   // Every failed request is recorded so the UI can show a real error banner
   // instead of pretending the API returned an empty list.
   window.__REF_ERRORS = [];
@@ -250,11 +251,12 @@
 
   window.__REF_LOAD = async function () {
     window.__REF_ERRORS.length = 0;
-    const [models, runs, sandbox, status, stats, mtp, schedule, settings, loaded, prism, prismOutputs, sandboxTasks] = await Promise.all([
+    const [models, runs, sandbox, status, stats, mtp, schedule, settings, loaded, prism, prismOutputs, sandboxTasks, ladder] = await Promise.all([
       getJSON('/api/models'), getJSON('/api/runs?limit=500'), getJSON('/api/sandbox/runs?limit=500'),
       getJSON('/api/status'), getJSON('/api/stats'), getJSON('/api/lab/mtp-models'),
       getJSON('/api/schedule/jobs'), getJSON('/api/settings'), getJSON('/api/lab/loaded-models'),
-      getJSON('/api/prism/tests'), getJSON('/api/prism/outputs'), getJSON('/api/lab/sandbox-tasks')
+      getJSON('/api/prism/tests'), getJSON('/api/prism/outputs'), getJSON('/api/lab/sandbox-tasks'),
+      getJSON('/api/lab/ladder')
     ]);
 
     window.__REF_MODELS = (models && models.models ? models.models : [])
@@ -273,6 +275,7 @@
     window.__REF_PRISM = prism || window.__REF_PRISM;
     window.__REF_PRISM_OUTPUTS = prismOutputs && prismOutputs.outputs ? prismOutputs.outputs : [];
     window.__REF_SANDBOX_TASKS = sandboxTasks && sandboxTasks.tasks ? sandboxTasks.tasks : [];
+    window.__REF_LADDER = ladder && ladder.models ? ladder.models : [];
 
     const hw = status && status.hardware ? status.hardware : {};
     const gpu = (hw.gpus && hw.gpus[0]) || {};
