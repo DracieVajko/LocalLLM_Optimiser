@@ -151,3 +151,10 @@ def test_ladder_view_is_readonly_and_never_invents_a_loss():
     # view must say "not reported" instead of fabricating a percentage.
     assert "loss_pct" in body
     assert "not reported" in body
+
+
+def test_personal_winner_button_has_confirm_and_disabled_state():
+    html = _read("templates/workspace.html")
+    assert 'data-action="load-program-winner"' in html
+    assert "confirmAction('Load program winner as your personal winner?" in html
+    assert "No scored run yet" in html

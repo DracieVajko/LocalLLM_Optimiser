@@ -1891,7 +1891,7 @@ body.has-compare .content { padding-bottom: 120px; }
               <label class="field"><span>Thinking effort</span><select id="ac-effort">${['low', 'medium', 'high'].map((v) => `<option value="${v}" ${(editor.thinkingEffort || 'medium') === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
             </div>
             <label class="field"><span><input type="radio" name="config-source" value="personal" data-bind="config-source" ${state.configSource === 'personal' ? 'checked' : ''}/> Use personal winner</span></label>
-            <div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="save-personal-config">${icon('star')} Save as personal winner</button>${personal ? `<button class="btn btn-ghost btn-sm" type="button" data-action="reset-personal-config">Remove</button>` : ''}</div></div>
+            <div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="load-program-winner" ${best && best.config ? '' : 'disabled title="No scored run yet"'}>${icon('download')} Load program winner</button><button class="btn btn-secondary btn-sm" type="button" data-action="save-personal-config">${icon('star')} Save as personal winner</button>${personal ? `<button class="btn btn-ghost btn-sm" type="button" data-action="reset-personal-config">Remove</button>` : ''}</div></div>
         </div>
         <div class="field"><span>Target harness</span><select class="field-select" data-bind="harness">${HARNESS.map((h) => `<option value="${h.id}" ${state.harness === h.id ? 'selected' : ''}>${h.label}</option>`).join('')}</select></div>
         <div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-action="apply-config">${icon('bolt')} Apply to preset</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-preset">${icon('copy')} Copy preset</button><button class="btn btn-secondary btn-sm" type="button" data-action="download-preset">${icon('download')} Download</button></div>
@@ -2824,6 +2824,16 @@ body.has-compare .content { padding-bottom: 120px; }
         state.personalConfigs[m.id] = readConfigForm(m, bestRunFor(m.id));
         saveJSON('llm-optimiser-personal-configs', state.personalConfigs);
         state.configSource = 'personal'; renderView(); toast('Saved as your personal winner'); break;
+      }
+      case 'load-program-winner': {
+        const m = MODELS.find((x) => x.id === state.modelDetailId); if (!m) break;
+        const best = bestRunFor(m.id); if (!best || !best.config) break;
+        confirmAction('Load program winner as your personal winner? This replaces any personal winner saved for this model.', 'Load winner', () => {
+          state.personalConfigs[m.id] = Object.assign({}, best.config);
+          saveJSON('llm-optimiser-personal-configs', state.personalConfigs);
+          state.configSource = 'personal'; renderView(); toast('Program winner loaded as your personal winner');
+        });
+        break;
       }
       case 'reset-personal-config': {
         const m = MODELS.find((x) => x.id === state.modelDetailId); if (!m) break;
