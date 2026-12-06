@@ -64,6 +64,7 @@ class _Artefacts:
 
     existing: list[str]
     missing_viewable: list[str]
+    empty_viewable: list[str]
     viewable_existing: list[str]
     substantive: tuple[str, int, str] | None
 
@@ -149,6 +150,10 @@ def _read_artefacts(row: dict[str, Any], artifacts_root: Path) -> _Artefacts:
         if name in seen or name in missing_names:
             continue
         seen.add(name)
+        # Only the raw reply may stand in as output evidence. debug.json and
+        # blender.log are harness metadata, even when they are large.
+        if Path(name).name in SIDECARS and Path(name).name != "model_output.txt":
+            continue
         text = _read_text(path)
         if not text:
             continue
@@ -161,9 +166,13 @@ def _read_artefacts(row: dict[str, Any], artifacts_root: Path) -> _Artefacts:
         name for name in dict.fromkeys(missing)
         if Path(name).name not in SIDECARS and name not in empty
     ]
+    empty_viewable = [
+        name for name in dict.fromkeys(empty) if Path(name).name not in SIDECARS
+    ]
     return _Artefacts(
         existing=existing,
         missing_viewable=missing_viewable,
+        empty_viewable=empty_viewable,
         viewable_existing=viewable,
         substantive=substantive,
     )
@@ -233,7 +242,8 @@ def scan(rows: list[dict[str, Any]], artifacts_root: Path | str) -> list[Finding
         evidence_base = (
             f"status={status}, workdir={row.get('workdir') or '(none)'}, "
             f"viewable={','.join(artefacts.viewable_existing) or 'none'}, "
-            f"missing_viewable={','.join(artefacts.missing_viewable) or 'none'}"
+            f"missing_viewable={','.join(artefacts.missing_viewable) or 'none'}, "
+            f"empty_viewable={','.join(artefacts.empty_viewable) or 'none'}"
         )
 
         def add(kind: str, issue: str, action: str, evidence: str) -> None:
@@ -257,7 +267,13 @@ def scan(rows: list[dict[str, Any]], artifacts_root: Path | str) -> list[Finding
                     )
                 continue
             if score > 0.0 and not artefacts.viewable_ok:
-                if artefacts.pruned or artefacts.missing_viewable:
+                # Pruned, missing or zero-byte deliverables all fail the API/UI
+                # verdict, whatever the stored score says.
+                if (
+                    artefacts.pruned
+                    or artefacts.missing_viewable
+                    or artefacts.empty_viewable
+                ):
                     add(
                         kind, "pruned_but_scored", "review",
                         f"{evidence_base}; {kind}_score={score:.4f} has no viewable output",

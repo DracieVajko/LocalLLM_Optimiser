@@ -96,6 +96,30 @@ def test_low_outlier_with_substantive_output_is_flagged(tmp_path):
     assert "low_outlier_substantive_output" in _issues(findings)
 
 
+def test_empty_viewable_artifact_with_positive_score_is_flagged(tmp_path):
+    # A zero-byte deliverable is a failure under the API/UI verdict rules,
+    # even when the stored score is positive but below the outlier threshold.
+    row = _row(tmp_path, final_score=0.5, penalized_score=0.5)
+    (tmp_path / "email.txt").write_bytes(b"")
+    findings = scan([row], tmp_path)
+    assert "pruned_but_scored" in _issues(findings)
+
+
+def test_sidecar_only_output_is_not_flagged_as_substantive(tmp_path):
+    row = _row(
+        tmp_path,
+        final_success=False,
+        final_score=0.0,
+        penalized_score=0.0,
+        artifacts=["debug.json", "blender.log"],
+    )
+    (tmp_path / "email.txt").unlink()
+    (tmp_path / "debug.json").write_text('{"checks": "all failed"} ' * 100, encoding="utf-8")
+    (tmp_path / "blender.log").write_text("render failed " * 100, encoding="utf-8")
+    findings = scan([row], tmp_path)
+    assert "low_outlier_substantive_output" not in _issues(findings)
+
+
 def test_write_report_refuses_results_directory(tmp_path):
     target = tmp_path / "results" / "audit.md"
     with pytest.raises(ValueError, match="results/"):
