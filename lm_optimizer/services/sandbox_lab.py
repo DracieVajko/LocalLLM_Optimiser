@@ -31,7 +31,7 @@ import json
 import random
 import re
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -67,6 +67,32 @@ class SandboxCheck:
     #: to the model (build_repair_feedback ignores it); kept for error messages
     #: and debugging only.
     detail: str = ""
+
+
+#: Hard ceiling for a user-supplied output-token override. Reasoning models
+#: can spend the whole budget on thinking, but an unbounded cap would let one
+#: task run for hours.
+MAX_OUTPUT_TOKENS_OVERRIDE = 65536
+
+
+def effective_max_output_tokens(task: "SandboxTask", override: int | None = None) -> int:
+    """Return the task's output cap, raised by an explicit user override.
+
+    ``override`` of 0/None keeps the task's own budget. A positive value is
+    clamped to ``MAX_OUTPUT_TOKENS_OVERRIDE``. The cap covers thinking plus
+    answer, because the server counts both against ``max_tokens``.
+    """
+    if override is not None and int(override) > 0:
+        return min(int(override), MAX_OUTPUT_TOKENS_OVERRIDE)
+    return int(task.max_output_tokens)
+
+
+def with_output_cap(task: "SandboxTask", override: int | None = None) -> "SandboxTask":
+    """Return the task with its effective output budget applied."""
+    cap = effective_max_output_tokens(task, override)
+    if cap == task.max_output_tokens:
+        return task
+    return replace(task, max_output_tokens=cap)
 
 
 @dataclass

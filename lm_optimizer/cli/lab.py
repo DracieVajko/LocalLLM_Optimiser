@@ -56,6 +56,23 @@ app = typer.Typer(
 def _client():
     from lm_optimizer.cli.main import get_client
     return get_client()
+
+
+def _output_override(cli_value: int) -> int:
+    """Effective output cap: CLI flag, else the saved ``sandbox_max_output_tokens``.
+
+    A reasoning model can consume the whole per-task budget on thinking; the
+    override raises it without editing each task definition. 0 means the
+    task's own budget.
+    """
+    if cli_value and int(cli_value) > 0:
+        return int(cli_value)
+    try:
+        from lm_optimizer.database.repositories import settings_repo
+
+        return int(settings_repo.get("sandbox_max_output_tokens", 0) or 0)
+    except Exception:  # noqa: BLE001 - a missing setting is not an error
+        return 0
 def _report_dir() -> Path:
     base = Path("results")
     base.mkdir(parents=True, exist_ok=True)
@@ -1171,6 +1188,7 @@ def _run_sandbox_one(
     blender: str = "",
     watchdog_priority: bool = False,
     min_speed: float = 1.0,
+    max_output_tokens: int = 0,
 ) -> dict:
     """Execute one sandbox task for one model and return the result dict."""
     from dataclasses import replace as _replace
@@ -1231,6 +1249,10 @@ def _run_sandbox_one(
                 f"Output only the description."
             ),
         )
+    if max_output_tokens:
+        from lm_optimizer.services.sandbox_lab import with_output_cap
+
+        definition = with_output_cap(definition, max_output_tokens)
 
     from datetime import datetime
     import time
@@ -1488,6 +1510,11 @@ def sandbox(
     min_speed: float = typer.Option(
         1.0, "--min-speed", help="Minimum expected tok/s for timeout calc (0 = use task default)"
     ),
+    max_output_tokens: int = typer.Option(
+        0,
+        "--max-output-tokens",
+        help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
+    ),
     threads: str = typer.Option(
         "",
         "--threads",
@@ -1543,6 +1570,7 @@ def sandbox(
         blender=blender,
         watchdog_priority=watchdog_priority,
         min_speed=min_speed,
+        max_output_tokens=_output_override(max_output_tokens),
     )
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
@@ -1798,6 +1826,11 @@ def sandbox_all(
         "--reasoning",
         help="Reasoning level: off|on|low|medium|high|xhigh|default",
     ),
+    max_output_tokens: int = typer.Option(
+        0,
+        "--max-output-tokens",
+        help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
+    ),
 ):
     """Run every sandbox task (or a subset) for one model.
 
@@ -1831,6 +1864,7 @@ def sandbox_all(
                 custom_prompt=custom_prompt or overrides.get(task_id),
                 context_length=context_length,
                 reasoning=reasoning,
+                max_output_tokens=_output_override(max_output_tokens),
             )
         except Exception as exc:  # noqa: BLE001
             failed += 1
@@ -1873,6 +1907,11 @@ def sandbox_matrix(
     ),
     min_speed: float = typer.Option(
         1.0, "--min-speed", help="Minimum expected tok/s for timeout calc (0 = use task default)"
+    ),
+    max_output_tokens: int = typer.Option(
+        0,
+        "--max-output-tokens",
+        help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print the matrix without running anything"
@@ -1951,6 +1990,7 @@ def sandbox_matrix(
                         custom_prompt=custom_prompt or overrides.get(task_id),
                         context_length=context_length,
                         reasoning=reasoning,
+                        max_output_tokens=_output_override(max_output_tokens),
                     )
                     entry.update(
                         {

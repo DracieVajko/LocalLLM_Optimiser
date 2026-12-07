@@ -17,11 +17,19 @@ class FakeBackground:
 def test_endpoint_passes_reasoning_to_worker():
     background = FakeBackground()
     response = routes.lab_sandbox_run(
-        {"task": "email_write", "model": "m", "reasoning": "xhigh"}, background
+        {
+            "task": "email_write",
+            "model": "m",
+            "reasoning": "xhigh",
+            # Explicit 0 keeps the assertion independent of the saved setting.
+            "max_output_tokens": 0,
+        },
+        background,
     )
     assert response["status"] == "pending"
     _, args = background.calls[0]
-    assert args[1:] == ("email_write", "m", "xhigh", 1.0)
+    # job id, task, model, reasoning, min speed, output cap
+    assert args[1:] == ("email_write", "m", "xhigh", 1.0, 0)
 
 
 def test_worker_sends_reasoning_to_backend(monkeypatch):

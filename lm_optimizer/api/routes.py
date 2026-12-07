@@ -3792,6 +3792,27 @@ def lab_ladder() -> dict[str, Any]:
     return {"models": models}
 
 
+def _parse_max_output_tokens(payload: dict[str, Any]) -> int:
+    """Validate the output/thinking cap; falls back to the saved setting."""
+    from lm_optimizer.services.sandbox_lab import MAX_OUTPUT_TOKENS_OVERRIDE
+
+    raw = payload.get("max_output_tokens")
+    if raw is None or raw == "":
+        raw = settings_repo.get("sandbox_max_output_tokens", 0)
+    try:
+        value = int(raw or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=400, detail="max_output_tokens must be an integer"
+        ) from None
+    if not 0 <= value <= MAX_OUTPUT_TOKENS_OVERRIDE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"max_output_tokens must be between 0 and {MAX_OUTPUT_TOKENS_OVERRIDE}",
+        )
+    return value
+
+
 def _parse_min_speed(payload: dict[str, Any]) -> float:
     """Validate the sandbox speed floor and fall back to the saved setting."""
     raw = payload.get("min_speed")
@@ -3836,6 +3857,8 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     min_speed = _parse_min_speed(payload)
 
+    max_output_tokens = _parse_max_output_tokens(payload)
+
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
 
@@ -3846,10 +3869,13 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     _sandbox_jobs[job_id] = {
         "status": "pending", "result": None, "error": None, "reasoning": reasoning,
-        "min_speed": min_speed,
+        "min_speed": min_speed, "max_output_tokens": max_output_tokens,
     }
 
-    background.add_task(_run_sandbox_job, job_id, task_id, model, reasoning, min_speed)
+    background.add_task(
+        _run_sandbox_job, job_id, task_id, model, reasoning, min_speed,
+        max_output_tokens,
+    )
 
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
 
@@ -3868,7 +3894,7 @@ def lab_sandbox_status(job_id: str) -> dict[str, Any]:
 
 async def _run_sandbox_job(
     job_id: str, task_id: str, model: str, reasoning: str = "off",
-    min_speed: float = 1.0,
+    min_speed: float = 1.0, max_output_tokens: int = 0,
 ) -> None:
     """Background worker: run the sandbox task with the repair loop."""
 
@@ -3889,6 +3915,10 @@ async def _run_sandbox_job(
         from lm_optimizer.services.sandbox_lab import random_web_prompt
 
         definition = _replace_definition(definition, prompt=random_web_prompt())
+    if max_output_tokens:
+        from lm_optimizer.services.sandbox_lab import with_output_cap
+
+        definition = with_output_cap(definition, max_output_tokens)
     temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.2
 
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")

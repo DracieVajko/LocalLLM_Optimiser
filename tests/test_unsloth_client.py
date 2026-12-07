@@ -245,6 +245,83 @@ def test_stream_unsupported_falls_back_to_plain_request():
     assert calls[0] is True and calls[-1] is False
 
 
+def test_cap_hit_with_thinking_triggers_answer_handoff():
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return httpx.Response(
+                200,
+                content=_sse(
+                    {"choices": [{"delta": {"reasoning_content": "long analysis"}}]},
+                    {
+                        "choices": [{"delta": {}, "finish_reason": "length"}],
+                        "usage": {"prompt_tokens": 10, "completion_tokens": 16, "total_tokens": 26},
+                    },
+                ),
+            )
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"content": "final answer"}}]},
+                {
+                    "choices": [],
+                    "usage": {"prompt_tokens": 30, "completion_tokens": 2, "total_tokens": 32},
+                },
+            ),
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=16))
+    assert response["choices"][0]["message"]["content"] == "final answer"
+    assert "long analysis" in response["thinking_text"]
+    assert requests[1]["messages"][-2] == {"role": "assistant", "content": "long analysis"}
+    assert "Stop reasoning now" in requests[1]["messages"][-1]["content"]
+    assert response["_stats"]["total_output_tokens"] == 18
+
+
+def test_no_handoff_when_content_present():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"reasoning_content": "think"}}]},
+                {
+                    "choices": [{"delta": {"content": "answer"}, "finish_reason": "length"}],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 8, "total_tokens": 13},
+                },
+            ),
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=8))
+    assert response["choices"][0]["message"]["content"] == "answer"
+    assert len(calls) == 1
+
+
+def test_no_handoff_when_budget_not_spent():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"reasoning_content": "think"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ),
+        )
+
+    client = _client(handler)
+    asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=64))
+    assert len(calls) == 1
+
+
 def test_thinking_channel_is_carried():
     def handler(request):
         return httpx.Response(

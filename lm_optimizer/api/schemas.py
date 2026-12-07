@@ -318,6 +318,9 @@ class SettingsSchema(BaseModel):
     auto_unload_after_tests: bool = True
     ram_watchdog_enabled: bool = True
     min_speed_tok_s: float = Field(default=1.0, ge=0.0, le=100.0)
+    # Mirrors sandbox_lab.MAX_OUTPUT_TOKENS_OVERRIDE (asserted by tests): the
+    # per-task output cap for sandbox runs, thinking + answer (0 = task budget).
+    sandbox_max_output_tokens: int = Field(default=0, ge=0, le=65536)
     vision_model: str = ""
     ram_watchdog_threshold_pct: float = Field(default=0.95, ge=0.5, le=0.99)
     timeout_seconds: int = 300

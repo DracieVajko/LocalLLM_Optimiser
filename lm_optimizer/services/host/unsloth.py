@@ -540,10 +540,65 @@ class UnslothClient:
         """
         payload = dict(body, stream=True, stream_options={"include_usage": True})
         try:
-            return await self._stream_once(model, payload, timeout_s)
+            result = await self._stream_once(model, payload, timeout_s)
         except _StreamUnsupported:
             payload.pop("stream_options", None)
-            return await self._stream_once(model, payload, timeout_s)
+            result = await self._stream_once(model, payload, timeout_s)
+        return await self._answer_after_thinking(model, payload, result, timeout_s) or result
+
+    async def _answer_after_thinking(
+        self, model: str, payload: dict, result: dict, timeout_s: float | None
+    ) -> dict | None:
+        """Ask for the answer when the budget was spent entirely on thinking.
+
+        A reasoning model can hit ``max_tokens`` before writing any content.
+        That is a useless zero-output failure when the analysis is already
+        done: keep the model resident, feed its own reasoning back as an
+        assistant turn, and request the final answer with a fresh budget.
+        Returns None when no handoff is needed or it failed safely.
+        """
+        choices = result.get("choices") or [{}]
+        content = str((choices[0].get("message") or {}).get("content") or "")
+        thinking = str(result.get("thinking_text") or "")
+        stats = result.get("_stats") or {}
+        max_tokens = int(payload.get("max_tokens") or 0)
+        finish = choices[0].get("finish_reason")
+        spent = int(stats.get("total_output_tokens") or 0)
+        hit_cap = finish == "length" or (max_tokens > 0 and spent >= max_tokens)
+        if content.strip() or not thinking.strip() or not hit_cap:
+            return None
+        messages = list(payload.get("messages") or [])
+        messages.append({"role": "assistant", "content": thinking.strip()})
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "Stop reasoning now. Using the analysis above, output the "
+                    "final answer directly and concisely, with no further "
+                    "analysis."
+                ),
+            }
+        )
+        try:
+            second = await self._stream_once(
+                model, dict(payload, messages=messages), timeout_s
+            )
+        except Exception as exc:  # noqa: BLE001 - never lose the first result
+            logger.warning("Thinking-cap handoff failed", error=str(exc)[:160])
+            return None
+        second_stats = dict(second.get("_stats") or {})
+        # TTFT belongs to the whole exchange (first phase); decode speed is the
+        # second phase, the one that actually produced the answer.
+        if stats.get("time_to_first_token_seconds") is not None:
+            second_stats["time_to_first_token_seconds"] = stats[
+                "time_to_first_token_seconds"
+            ]
+        second_stats["total_output_tokens"] = spent + int(
+            second_stats.get("total_output_tokens") or 0
+        )
+        second["_stats"] = second_stats
+        second["thinking_text"] = thinking + str(second.get("thinking_text") or "")
+        return second
 
     async def _stream_once(
         self, model: str, payload: dict, timeout_s: float | None
@@ -554,6 +609,7 @@ class UnslothClient:
         thinking_parts: list[str] = []
         usage: dict = {}
         chunk_tokens = 0
+        finish_reason: str | None = None
         raw_lines: list[str] = []
         saw_data = False
         try:
@@ -585,6 +641,8 @@ class UnslothClient:
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
+                    if choices[0].get("finish_reason"):
+                        finish_reason = str(choices[0]["finish_reason"])
                     delta = choices[0].get("delta") or {}
                     text = delta.get("content") or ""
                     think = (
@@ -639,7 +697,7 @@ class UnslothClient:
                         "role": "assistant",
                         "content": "".join(content_parts),
                     },
-                    "finish_reason": "stop",
+                    "finish_reason": finish_reason or "stop",
                 }
             ],
             "usage": {
