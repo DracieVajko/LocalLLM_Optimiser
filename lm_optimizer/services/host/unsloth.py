@@ -9,6 +9,8 @@ loading, so this client never applies a load config and never unloads:
   so echo verification stays UNKNOWN instead of claiming a MATCH.
 - ``unload_model`` always refuses (returns False) and calls no endpoint;
   ``ensure_unloaded`` is True only when nothing is loaded.
+- ``get_context_length`` reports the context actually served (from
+  ``/v1/props``); the requested load config is never reported as applied.
 
 Every request carries ``Authorization: Bearer <key>``. The key is resolved from
 the constructor, the ``unsloth_api_key`` setting, then ``UNSLOTH_API_KEY``, and
@@ -46,6 +48,30 @@ _UNAUTHORIZED = 401
 _AUTH_ERROR_MESSAGE = (
     "Unsloth rejected the API key (401). Create one in Unsloth: Settings -> API."
 )
+
+#: Why optimize must refuse Unsloth in phase A (it owns loading; there is no
+#: load config to optimize).
+OPTIMIZE_UNSUPPORTED_REASON = (
+    "Unsloth support is inference-only in phase A; optimizing load configs "
+    "there is phase B. Use benchmark or sandbox instead."
+)
+
+#: What every benchmark/sandbox report must admit about a requested load.
+UNSLOTH_LOAD_NOTE = (
+    "Unsloth manages loading; the requested load config was not applied"
+)
+
+
+def refuse_optimize_on_unsloth(client: object) -> str | None:
+    """Reason optimize must refuse *client*, or None when it may proceed.
+
+    Unsloth Desktop owns model loading in phase A, so an optimizer run would
+    tune load configs the app never applies. This is a backend check, not a
+    server call: the refusal happens before anything is loaded.
+    """
+    if getattr(client, "backend_name", "") == "unsloth":
+        return OPTIMIZE_UNSUPPORTED_REASON
+    return None
 
 
 @dataclass
@@ -291,6 +317,38 @@ class UnslothClient:
         except Exception:
             return False
         return True
+
+    async def get_context_length(self) -> int | None:
+        """Context the running llama-server actually serves (``GET /v1/props``).
+
+        Unsloth owns loading, so this is the only honest source of the context
+        in effect: ``default_generation_settings.n_ctx`` first, then a
+        top-level ``n_ctx``. Returns None when the server reports none - a
+        value is never invented.
+        """
+        try:
+            response = await self._request_with_retry(
+                "GET", "/v1/props", attempts=1
+            )
+            data = response.json()
+        except Exception as exc:  # noqa: BLE001 - informational, never fatal
+            logger.warning("Unsloth /v1/props failed", error=str(exc)[:160])
+            return None
+        if not isinstance(data, dict):
+            return None
+        settings = data.get("default_generation_settings")
+        candidates: list = []
+        if isinstance(settings, dict):
+            candidates.append(settings.get("n_ctx"))
+        candidates.append(data.get("n_ctx"))
+        for value in candidates:
+            try:
+                context = int(value)
+            except (TypeError, ValueError):
+                continue
+            if context > 0:
+                return context
+        return None
 
     async def load_model(
         self,

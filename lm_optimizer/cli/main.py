@@ -2154,6 +2154,16 @@ def optimize(
         sandbox_compare_baseline=sandbox_compare_baseline,
     )
 
+    # Unsloth is inference-only in phase A: it owns model loading, so there is
+    # no load config to optimize. Refuse before confirmation, the run lock or
+    # any server connection (pure flag validation above still reports first).
+    from lm_optimizer.services.host.unsloth import refuse_optimize_on_unsloth
+
+    _unsloth_refusal = refuse_optimize_on_unsloth(get_client())
+    if _unsloth_refusal is not None:
+        console.print(f"[red]{_unsloth_refusal}[/red]")
+        raise typer.Exit(2)
+
     if not _preflight_confirm(effective, dry_run, yes, non_interactive):
         return
 

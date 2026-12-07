@@ -1266,9 +1266,34 @@ def _run_sandbox_one(
         await client.connect(echo_probe=False)
         try:
             cfg, effective = resolve_sandbox_load(model, context_length)
+            requested_context = int(effective)
+            reported_context = requested_context
+            config_verification = None
+            if getattr(client, "backend_name", "") == "unsloth":
+                # Unsloth owns loading: the requested load config was not
+                # applied, so report the context the server actually serves
+                # and keep the verification honestly UNKNOWN.
+                from lm_optimizer.services.host.unsloth import UNSLOTH_LOAD_NOTE
+
+                loaded_context = await client.get_context_length()
+                if loaded_context:
+                    reported_context = int(loaded_context)
+                config_verification = {
+                    "requested": requested_context,
+                    "loaded": loaded_context,
+                    "verification": "UNKNOWN",
+                    "note": UNSLOTH_LOAD_NOTE,
+                }
+                console.print(
+                    f"[yellow]Unsloth context: {reported_context} loaded "
+                    f"(requested {requested_context}); the requested load "
+                    "config was not applied.[/yellow]"
+                )
+            run_meta["context_length"] = reported_context
+            run_meta["config_verification"] = config_verification
             run_meta["settings"] = settings_from_reasoning(
                 reasoning,
-                context_length=int(effective),
+                context_length=reported_context,
                 max_output_tokens=definition.max_output_tokens,
                 temperature=temperature,
                 kv_quant=kv_quant,
@@ -1396,6 +1421,11 @@ def _run_sandbox_one(
 
     result.load_s = run_meta.get("load_s")
     payload = result.as_dict()
+    if run_meta.get("config_verification") is not None:
+        # Unsloth owns loading: the context in the report is the one actually
+        # served, and the requested load config stays explicitly unverified.
+        payload["context_length"] = run_meta.get("context_length")
+        payload["config_verification"] = run_meta["config_verification"]
     record_run(
         model or "(none)",
         task_id,
