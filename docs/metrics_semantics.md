@@ -44,6 +44,22 @@ A model that writes its reasoning into the normal content channel has
 shown as `—` rather than invented. Failed and `not_measured` rows record the
 same timing fields as passes whenever the server reported them.
 
+## Unsloth metrics
+
+Unsloth serves llama-server but its OpenAI-compatible endpoint returns no
+`timings`. The client therefore streams the completion and measures:
+
+| Field | Source |
+| --- | --- |
+| `time_to_first_token_seconds` | wall time from request start to the first non-empty delta (content or reasoning) |
+| `tokens_per_second` | output tokens / (stream end − first delta) |
+| `input_tokens` / `total_output_tokens` | server `usage` when present, otherwise the counted content chunks |
+
+The benchmark derives prompt-processing time as total time minus generation
+time, so prompt tok/s for Unsloth is an **estimate** and is labelled as such.
+If the server rejects streaming, the client falls back to a plain request and
+the metrics stay absent rather than invented.
+
 ## Quality
 
 - Per output: 6 deterministic checks; per-test overall = mean of checks.

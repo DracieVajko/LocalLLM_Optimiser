@@ -151,5 +151,5 @@ run are different tests.
 | `LM_OPTIMIZER_ALLOW_REMOTE` | Set to `1` to allow a non-loopback web UI bind (with `LM_OPTIMIZER_API_TOKEN`) |
 | `LM_OPTIMIZER_API_TOKEN` | Token that mutating remote requests must send as `X-API-Token` |
 | `LM_OPTIMIZER_LMSTUDIO_HOME` | Alternative LM Studio home directory |
-| `UNSLOTH_API_KEY` | Unsloth API key used when neither the client constructor nor the `unsloth_api_key` setting provides one. Create it in Unsloth: Settings → API |
+| `UNSLOTH_API_KEY` | Unsloth API key used when neither the client constructor nor the `unsloth_api_key` setting provides one. Create it in Unsloth: Settings → API. It can also be pasted into the Web UI settings, where it is stored masked (GET returns `""`) |
 | `BLENDER_PATH` | Full path to the Blender executable (the sandbox looks here first) |

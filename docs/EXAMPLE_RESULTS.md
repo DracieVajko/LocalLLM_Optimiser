@@ -6,8 +6,8 @@ They are examples of what the tooling produces, not marketing claims.
 
 ## Current verification snapshot (2026-12-07)
 
-- `python -m pytest -q`: **2137 passed, 2 deselected** (includes the Unsloth
-  client, provider wiring and honesty-guard tests).
+- `python -m pytest -q`: **2152 passed, 2 deselected** (includes the Unsloth
+  client, provider wiring, honesty-guard and streaming-metrics tests).
 - `python -m ruff check --select F401,F811,F821 lm_optimizer tests`: clean.
 - Most recent full CI before this documentation pass: run `47510201212`,
   green on Ubuntu, macOS and Windows, including the inline workspace-script
@@ -50,6 +50,19 @@ API recorded every field the UI now expects:
 The reasoning-off call recorded 2.33 s generation and 0 thinking characters.
 This confirms the metrics are captured for failed runs too, not only for
 passes.
+
+### Unsloth Desktop live check (2026-12-07)
+
+Unsloth's authenticated API on `127.0.0.1:8888`, key kept outside the repo.
+The load verification is `UNKNOWN` with the note that Unsloth manages loading.
+
+| Model | Served context | Benchmark | Avg generation |
+| --- | ---: | --- | ---: |
+| Qwensploit-V2-9B-CyberSecurity-Qwen3.5 | 8192 | 9/9 PASS | 17.0 tok/s |
+| Qwen4-35B-A3B (UD-IQ2_XS) | 64000 | 7/9 PASS (failed reasoning_word_problem, long_context) | 5.4 tok/s |
+
+Unsloth returns no `timings`, so TTFT and decode speed are measured by
+streaming the reply; prompt tok/s is derived and labelled estimated.
 
 ### Score audit and LM Studio apply (2026-12-06)
 

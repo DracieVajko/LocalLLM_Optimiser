@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added - Unsloth Desktop inference provider (phase A)
+- `unsloth` backend for benchmark, sandbox, quality and compare against Unsloth Desktop's authenticated OpenAI-compatible API (`http://127.0.0.1:8888`), with `unsloth_url` / `unsloth_api_key` settings (key masked like `api_token`) and `UNSLOTH_API_KEY` fallback.
+- Unsloth owns loading: load is a verified no-op returning `loaded_config=None` (verification `UNKNOWN`, never `MATCH`), unload always refuses, and the host guard reuses the resident model instead of demanding an empty host.
+- Real TTFT and decode speed are measured by streaming the reply; prompt tok/s stays an explicit estimate. Load-config optimize is refused with exit code 2 until phase B.
+- Live-checked on Qwensploit 9B (9/9 benchmark tests, 17 tok/s) and Qwen4-35B-A3B at 64K context (7/9, 5.4 tok/s).
+
+### Fixed - score audit and WebUI consistency
+- Sandbox score audit over all 272 stored rows against their artefacts: 67 high-outlier-unviewable, 16 low-outlier-substantive and 80 pruned-but-scored findings, 0 code-fix findings; no history row was rewritten.
+- Read-only Ladder view fed by `/api/lab/ladder`, with Markdown source authority and a recall cap (Qwythos 32768 because 64K recall failed).
+- Shared `workspace-components.css` extracted from the inline stylesheet, and the 390px horizontal overflow removed (`minmax(0,1fr)` grids, wrapping toolbar, compact topbar).
+- "Load program winner" button copies the Program-best run config into the personal winner after confirmation.
+- LM Studio defaults applied for six installed models with backups and read-back; gemma/swift context reduced to 65536 after live checks showed equal speed and a much faster load.
+
 ### Fixed — review package 1c64bce8 follow-up
 - Verified the reported Model-detail `scored` crash is already fixed on current `main`; added an inline-script `node --check` test and CI ESLint `no-undef` so the class of regression is caught before release.
 - Consolidated the embedded Minecraft texture atlas from four identical copies to one and pinned its decoded PNG SHA-256 (3,714 bytes).

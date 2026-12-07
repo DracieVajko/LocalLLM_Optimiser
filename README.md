@@ -94,6 +94,9 @@ Details and the reasoning behind each row: [`docs/HARDWARE.md`](docs/HARDWARE.md
 * **Python 3.11+** (3.12 recommended).
 * **LM Studio** with the Developer server enabled (default port `1234`).
 * A downloaded model in LM Studio (GGUF).
+* **Unsloth Desktop** (optional alternative backend): create a key in
+  Settings → API and set `UNSLOTH_API_KEY` (or paste it into the Web UI
+  settings). See [8a](#8a-unsloth-desktop-inference-only).
 * **Node.js** - optional, only needed to validate JavaScript in sandbox output.
 * **Blender 5.2+** - optional, needed for the `blender_city` sandbox task and for
   rendering 3D scenes. Also installable via `uv tool install cad --python 3.13`
@@ -229,6 +232,11 @@ OpenAI-compatible `llama-server` API at `http://127.0.0.1:8888`
 * Because the load config cannot be applied, benchmark and sandbox reports
   show the context Unsloth actually reports and mark the configuration
   verification as `UNKNOWN` - never `MATCH`.
+* **Real TTFT and decode speed:** Unsloth's OpenAI endpoint returns no
+  `timings`, so the client streams the reply and times the first delta and the
+  decode window itself. TTFT is therefore measured, not guessed. Prompt
+  tok/s is derived from the total time minus generation and is labelled
+  estimated; token counts come from the server `usage` when present.
 * **Load-config optimize is phase B** and is refused for now: the `optimize`
   command exits with code 2 and points at `benchmark` / `sandbox` instead.
 
