@@ -1146,6 +1146,13 @@ def benchmark(
 
                 sys.exit(1)
 
+            # Unsloth owns loading: read the context it actually serves so the
+            # report never presents the requested --context as loaded.
+            backend = getattr(client, "backend_name", "")
+            loaded_context = (
+                await client.get_context_length() if backend == "unsloth" else None
+            )
+
             load_config = LoadConfiguration(
                 context_length=context,
                 gpu_ratio=gpu_ratio,
@@ -1168,7 +1175,9 @@ def benchmark(
                     model, load_config, context, style=style
                 )
 
-            _display_benchmark_result(result, model)
+            _display_benchmark_result(
+                result, model, backend=backend, loaded_context=loaded_context
+            )
 
         except Exception as e:
             logger.exception("Benchmark failed")
@@ -6444,12 +6453,25 @@ def param_matrix(
             sys.exit(1)
 
 
-def _display_benchmark_result(result, model_id: str):
-    """Display benchmark results (ASCII only for Windows console)."""
+def _display_benchmark_result(
+    result,
+    model_id: str,
+    *,
+    backend: str = "",
+    loaded_context: int | None = None,
+):
+    """Display benchmark results (ASCII only for Windows console).
+
+    ``loaded_context`` is what the backend actually serves (Unsloth's
+    ``/v1/props``). When it is unknown the requested ``--context`` is shown as
+    an explicit unverified request, never as the loaded value.
+    """
 
     console.print(Panel.fit(f"[bold]Benchmark Result: {model_id}[/bold]"))
 
     cfg = result.config
+
+    is_unsloth = backend == "unsloth"
 
     table = Table(title="Configuration")
 
@@ -6457,7 +6479,18 @@ def _display_benchmark_result(result, model_id: str):
 
     table.add_column("Value", style="green")
 
-    table.add_row("Context Length", str(result.context_length))
+    if is_unsloth:
+        table.add_row(
+            "Context Length",
+            f"{loaded_context} (reported by Unsloth)"
+            if loaded_context
+            else f"unknown (requested {result.context_length}, unverified)",
+        )
+
+        table.add_row("Requested Context", str(result.context_length))
+
+    else:
+        table.add_row("Context Length", str(result.context_length))
 
     table.add_row(
         "GPU Ratio",
@@ -6487,7 +6520,19 @@ def _display_benchmark_result(result, model_id: str):
     if result.generation:
         table.add_row("Style", str(result.generation.get("style", "balanced")))
 
+    if is_unsloth:
+        verification = (result.generation or {}).get("load_verification") or {}
+
+        table.add_row(
+            "Load Verification", str(verification.get("verification", "UNKNOWN"))
+        )
+
     console.print(table)
+
+    if is_unsloth:
+        from lm_optimizer.services.host.unsloth import UNSLOTH_LOAD_NOTE
+
+        console.print(f"[yellow]{UNSLOTH_LOAD_NOTE}.[/yellow]")
 
     # Per-test metrics - TTFT is estimated when streaming not available
 

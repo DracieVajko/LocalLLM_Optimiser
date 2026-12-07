@@ -1271,24 +1271,31 @@ def _run_sandbox_one(
             config_verification = None
             if getattr(client, "backend_name", "") == "unsloth":
                 # Unsloth owns loading: the requested load config was not
-                # applied, so report the context the server actually serves
-                # and keep the verification honestly UNKNOWN.
+                # applied. Report only the context the server actually
+                # serves; when /v1/props says nothing, the loaded context is
+                # UNKNOWN - never substitute the requested value.
                 from lm_optimizer.services.host.unsloth import UNSLOTH_LOAD_NOTE
 
                 loaded_context = await client.get_context_length()
-                if loaded_context:
-                    reported_context = int(loaded_context)
+                reported_context = int(loaded_context) if loaded_context else None
                 config_verification = {
                     "requested": requested_context,
-                    "loaded": loaded_context,
+                    "loaded": reported_context,
                     "verification": "UNKNOWN",
                     "note": UNSLOTH_LOAD_NOTE,
                 }
-                console.print(
-                    f"[yellow]Unsloth context: {reported_context} loaded "
-                    f"(requested {requested_context}); the requested load "
-                    "config was not applied.[/yellow]"
-                )
+                if reported_context is None:
+                    console.print(
+                        f"[yellow]Unsloth context: unknown (requested "
+                        f"{requested_context} was not applied; /v1/props "
+                        "reported no context).[/yellow]"
+                    )
+                else:
+                    console.print(
+                        f"[yellow]Unsloth context: {reported_context} loaded "
+                        f"(requested {requested_context}); the requested load "
+                        "config was not applied.[/yellow]"
+                    )
             run_meta["context_length"] = reported_context
             run_meta["config_verification"] = config_verification
             run_meta["settings"] = settings_from_reasoning(

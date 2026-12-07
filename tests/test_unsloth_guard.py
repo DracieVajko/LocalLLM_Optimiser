@@ -12,6 +12,7 @@ Unsloth Desktop owns model loading in phase A, so:
 """
 
 import asyncio
+import json
 
 import httpx
 from typer.testing import CliRunner
@@ -118,12 +119,13 @@ def test_props_malformed_body_reports_no_context():
     assert asyncio.run(_client(handler).get_context_length()) is None
 
 
-def test_benchmark_reports_loaded_context_not_requested(tmp_path, monkeypatch):
+def _sandbox_payload(tmp_path, monkeypatch, props_response):
+    """Run one Unsloth sandbox task with a scripted ``/v1/props`` answer."""
     from lm_optimizer.cli import lab
     from lm_optimizer.services import model_gate, sandbox_context
 
     monkeypatch.chdir(tmp_path)
-    # The caller asks for 8192, but Unsloth is already serving 23552.
+    # The caller asks for 8192; Unsloth's own load config decides the rest.
     monkeypatch.setattr(
         sandbox_context,
         "resolve_sandbox_load",
@@ -144,9 +146,7 @@ def test_benchmark_reports_loaded_context_not_requested(tmp_path, monkeypatch):
         if path == "/v1/models":
             return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": True}]})
         if path == "/v1/props":
-            return httpx.Response(
-                200, json={"default_generation_settings": {"n_ctx": 23552}}
-            )
+            return props_response
         if path == "/v1/chat/completions":
             return httpx.Response(
                 200,
@@ -176,7 +176,110 @@ def test_benchmark_reports_loaded_context_not_requested(tmp_path, monkeypatch):
 
     payload = lab._run_sandbox_one("email_write", "qwen4", context_length=8192)
 
+    history = tmp_path / "results" / "sandbox_runs.jsonl"
+    rows = [
+        json.loads(line)
+        for line in history.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    return payload, rows[-1]
+
+
+def test_benchmark_reports_loaded_context_not_requested(tmp_path, monkeypatch):
+    payload, row = _sandbox_payload(
+        tmp_path,
+        monkeypatch,
+        httpx.Response(200, json={"default_generation_settings": {"n_ctx": 23552}}),
+    )
+
     assert payload["context_length"] == 23552
     assert payload["config_verification"]["requested"] == 8192
     assert payload["config_verification"]["verification"] == "UNKNOWN"
     assert "not applied" in payload["config_verification"]["note"]
+    assert row["settings"]["context_length"] == 23552
+
+
+def test_benchmark_reports_unknown_context_when_props_fails(tmp_path, monkeypatch):
+    payload, row = _sandbox_payload(
+        tmp_path, monkeypatch, httpx.Response(500, json={"error": "boom"})
+    )
+
+    # The requested 8192 was never applied, so it must not be presented as
+    # the loaded context anywhere: payload, verification or run settings.
+    assert payload["context_length"] is None
+    assert payload["config_verification"]["requested"] == 8192
+    assert payload["config_verification"]["loaded"] is None
+    assert payload["config_verification"]["verification"] == "UNKNOWN"
+    assert "not applied" in payload["config_verification"]["note"]
+    assert row["settings"]["context_length"] is None
+
+
+def test_benchmark_display_shows_reported_context_and_note(monkeypatch):
+    import io
+
+    from rich.console import Console
+
+    from lm_optimizer.cli import main as cli
+    from lm_optimizer.domain.run import ConfigurationResult
+
+    buffer = io.StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=buffer, width=200))
+
+    result = ConfigurationResult(context_length=8192)
+    result.generation = {
+        "load_verification": {
+            "requested": {"context_length": 8192},
+            "actual": None,
+            "verification": "UNKNOWN",
+        }
+    }
+
+    cli._display_benchmark_result(
+        result, "qwen4", backend="unsloth", loaded_context=23552
+    )
+
+    output = buffer.getvalue()
+    assert "23552" in output
+    assert "Requested Context" in output and "8192" in output
+    assert "UNKNOWN" in output
+    assert "Unsloth manages loading; the requested load config was not applied" in output
+
+
+def test_benchmark_display_labels_unknown_context(monkeypatch):
+    import io
+
+    from rich.console import Console
+
+    from lm_optimizer.cli import main as cli
+    from lm_optimizer.domain.run import ConfigurationResult
+
+    buffer = io.StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=buffer, width=200))
+
+    result = ConfigurationResult(context_length=8192)
+
+    cli._display_benchmark_result(result, "qwen4", backend="unsloth")
+
+    output = buffer.getvalue()
+    assert "unknown (requested 8192, unverified)" in output
+    assert "Unsloth manages loading; the requested load config was not applied" in output
+
+
+def test_benchmark_display_unchanged_for_other_backends(monkeypatch):
+    import io
+
+    from rich.console import Console
+
+    from lm_optimizer.cli import main as cli
+    from lm_optimizer.domain.run import ConfigurationResult
+
+    buffer = io.StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=buffer, width=200))
+
+    cli._display_benchmark_result(
+        ConfigurationResult(context_length=8192), "qwen4", backend="lm-studio"
+    )
+
+    output = buffer.getvalue()
+    assert "Context Length" in output and "8192" in output
+    assert "Unsloth" not in output

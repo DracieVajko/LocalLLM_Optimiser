@@ -274,6 +274,23 @@ def _peak_usage(before: dict | None, after: dict | None) -> tuple[float | None, 
     return peak_vram, peak_ram
 
 
+def _load_verification(load_config, applied: dict | None, client) -> dict:
+    """REQUESTED vs APPLIED verification, never claiming the request applied.
+
+    Unsloth owns loading, so its benchmark record additionally carries the
+    honest note that the requested load config was not applied; other
+    backends keep the plain ``verify_applied`` result.
+    """
+    from lm_optimizer.services import control_adapter as _ca
+
+    verification = _ca.verify_applied(load_config.to_api_params(), applied)
+    if getattr(client, "backend_name", "") == "unsloth":
+        from lm_optimizer.services.host.unsloth import UNSLOTH_LOAD_NOTE
+
+        verification["note"] = UNSLOTH_LOAD_NOTE
+    return verification
+
+
 @dataclass
 class BenchmarkConfig:
     """Benchmark configuration."""
@@ -694,8 +711,6 @@ class BenchmarkService:
         loaded_ok = False
         try:
             # Load model inside try: any failure from here on still unloads.
-            from lm_optimizer.services import control_adapter as _ca
-
             if assume_loaded and await self._already_loaded_matches(model_id, load_config):
                 # Warm path: the exact config is already loaded, so skip the
                 # load (and the pre-load unload) and reuse the server state.
@@ -735,7 +750,9 @@ class BenchmarkService:
                 "reasoning": active_reasoning,
                 "load_channel": channel,
                 # REQUESTED vs APPLIED (§13): never report requested as verified.
-                "load_verification": _ca.verify_applied(load_config.to_api_params(), applied),
+                "load_verification": _load_verification(
+                    load_config, applied, self.client
+                ),
                 "max_tokens_scale": getattr(self.config, "max_tokens_scale", 1.0),
                 "mem_before": _sample_mem(),
             }
