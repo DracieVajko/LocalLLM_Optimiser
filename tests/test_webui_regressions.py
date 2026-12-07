@@ -91,6 +91,21 @@ def test_workspace_uses_shared_component_classes():
     assert 'style="margin-top:var(--space-3)"' not in html
 
 
+def test_sandbox_by_test_mode_compares_models_per_test():
+    html = _read("templates/workspace.html")
+    assert "function renderSandboxByTest" in html
+    assert 'data-action="set-sandbox-mode"' in html
+    assert 'data-bind="sandbox-test"' in html
+    assert 'data-bind="sandbox-test-sort"' in html
+    # Every user-choice sort key exists, and failed/not-measured are separate
+    # sections below the passes.
+    for key in ("score", "decode", "context", "completion", "time"):
+        assert f"{key}: (a, b) =>" in html
+    assert "section('Passed'" in html
+    assert "section('Failed'" in html
+    assert "section('Not measured'" in html
+
+
 def test_workspace_hides_vision_tasks_without_vision_capability():
     html = _read("templates/workspace.html")
     js = _read("static/js/reference-api.js")

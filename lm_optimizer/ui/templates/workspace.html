@@ -1228,6 +1228,7 @@ body.has-compare .content { padding-bottom: 120px; }
     ladderModel: null,
     tidy: false, selected: new Set(), tagMenuOpen: false,
     sandboxModel: null, sandboxRunId: null, sandboxTab: 'output', loadedSig: '',
+    sandboxMode: 'model', sandboxTest: '', sandboxTestSort: 'score',
     showFailedModels: false,
     modelDetailId: null,     drawerId: null, drawerTab: 'output', pageRunId: null, pageTab: 'output', previewArtifactId: null, previewArtifactUrl: '',
     compareA: null, compareB: null, compareModelA: null, compareModelB: null,
@@ -1671,6 +1672,65 @@ body.has-compare .content { padding-bottom: 120px; }
     };
   }
 
+  // One test, every model that ran it: the fastest way to compare the same
+  // task across models. Passes first, failed next, not-measured last; each
+  // group sorted by the user's chosen metric.
+  function renderSandboxByTest(allRuns, modeToggle) {
+    const tests = [...new Set(allRuns.map((r) => r.name))].sort();
+    if (!tests.length) {
+      return `<div class="view">${viewHead('Sandbox', 'Experiments', 'Pick a test to compare every model that ran it.')}${modeToggle}<section class="panel"><div class="empty">${icon('flask')}<h3>No sandbox runs yet</h3><p>Run a sandbox test first.</p></div></section></div>`;
+    }
+    const task = tests.includes(state.sandboxTest) ? state.sandboxTest : tests[0];
+    state.sandboxTest = task;
+    const sorters = {
+      score: (a, b) => (b.score ?? -1) - (a.score ?? -1),
+      decode: (a, b) => (b.decodeTps ?? -1) - (a.decodeTps ?? -1),
+      context: (a, b) => (b.contextSize ?? -1) - (a.contextSize ?? -1),
+      completion: (a, b) => (b.completionTokens ?? -1) - (a.completionTokens ?? -1),
+      time: (a, b) => (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity)
+    };
+    const sortKey = sorters[state.sandboxTestSort] ? state.sandboxTestSort : 'score';
+    // Latest run per model for this test: an older rerun must not outrank a
+    // newer verdict.
+    const latest = new Map();
+    allRuns.filter((r) => r.name === task).forEach((r) => {
+      const prev = latest.get(r.modelId);
+      if (!prev || (r.createdAt && prev.createdAt && r.createdAt > prev.createdAt)) latest.set(r.modelId, r);
+    });
+    const list = [...latest.values()];
+    const sorter = sorters[sortKey];
+    const passed = list.filter((r) => r.status === 'success').sort(sorter);
+    const failed = list.filter((r) => r.status === 'failed').sort(sorter);
+    const notMeasured = list.filter((r) => r.status === 'not_measured').sort(sorter);
+    const others = list.filter((r) => !['success', 'failed', 'not_measured'].includes(r.status)).sort(sorter);
+    const row = (r) => `<tr>
+      <td class="cell-main"><strong>${esc(modelLabel(r.modelId))}</strong><small>${timeAgo(r.createdAt)}</small></td>
+      <td>${statusPill(r.status)}</td>
+      <td class="cell-num">${scoreText(r)}</td>
+      <td class="cell-num">${num(r.decodeTps)} t/s</td>
+      <td class="cell-num">${fmtContext(r.contextSize)}</td>
+      <td class="cell-num">${num(r.completionTokens, 0)}</td>
+      <td class="cell-num">${fmtSeconds(r.latencyMs)}</td>
+      <td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td>
+    </tr>`;
+    const section = (title, rows, cls) => rows.length
+      ? `<div class="sandbox-section ${cls || ''}"><p class="sandbox-section-head">${esc(title)} <span>${rows.length}</span></p><div class="table-wrap"><table><thead><tr><th>Model</th><th>Status</th><th>Score</th><th>Decode</th><th>Context</th><th>Tokens</th><th>Time</th><th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div></div>`
+      : '';
+    return `<div class="view">
+      ${viewHead('Sandbox', 'Experiments', 'Pick one test and compare every model that ran it. Failed and not-measured runs are listed at the bottom.', `${modeToggle}<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI commands</button>`)}
+      <section class="panel"><div class="panel-head"><div class="toolbar">
+        <select class="field-select" data-bind="sandbox-test" aria-label="Sandbox test">${tests.map((t) => `<option value="${esc(t)}" ${t === task ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <select class="field-select" data-bind="sandbox-test-sort" aria-label="Sort models">${[['score', 'Best score'], ['decode', 'Fastest decode'], ['context', 'Largest context'], ['completion', 'Most output tokens'], ['time', 'Shortest time']].map(([v, l]) => `<option value="${v}" ${sortKey === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <span class="toolbar-spacer"></span><span class="snapshot-note">${list.length} model${list.length === 1 ? '' : 's'} ran this test</span>
+      </div></div><div class="panel-body">
+        ${section('Passed', passed)}
+        ${section('Failed', failed, 'is-failed')}
+        ${section('Not measured', notMeasured, 'is-older')}
+        ${section('Other', others, 'is-older')}
+      </div></section>
+    </div>`;
+  }
+
   function renderSandbox() {
     const allRuns = state.runs.filter((r) => r.sandbox);
     const allGroups = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: allRuns.filter((r) => r.modelId === m.id) })).filter((g) => g.runs.length);
@@ -1720,8 +1780,10 @@ body.has-compare .content { padding-bottom: 120px; }
     const preview = selected ? previewContent(selected, state.sandboxTab, 'sandbox') : `<div class="empty">${icon('flask')}<h3>${state.sandboxModel ? 'Pick a sandbox run' : 'Open a model group'}</h3><p>Open a model group on the left to browse its sandbox runs.</p></div>`;
     const toggle = failedOnly ? `<button class="btn btn-secondary btn-sm" type="button" data-action="toggle-failed-models">${state.showFailedModels ? 'Hide' : 'Show'} failed/empty models (${failedOnly})</button>` : '';
     const hiddenNote = failedOnly && !state.showFailedModels ? ` · ${failedOnly} failed/empty model${failedOnly === 1 ? '' : 's'} hidden` : '';
+    const modeToggle = `<div class="segment-toggle" role="group" aria-label="Sandbox grouping"><button type="button" class="${state.sandboxMode !== 'test' ? 'is-active' : ''}" data-action="set-sandbox-mode" data-mode="model">By model</button><button type="button" class="${state.sandboxMode === 'test' ? 'is-active' : ''}" data-action="set-sandbox-mode" data-mode="test">By test</button></div>`;
+    if (state.sandboxMode === 'test') return renderSandboxByTest(allRuns, modeToggle);
     return `<div class="view">
-      ${viewHead('Sandbox', 'Experiments', 'Runs grouped by model. Failed and not-measured tests stay folded until you open them.', `${toggle}<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI commands</button>`)}
+      ${viewHead('Sandbox', 'Experiments', 'Runs grouped by model. Failed and not-measured tests stay folded until you open them.', `${modeToggle}${toggle}<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI commands</button>`)}
       <div class="sandbox-grid"><section class="panel"><div class="panel-head"><div><h2>By model</h2><p>${groups.length} models · ${allRuns.length} tests${hiddenNote}</p></div></div><div class="panel-body"><div class="model-stack">${groupHtml || '<p class="snapshot-note">No sandbox runs for the current filter.</p>'}</div></div></section>
       <section class="panel"><div class="panel-body">${preview}</div></section></div>
     </div>`;
@@ -2722,6 +2784,7 @@ body.has-compare .content { padding-bottom: 120px; }
         renderView(); break;
       }
       case 'toggle-failed-models': state.showFailedModels = !state.showFailedModels; renderView(); break;
+      case 'set-sandbox-mode': state.sandboxMode = el.dataset.mode === 'test' ? 'test' : 'model'; renderView(); break;
       case 'close-model-group': state.sandboxModel = null; state.sandboxRunId = null; renderView(); break;
       case 'select-sandbox-run': state.sandboxRunId = id; renderView(); break;
       case 'preview-tab': {
@@ -3028,6 +3091,8 @@ body.has-compare .content { padding-bottom: 120px; }
       else if (bind === 'ai-model-a') { state.aiCompare.modelA = e.target.value; state.aiCompare.verdict = null; }
       else if (bind === 'ai-model-b') { state.aiCompare.modelB = e.target.value; state.aiCompare.verdict = null; }
       else if (bind === 'ai-judge') state.aiCompare.judge = e.target.value;
+      else if (bind === 'sandbox-test') state.sandboxTest = e.target.value;
+      else if (bind === 'sandbox-test-sort') state.sandboxTestSort = e.target.value;
       setTimeout(() => renderView(), 0);
     });
     document.addEventListener('input', (e) => {
