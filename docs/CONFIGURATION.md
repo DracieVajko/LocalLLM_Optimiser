@@ -91,7 +91,8 @@ These live in `data/optimizer.db` (Settings page), not in `.env`:
 | `provider_override` | *(empty)* | Force a backend instead of the startup flag: `lmstudio`, `ollama`, `llamacpp` or `unsloth` |
 | `default_profile` | `balanced` | Optimisation profile |
 | `default_quality_threshold` | `0.97` | Minimum quality for a winner |
-| `min_speed_tok_s` | `1.0` | Sandbox generation speed floor (bounded 0–100) |
+| `min_speed_tok_s` | `1.0` | Sandbox generation speed floor (bounded 0-100) |
+| `sandbox_max_output_tokens` | `0` | Output cap for sandbox runs, thinking + answer (0 = each task's own budget, max 65536). Also `--max-output-tokens` on the CLI and `max_output_tokens` in the sandbox API |
 | `vision_model` | *(empty)* | Optional vision model for `vision_verify`; empty skips the check |
 | `ram_watchdog_enabled` | `true` | Unload when RAM pressure crosses the threshold |
 | `ram_watchdog_threshold_pct` | `0.95` | Trigger threshold (bounded 0.5–0.99) |

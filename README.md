@@ -309,6 +309,13 @@ filtered, so no evidence is silently deleted.
   default 1) makes sure only the model under test is loaded.
 * **A run that was not measured is not a zero.** If generation failed or
   returned nothing, the row is `not_measured` - never `0.0`.
+* **Configurable output cap.** Each task has its own budget for thinking plus
+  answer. `--max-output-tokens` on `lab sandbox` / `sandbox-all` /
+  `sandbox-matrix`, the `sandbox_max_output_tokens` setting (Web UI) and the
+  API field raise it (0 = task default, max 65536). When a reasoning model
+  spends the whole budget thinking, the client hands its reasoning back as an
+  assistant turn and asks for the final answer, so the cap ends the thinking
+  instead of cancelling the whole generation.
 
 The same model, task, prompt and settings is the same test: re-running it
 replaces the previous row instead of piling up duplicates. Two runs only count
