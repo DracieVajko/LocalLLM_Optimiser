@@ -158,6 +158,93 @@ def test_chat_maps_llama_server_timings():
     }
 
 
+def _sse(*chunks: dict) -> bytes:
+    lines = [f"data: {json.dumps(chunk)}" for chunk in chunks]
+    lines.append("data: [DONE]")
+    return ("\n\n".join(lines) + "\n\n").encode()
+
+
+def test_stream_measures_ttft_and_decode_speed():
+    seen = {}
+
+    def handler(request):
+        seen.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"role": "assistant"}}]},
+                {"choices": [{"delta": {"content": "Hel"}}]},
+                {"choices": [{"delta": {"content": "lo"}}]},
+                {
+                    "choices": [{"delta": {"content": "!"}}],
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15},
+                },
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=16))
+    assert seen["stream"] is True
+    assert seen["stream_options"] == {"include_usage": True}
+    assert response["choices"][0]["message"]["content"] == "Hello!"
+    stats = response["_stats"]
+    assert stats["input_tokens"] == 12
+    assert stats["total_output_tokens"] == 3
+    assert stats["time_to_first_token_seconds"] >= 0
+    assert stats["tokens_per_second"] > 0
+
+
+def test_stream_without_usage_counts_chunks():
+    def handler(request):
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"content": "a"}}]},
+                {"choices": [{"delta": {"content": "b"}}]},
+            ),
+        )
+
+    client = _client(handler)
+    stats = asyncio.run(client.chat_completion("qwen4", "hello"))["_stats"]
+    assert stats["total_output_tokens"] == 2
+    assert "input_tokens" not in stats
+
+
+def test_stream_carries_reasoning_channel():
+    def handler(request):
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"reasoning_content": "think "}}]},
+                {"choices": [{"delta": {"content": "4"}}]},
+            ),
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "2+2?"))
+    assert response["thinking_text"] == "think "
+    assert response["choices"][0]["message"]["content"] == "4"
+
+
+def test_stream_unsupported_falls_back_to_plain_request():
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(bool(body.get("stream")))
+        if body.get("stream"):
+            return httpx.Response(400, json={"error": {"message": "stream not supported"}})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "plain"}}], "usage": {}}
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", retry=False))
+    assert response["choices"][0]["message"]["content"] == "plain"
+    assert calls[0] is True and calls[-1] is False
+
+
 def test_thinking_channel_is_carried():
     def handler(request):
         return httpx.Response(

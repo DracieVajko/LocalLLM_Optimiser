@@ -20,7 +20,9 @@ is never rendered (``__repr__`` only says whether one is set).
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -133,6 +135,10 @@ def _timings_to_stats(timings: dict | None) -> dict:
     return stats
 
 
+class _StreamUnsupported(Exception):
+    """The server rejected streaming; fall back to the plain request."""
+
+
 class UnslothClient:
     """Inference-only client for Unsloth Desktop's authenticated API."""
 
@@ -159,6 +165,9 @@ class UnslothClient:
         self._capabilities: UnslothCapabilities | None = None
         self._models_cache: list[ModelIdentity] = []
         self._loaded_models: set[str] = set()
+        #: Set after the server rejects a streaming request, so later calls go
+        #: straight to the plain path instead of paying a doomed round trip.
+        self._stream_unsupported = False
 
     def __repr__(self) -> str:
         return (
@@ -480,6 +489,18 @@ class UnslothClient:
         if timeout_cap_s is not None:
             timeout_s = min(self.timeout, max(1.0, float(timeout_cap_s)))
 
+        # Unsloth's server does not return ``timings``, so a plain request
+        # leaves TTFT and prompt speed unmeasured. Streaming lets us time the
+        # first delta and the decode window ourselves. If the server rejects
+        # streaming, fall back to the plain request (metrics stay absent, and
+        # the UI labels them as estimated).
+        if not self._stream_unsupported:
+            try:
+                return await self._stream_completion(model, body, timeout_s)
+            except _StreamUnsupported:
+                self._stream_unsupported = True
+                logger.info("Unsloth server rejected streaming; using plain request")
+
         response = await self._request_with_retry(
             "POST",
             "/v1/chat/completions",
@@ -491,6 +512,13 @@ class UnslothClient:
         if not isinstance(data, dict):
             data = {"choices": [], "raw": data}
 
+        return self._normalise_chat(data)
+
+    @staticmethod
+    def _normalise_chat(data: dict) -> dict:
+        """Attach ``_stats`` and ``thinking_text`` to a non-streaming reply."""
+        if not isinstance(data, dict):
+            data = {"choices": [], "raw": data}
         choices = data.get("choices") or []
         message = choices[0].get("message") if choices else None
         if not isinstance(message, dict):
@@ -500,6 +528,128 @@ class UnslothClient:
             message.get("reasoning_content") or message.get("reasoning") or ""
         )
         return data
+
+    async def _stream_completion(
+        self, model: str, body: dict, timeout_s: float | None
+    ) -> dict:
+        """Stream one completion and derive TTFT and decode speed.
+
+        Tries ``stream_options.include_usage`` first (exact token counts),
+        then plain streaming. Raises ``_StreamUnsupported`` when the server
+        rejects both so the caller can use the plain request.
+        """
+        payload = dict(body, stream=True, stream_options={"include_usage": True})
+        try:
+            return await self._stream_once(model, payload, timeout_s)
+        except _StreamUnsupported:
+            payload.pop("stream_options", None)
+            return await self._stream_once(model, payload, timeout_s)
+
+    async def _stream_once(
+        self, model: str, payload: dict, timeout_s: float | None
+    ) -> dict:
+        started = time.perf_counter()
+        first_at: float | None = None
+        content_parts: list[str] = []
+        thinking_parts: list[str] = []
+        usage: dict = {}
+        chunk_tokens = 0
+        raw_lines: list[str] = []
+        saw_data = False
+        try:
+            async with self.client.stream(
+                "POST",
+                "/v1/chat/completions",
+                json=payload,
+                timeout=timeout_s if timeout_s is not None else self.timeout,
+            ) as response:
+                if response.status_code == 400:
+                    raise _StreamUnsupported("streaming rejected")
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    raw_lines.append(line)
+                    if not line.startswith("data:"):
+                        continue
+                    saw_data = True
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        chunk = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    if chunk.get("usage"):
+                        usage = chunk["usage"] or {}
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    text = delta.get("content") or ""
+                    think = (
+                        delta.get("reasoning_content")
+                        or delta.get("reasoning")
+                        or ""
+                    )
+                    if (text or think) and first_at is None:
+                        first_at = time.perf_counter()
+                    if text:
+                        content_parts.append(str(text))
+                        chunk_tokens += 1
+                    if think:
+                        thinking_parts.append(str(think))
+                if not saw_data:
+                    # The server ignored ``stream`` and sent one plain JSON
+                    # reply: normalise it exactly like the non-streaming path.
+                    try:
+                        plain = json.loads("\n".join(raw_lines))
+                    except ValueError:
+                        plain = None
+                    if isinstance(plain, dict):
+                        return self._normalise_chat(plain)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 400:
+                raise _StreamUnsupported("streaming rejected") from exc
+            raise
+        ended = time.perf_counter()
+        output_tokens = usage.get("completion_tokens")
+        if output_tokens is None:
+            output_tokens = chunk_tokens
+        input_tokens = usage.get("prompt_tokens")
+        stats: dict = {}
+        if first_at is not None:
+            stats["time_to_first_token_seconds"] = round(first_at - started, 6)
+            decode_s = ended - first_at
+            if decode_s > 0 and output_tokens:
+                stats["tokens_per_second"] = round(float(output_tokens) / decode_s, 4)
+        if input_tokens is not None:
+            stats["input_tokens"] = int(input_tokens)
+        if output_tokens:
+            stats["total_output_tokens"] = int(output_tokens)
+        return {
+            "id": f"resp_{int(started * 1000)}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "".join(content_parts),
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": int(input_tokens or 0),
+                "completion_tokens": int(output_tokens or 0),
+                "total_tokens": int((input_tokens or 0) + (output_tokens or 0)),
+            },
+            "_stats": stats,
+            "thinking_text": "".join(thinking_parts),
+        }
 
     # --- BackendClient seam (thin aliases only, no logic change) ---
 
