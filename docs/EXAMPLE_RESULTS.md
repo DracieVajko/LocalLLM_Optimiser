@@ -4,10 +4,10 @@ These are real outputs from this repository on the reference machine
 (RTX 3060 Laptop 6 GB, 31 GB RAM, LM Studio with KV cache + 8 threads).
 They are examples of what the tooling produces, not marketing claims.
 
-## Current verification snapshot (2026-12-06)
+## Current verification snapshot (2026-12-07)
 
-- `python -m pytest -q`: **2094 passed, 2 deselected** (after the score audit,
-  ladder API/view, unified components and personal-winner button).
+- `python -m pytest -q`: **2137 passed, 2 deselected** (includes the Unsloth
+  client, provider wiring and honesty-guard tests).
 - `python -m ruff check --select F401,F811,F821 lm_optimizer tests`: clean.
 - Most recent full CI before this documentation pass: run `47510201212`,
   green on Ubuntu, macOS and Windows, including the inline workspace-script
@@ -16,6 +16,21 @@ They are examples of what the tooling produces, not marketing claims.
   (frontier vs local `company_website` and `minecraft_world` screenshots).
 - Model tables: [`../SCOREBOARD.md`](../SCOREBOARD.md) and
   [`benchmarks/model_failures.md`](benchmarks/model_failures.md).
+
+### Unsloth inference provider (2026-12-07)
+
+- Provider `unsloth` is wired end to end (CLI, Web UI settings, API) and the
+  full suite above covers it. Optimize refuses Unsloth with exit code 2
+  (phase B); benchmark and sandbox report the context Unsloth actually serves
+  with `UNKNOWN` verification.
+- **Live check pending: no sk-unsloth key.** `UNSLOTH_API_KEY` is not set in
+  this environment and no model was loaded in Unsloth Desktop, so
+  `python -m lm_optimizer models --backend unsloth` and a benchmark against a
+  loaded model were **not** run. No Unsloth generation tok/s or TTFT numbers
+  are claimed here.
+- Expected once a key is available: the loaded model is listed, generation
+  tok/s and TTFT are reported, and the report says the applied context is the
+  one Unsloth reports (`UNKNOWN` verification).
 
 ### Metric capture check (2026-12-06)
 

@@ -14,9 +14,10 @@ insensitively.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BACKEND` | `lm-studio` | Which inference backend the CLI talks to: `lm-studio`, `ollama` (`llama-cpp` is phase 2 and not reachable) |
+| `BACKEND` | `lm-studio` | Which inference backend the CLI talks to: `lm-studio`, `ollama`, `unsloth` (`llama-cpp` is phase 2 and not reachable) |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama API base URL |
 | `LLAMACPP_BASE_URL` | `http://127.0.0.1:8080` | `llama-server` base URL (phase 2) |
+| `UNSLOTH_BASE_URL` | `http://127.0.0.1:8888` | Unsloth Desktop API base URL |
 
 ## LM Studio connection (`LM_STUDIO_`)
 
@@ -85,7 +86,9 @@ These live in `data/optimizer.db` (Settings page), not in `.env`:
 | `prism_url` | `http://127.0.0.1:8101` | Optional image/OCR endpoint |
 | `ollama_url` | `http://127.0.0.1:11434` | Ollama endpoint |
 | `llamacpp_url` | `http://127.0.0.1:8080` | llama.cpp endpoint |
-| `provider_override` | *(empty)* | Force a backend instead of the startup flag |
+| `unsloth_url` | `http://127.0.0.1:8888` | Unsloth Desktop endpoint |
+| `unsloth_api_key` | *(empty)* | Unsloth API key. Masked on read: GET returns `""`, and saving an empty value keeps the stored key (same rule as `api_token`) |
+| `provider_override` | *(empty)* | Force a backend instead of the startup flag: `lmstudio`, `ollama`, `llamacpp` or `unsloth` |
 | `default_profile` | `balanced` | Optimisation profile |
 | `default_quality_threshold` | `0.97` | Minimum quality for a winner |
 | `min_speed_tok_s` | `1.0` | Sandbox generation speed floor (bounded 0–100) |
@@ -148,4 +151,5 @@ run are different tests.
 | `LM_OPTIMIZER_ALLOW_REMOTE` | Set to `1` to allow a non-loopback web UI bind (with `LM_OPTIMIZER_API_TOKEN`) |
 | `LM_OPTIMIZER_API_TOKEN` | Token that mutating remote requests must send as `X-API-Token` |
 | `LM_OPTIMIZER_LMSTUDIO_HOME` | Alternative LM Studio home directory |
+| `UNSLOTH_API_KEY` | Unsloth API key used when neither the client constructor nor the `unsloth_api_key` setting provides one. Create it in Unsloth: Settings → API |
 | `BLENDER_PATH` | Full path to the Blender executable (the sandbox looks here first) |

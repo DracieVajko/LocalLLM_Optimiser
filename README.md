@@ -85,6 +85,7 @@ verified there.
 | LM Studio (Developer server) | **Verified live** | The only fully supported inference backend |
 | Ollama | **Beta** | Client implemented against the documented API, mock-tested only - see [§8](#8-ollama-support-and-its-actual-status) |
 | llama.cpp | **Reachable, unverified** | `lm-optimizer --backend llama-cpp` now returns a client (phase 2 was a hard error before); the client and the config translator exist, but no live `llama-server` was exercised by this repository, so treat every result as unverified |
+| Unsloth Desktop | **Inference-only (phase A)** | Benchmark, sandbox, quality and compare work through the authenticated API at `http://127.0.0.1:8888`. Unsloth owns model loading, so no load config is applied and no model is unloaded; optimizing load configs is phase B - see [§8a](#8a-unsloth-desktop-inference-only) |
 
 Details and the reasoning behind each row: [`docs/HARDWARE.md`](docs/HARDWARE.md).
 
@@ -212,6 +213,33 @@ Ollama is a **beta** backend, not a finished feature:
 llama.cpp is **not** usable yet: `lm_optimizer/backends/llamacpp/` contains a
 `llama-server` process manager, but no command reaches it. Treat it as
 unfinished work, not as a supported backend.
+
+## 8a. Unsloth Desktop (inference-only)
+
+Unsloth Desktop is supported as an inference provider for the benchmark,
+sandbox, quality and compare workflows. It serves an authenticated,
+OpenAI-compatible `llama-server` API at `http://127.0.0.1:8888`
+(`/v1/models`, `/v1/props`, `/v1/chat/completions`).
+
+* Create an API key in **Unsloth → Settings → API** and provide it as the
+  `UNSLOTH_API_KEY` environment variable or in the Web UI settings (the stored
+  key is masked; the settings API never returns it in clear text).
+* **Unsloth owns model loading.** Load the model in the Unsloth app first. The
+  tool never applies a load config and never unloads your model.
+* Because the load config cannot be applied, benchmark and sandbox reports
+  show the context Unsloth actually reports and mark the configuration
+  verification as `UNKNOWN` - never `MATCH`.
+* **Load-config optimize is phase B** and is refused for now: the `optimize`
+  command exits with code 2 and points at `benchmark` / `sandbox` instead.
+
+```bash
+lm-optimizer --backend unsloth models
+lm-optimizer --backend unsloth benchmark <loaded-model> --context 4096 --repetitions 1
+```
+
+The backend can also be selected with `BACKEND=unsloth` or
+`provider_override=unsloth` in the Web UI settings. The endpoint can be
+changed with `UNSLOTH_BASE_URL` or the `unsloth_url` setting.
 
 ## 9. Hardware detection
 
