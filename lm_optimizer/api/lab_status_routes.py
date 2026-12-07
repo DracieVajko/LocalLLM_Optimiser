@@ -76,9 +76,12 @@ async def loaded_models() -> dict:
             pass
 
 
-def _check(url: str, path: str = "") -> str:
+def _check(url: str, path: str = "", headers: dict | None = None) -> str:
     try:
-        with urllib.request.urlopen(url.rstrip("/") + path, timeout=4) as r:
+        request = urllib.request.Request(
+            url.rstrip("/") + path, headers=headers or {}
+        )
+        with urllib.request.urlopen(request, timeout=4) as r:
             r.read(512)
         return "online"
     except Exception:
@@ -88,6 +91,11 @@ def _check(url: str, path: str = "") -> str:
 @router.post("/lab/endpoints/reprobe")
 def reprobe_endpoints() -> dict:
     active = _provider()
+    unsloth_url = settings_repo.get("unsloth_url", config.unsloth_base_url)
+    unsloth_key = settings_repo.get("unsloth_api_key", "")
+    unsloth_headers = (
+        {"Authorization": f"Bearer {unsloth_key}"} if unsloth_key else None
+    )
     endpoints = [
         {
             "name": "LM Studio",
@@ -109,8 +117,8 @@ def reprobe_endpoints() -> dict:
         },
         {
             "name": "Unsloth",
-            "url": settings_repo.get("unsloth_url", config.unsloth_base_url),
-            "status": _check(settings_repo.get("unsloth_url", config.unsloth_base_url), "/v1/models"),
+            "url": unsloth_url,
+            "status": _check(unsloth_url, "/v1/models", headers=unsloth_headers),
             "active": active == "unsloth",
         },
         {

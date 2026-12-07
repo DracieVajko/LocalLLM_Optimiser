@@ -393,21 +393,27 @@ class BenchmarkService:
         """
         from lm_optimizer.services import control_adapter as _ca
 
-        try:
-            if not await self.client.ensure_unloaded(model_id):
-                self.last_unverified_unload = model_id
-                return (
-                    False,
-                    None,
-                    None,
-                    "precheck",
-                    None,
-                    "model is still loaded after an unload attempt; refusing to "
-                    "stack a second instance",
-                )
+        owns_loading = getattr(self.client, "owns_model_loading", False) is True
+        if not owns_loading:
+            try:
+                if not await self.client.ensure_unloaded(model_id):
+                    self.last_unverified_unload = model_id
+                    return (
+                        False,
+                        None,
+                        None,
+                        "precheck",
+                        None,
+                        "model is still loaded after an unload attempt; refusing to "
+                        "stack a second instance",
+                    )
+                self.last_unverified_unload = None
+            except Exception as e:  # noqa: BLE001 - a failed precheck must not crash the run
+                logger.warning("Pre-load unload check failed", model=model_id, error=str(e)[:160])
+        else:
+            # The backend owns loading (Unsloth): the resident model is reused
+            # and must never be unloaded, so there is no double-load risk.
             self.last_unverified_unload = None
-        except Exception as e:  # noqa: BLE001 - a failed precheck must not crash the run
-            logger.warning("Pre-load unload check failed", model=model_id, error=str(e)[:160])
 
         if (
             self.gpu_via_cli
@@ -439,6 +445,37 @@ class BenchmarkService:
             "",
         )
 
+    async def _served_context(self) -> int | None:
+        """Context the backend actually serves, when it owns loading.
+
+        Unsloth loads the model itself, so a requested context is never
+        applied by us and ``/v1/props`` is the only honest source. Other
+        backends return None (their load echo already covers this).
+        """
+        if getattr(self.client, "owns_model_loading", False) is not True:
+            return None
+        get_ctx = getattr(self.client, "get_context_length", None)
+        if not callable(get_ctx):
+            return None
+        try:
+            served = await get_ctx()
+        except Exception as exc:  # noqa: BLE001 - informational, never fatal
+            logger.warning("Served context probe failed", error=str(exc)[:160])
+            return None
+        return int(served) if served else None
+
+    @staticmethod
+    def _effective_context(requested: int, served: int | None) -> int:
+        """Context cases may use: the served one when it is smaller."""
+        if served is not None and served < requested:
+            logger.warning(
+                "Requested context exceeds the served context; clamping cases",
+                requested=requested,
+                served=served,
+            )
+            return served
+        return requested
+
     async def smoke_test(
         self,
         model_id: str,
@@ -466,17 +503,21 @@ class BenchmarkService:
         except Exception as e:
             return False, 0.0, f"{type(e).__name__}: {e}"
         finally:
-            try:
-                if await self.client.ensure_unloaded(model_id):
-                    self.last_unverified_unload = None
-                else:
+            if getattr(self.client, "owns_model_loading", False) is True:
+                # The backend owns the model: leaving it loaded is expected.
+                self.last_unverified_unload = None
+            else:
+                try:
+                    if await self.client.ensure_unloaded(model_id):
+                        self.last_unverified_unload = None
+                    else:
+                        self.last_unverified_unload = model_id
+                        logger.warning("Smoke left model loaded", model=model_id)
+                except Exception as e:
                     self.last_unverified_unload = model_id
-                    logger.warning("Smoke left model loaded", model=model_id)
-            except Exception as e:
-                self.last_unverified_unload = model_id
-                logger.warning(
-                    "Smoke unload verification failed", model=model_id, error=str(e)[:160]
-                )
+                    logger.warning(
+                        "Smoke unload verification failed", model=model_id, error=str(e)[:160]
+                    )
 
     async def measure_throughput(
         self,
@@ -553,18 +594,22 @@ class BenchmarkService:
             out["load_channel"] = channel
             return out
         finally:
-            try:
-                if await self.client.ensure_unloaded(model_id):
-                    self.last_unverified_unload = None
-                else:
+            if getattr(self.client, "owns_model_loading", False) is True:
+                # The backend owns the model: leaving it loaded is expected.
+                self.last_unverified_unload = None
+            else:
+                try:
+                    if await self.client.ensure_unloaded(model_id):
+                        self.last_unverified_unload = None
+                    else:
+                        self.last_unverified_unload = model_id
+                        logger.warning("Throughput probe left model loaded", model=model_id)
+                except Exception as e:
                     self.last_unverified_unload = model_id
-                    logger.warning("Throughput probe left model loaded", model=model_id)
-            except Exception as e:
-                self.last_unverified_unload = model_id
-                logger.warning(
-                    "Throughput unload verification failed",
-                    model=model_id, error=str(e)[:160],
-                )
+                    logger.warning(
+                        "Throughput unload verification failed",
+                        model=model_id, error=str(e)[:160],
+                    )
 
     def create_cases_for_context(
         self, 
@@ -632,7 +677,11 @@ class BenchmarkService:
         assume_loaded: bool = False,
     ) -> ConfigurationResult:
         """Run full benchmark suite for a configuration."""
-        cases = self.create_cases_for_context(context_length, style=style or self.style)
+        # Unsloth owns loading: size cases from the context it serves, not the
+        # requested --context (which was never applied).
+        served = await self._served_context()
+        effective_context = self._effective_context(context_length, served)
+        cases = self.create_cases_for_context(effective_context, style=style or self.style)
         return await self.run_cases(
             model_id,
             load_config,
@@ -738,10 +787,16 @@ class BenchmarkService:
             # Use actual loaded config
             actual_config = loaded_cfg or load_config
 
+            # What the backend actually serves (Unsloth owns loading). Cases
+            # are clamped to it so a request we never applied cannot overflow
+            # the real context window.
+            served_context = await self._served_context()
+            effective_context = self._effective_context(context_length, served_context)
+
             active_cases = (
                 cases
                 if cases is not None
-                else self.create_cases_for_context(context_length, style=active_style)
+                else self.create_cases_for_context(effective_context, style=active_style)
             )
             generation = {
                 "style": active_style,
@@ -752,6 +807,11 @@ class BenchmarkService:
                 # REQUESTED vs APPLIED (§13): never report requested as verified.
                 "load_verification": _load_verification(
                     load_config, applied, self.client
+                ),
+                "requested_context_length": context_length,
+                "served_context_length": served_context,
+                "context_clamped": (
+                    served_context is not None and served_context < context_length
                 ),
                 "max_tokens_scale": getattr(self.config, "max_tokens_scale", 1.0),
                 "mem_before": _sample_mem(),
@@ -814,9 +874,9 @@ class BenchmarkService:
             # Run recall probe if context is large enough
             try:
                 from lm_optimizer.services.recall_probe import run_recall_probe, RecallProbeSpec
-                if context_length >= 4096:
-                    spec = RecallProbeSpec(target_tokens=min(int(0.5 * context_length), 8192))
-                    recall_result = await run_recall_probe(self.client, model_id, context_length, spec)
+                if effective_context >= 4096:
+                    spec = RecallProbeSpec(target_tokens=min(int(0.5 * effective_context), 8192))
+                    recall_result = await run_recall_probe(self.client, model_id, effective_context, spec)
                     generation["recall"] = {
                         "target_tokens": recall_result.target_tokens,
                         "prompt_tokens": recall_result.prompt_tokens,
@@ -851,10 +911,11 @@ class BenchmarkService:
             result.status = "failed"
             result.error = str(e)
         finally:
-            if keep_loaded and loaded_ok:
-                # Caller keeps the winner loaded for warm validation and is
-                # responsible for the final verified unload. Not marking it
-                # dirty is correct: the model is intentionally still loaded.
+            owns_loading = getattr(self.client, "owns_model_loading", False) is True
+            if (keep_loaded and loaded_ok) or owns_loading:
+                # Caller keeps the winner loaded for warm validation, or the
+                # backend owns loading (Unsloth): the resident model is
+                # intentional, never unloaded, and never "dirty".
                 self.last_unverified_unload = None
             else:
                 # Always unload and verify server state; an unverified leftover

@@ -6473,6 +6473,16 @@ def _display_benchmark_result(
 
     is_unsloth = backend == "unsloth"
 
+    generation = result.generation or {}
+
+    if is_unsloth:
+        # Prefer what the service stored from /v1/props over a separate probe.
+        if loaded_context is None:
+            loaded_context = generation.get("served_context_length")
+        requested_context = generation.get(
+            "requested_context_length", result.context_length
+        )
+
     table = Table(title="Configuration")
 
     table.add_column("Parameter", style="cyan")
@@ -6484,10 +6494,10 @@ def _display_benchmark_result(
             "Context Length",
             f"{loaded_context} (reported by Unsloth)"
             if loaded_context
-            else f"unknown (requested {result.context_length}, unverified)",
+            else f"unknown (requested {requested_context}, unverified)",
         )
 
-        table.add_row("Requested Context", str(result.context_length))
+        table.add_row("Requested Context", str(requested_context))
 
     else:
         table.add_row("Context Length", str(result.context_length))
@@ -6533,6 +6543,13 @@ def _display_benchmark_result(
         from lm_optimizer.services.host.unsloth import UNSLOTH_LOAD_NOTE
 
         console.print(f"[yellow]{UNSLOTH_LOAD_NOTE}.[/yellow]")
+
+        if generation.get("context_clamped") and loaded_context:
+            console.print(
+                f"[yellow]Requested context {requested_context} exceeds the "
+                f"{loaded_context} Unsloth serves; cases were sized to "
+                f"{loaded_context}.[/yellow]"
+            )
 
     # Per-test metrics - TTFT is estimated when streaming not available
 

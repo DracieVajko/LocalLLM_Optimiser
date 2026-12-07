@@ -25,6 +25,12 @@ async def assert_unloaded(client, purpose: str = "", attempts: int = 3,
     Never returns a false "clean": the verdict always comes from a fresh
     server listing, never from client-side caches.
     """
+    # A backend that owns loading (Unsloth) keeps its model resident by
+    # design: there is nothing to sweep and unloading it is forbidden.
+    if getattr(client, "owns_model_loading", False) is True:
+        logger.debug("Unload guard skipped (backend owns the loaded model)",
+                     purpose=purpose)
+        return
     # Test doubles without an *awaitable* client interface cannot be
     # verified: nothing to sweep, nothing to assert. Production clients
     # always implement async unload_all/get_loaded_instances.

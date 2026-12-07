@@ -254,7 +254,9 @@ def test_reprobe_lists_the_unsloth_endpoint(monkeypatch):
         "get",
         lambda key, default=None: values.get(key, default),
     )
-    monkeypatch.setattr(lab_status_routes, "_check", lambda url, path="": "online")
+    monkeypatch.setattr(
+        lab_status_routes, "_check", lambda url, path="", headers=None: "online"
+    )
 
     payload = lab_status_routes.reprobe_endpoints()
 
@@ -262,4 +264,34 @@ def test_reprobe_lists_the_unsloth_endpoint(monkeypatch):
     assert card["url"] == "http://127.0.0.1:9999"
     assert card["status"] == "online"
     assert card["active"] is True
+
+
+def test_unsloth_endpoint_probe_sends_the_stored_key(monkeypatch):
+    """The Unsloth card must probe authenticated or it always reads offline."""
+    from lm_optimizer.api import lab_status_routes
+
+    values = {
+        "provider_override": "unsloth",
+        "unsloth_url": "http://127.0.0.1:9999",
+        "unsloth_api_key": "sk-unsloth-test",
+    }
+    monkeypatch.setattr(
+        lab_status_routes.settings_repo,
+        "get",
+        lambda key, default=None: values.get(key, default),
+    )
+    seen = []
+
+    def fake_check(url, path="", headers=None):
+        seen.append((url, path, headers))
+        return "online"
+
+    monkeypatch.setattr(lab_status_routes, "_check", fake_check)
+
+    lab_status_routes.reprobe_endpoints()
+
+    calls = [c for c in seen if c[0] == "http://127.0.0.1:9999"]
+    assert calls == [
+        ("http://127.0.0.1:9999", "/v1/models", {"Authorization": "Bearer sk-unsloth-test"})
+    ]
 

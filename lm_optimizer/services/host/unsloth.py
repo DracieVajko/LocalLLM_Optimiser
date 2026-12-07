@@ -137,6 +137,10 @@ class UnslothClient:
     """Inference-only client for Unsloth Desktop's authenticated API."""
 
     backend_name: str = "unsloth"
+    #: Unsloth owns model loading: the model is always resident and is never
+    #: unloaded by this optimizer. Guards that demand an empty host must skip
+    #: their eviction/empty-host requirement for this client.
+    owns_model_loading: bool = True
 
     def __init__(
         self,
@@ -279,7 +283,10 @@ class UnslothClient:
             model_id = str(item.get("id") or "")
             if not model_id:
                 continue
-            if item.get("loaded"):
+            # A listed model is loaded unless the server says otherwise:
+            # llama-server may omit ``loaded`` entirely. Only an explicit
+            # ``false`` means not loaded (never fail every load on a missing key).
+            if item.get("loaded") is not False:
                 loaded.add(model_id)
             models.append(
                 ModelIdentity(

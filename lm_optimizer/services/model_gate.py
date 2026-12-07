@@ -81,6 +81,8 @@ class ModelGateTimeout(RuntimeError):
 
 def _backend_name(client: Any) -> str:
     name = type(client).__name__.lower()
+    if "unsloth" in name:
+        return "unsloth"
     if "lmstudio" in name:
         return "lm-studio"
     if "ollama" in name:
@@ -127,6 +129,11 @@ def _probe_targets(active_client: Any) -> list[tuple[str, str, str]]:
     }.get(backend, "llamacpp")
     # The active backend wins over the config default with the same name.
     targets = [t for t in targets if t[0] != backend]
+    if getattr(active_client, "owns_model_loading", False) is True:
+        # Authenticated APIs (Unsloth) reject a bare HTTP probe; ask the
+        # client itself, which carries the Authorization header.
+        targets.append((backend, base_url.rstrip("/"), "client"))
+        return targets
     targets.append((backend, base_url.rstrip("/") + suffix, kind))
     return targets
 
@@ -196,6 +203,33 @@ async def probe_backends(
     client = http_client or httpx.AsyncClient(timeout=timeout_s)
     try:
         for backend, url, kind in _probe_targets(active_client):
+            if kind == "client":
+                # Owner-loaded backend: use its authenticated client method
+                # instead of an unauthenticated HTTP probe (which would 401
+                # and could mislabel the server through a /health fallback).
+                try:
+                    instances = await active_client.get_loaded_instances()
+                    loaded = [
+                        LoadedModel(
+                            backend,
+                            str(inst.get("model") or ""),
+                            inst.get("instance_id"),
+                            (inst.get("config") or {}).get("context_length")
+                            if isinstance(inst.get("config"), dict)
+                            else None,
+                        )
+                        for inst in instances
+                        if isinstance(inst, dict) and inst.get("model")
+                    ]
+                    probes.append(BackendProbe(backend, url, True, loaded))
+                except Exception as exc:  # noqa: BLE001 - probe must never crash
+                    probes.append(
+                        BackendProbe(
+                            backend, url, False,
+                            error=f"{type(exc).__name__}: {exc}"[:160],
+                        )
+                    )
+                continue
             try:
                 response = await client.get(url, timeout=timeout_s)
                 response.raise_for_status()

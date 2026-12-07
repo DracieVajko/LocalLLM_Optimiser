@@ -13,15 +13,23 @@ Unsloth Desktop owns model loading in phase A, so:
 
 import asyncio
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 from typer.testing import CliRunner
 
 from lm_optimizer.cli.main import app
 from lm_optimizer.config import config
-from lm_optimizer.domain.models import LoadConfiguration
+from lm_optimizer.domain.models import BenchmarkCase, LoadConfiguration
+from lm_optimizer.services.benchmark import BenchmarkConfig, BenchmarkService
+from lm_optimizer.services.host.hostguard import (
+    ensure_exclusive_access,
+    prepare_host,
+)
 from lm_optimizer.services.host.unsloth import UnslothClient
 from lm_optimizer.services.model_gate import ModelGate, ModelLease
+from lm_optimizer.services.unload_guard import assert_unloaded
 
 
 def _client(handler):
@@ -283,3 +291,177 @@ def test_benchmark_display_unchanged_for_other_backends(monkeypatch):
     output = buffer.getvalue()
     assert "Context Length" in output and "8192" in output
     assert "Unsloth" not in output
+
+
+# --- guarded flows reuse the owner's model instead of evicting it -----------
+
+
+def _loaded_handler(paths=None):
+    """Scripted Unsloth API: one loaded model and a 2048-token server."""
+
+    def handler(request):
+        if paths is not None:
+            paths.append(request.url.path)
+        path = request.url.path
+        if path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": True}]})
+        if path == "/v1/props":
+            return httpx.Response(
+                200, json={"default_generation_settings": {"n_ctx": 2048}}
+            )
+        if path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": "ok"}}],
+                    "usage": {
+                        "prompt_tokens": 2,
+                        "completion_tokens": 2,
+                        "total_tokens": 4,
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    return handler
+
+
+def test_exclusive_guard_reuses_owner_loaded_model():
+    client = _client(_loaded_handler())
+
+    out = asyncio.run(
+        ensure_exclusive_access(client, "benchmark", wait_interval_s=0, max_waits=1)
+    )
+
+    assert out["free"] is True
+    assert out["owned_models"] == ["qwen4"]
+    assert asyncio.run(client.get_loaded_instances())  # never unloaded
+
+
+def test_prepare_host_keeps_owner_model_loaded():
+    client = _client(_loaded_handler())
+
+    snap = asyncio.run(
+        prepare_host(client, "benchmark", wait_interval_s=0, max_waits=1)
+    )
+
+    assert snap["owner_managed"] is True
+    assert "leftovers" not in snap
+    assert asyncio.run(client.get_loaded_instances())
+
+
+def test_unload_guard_skips_owner_loaded_client():
+    client = MagicMock()
+    client.owns_model_loading = True
+    client.unload_all = AsyncMock(return_value={})
+    client.get_loaded_instances = AsyncMock(
+        return_value=[{"model": "qwen4", "instance_id": "qwen4"}]
+    )
+
+    asyncio.run(assert_unloaded(client, purpose="compare", attempts=1, backoff_s=0))
+
+    client.unload_all.assert_not_awaited()
+
+
+def test_channel_load_skips_precheck_when_client_owns_loading():
+    client = MagicMock()
+    client.owns_model_loading = True
+    client.ensure_unloaded = AsyncMock(return_value=False)
+    client.load_model = AsyncMock(
+        return_value=SimpleNamespace(
+            success=True, identifier="m", loaded_config=None
+        )
+    )
+    svc = BenchmarkService(client)
+
+    ok, _ident, _loaded, channel, _applied, err = asyncio.run(
+        svc._channel_load("m", LoadConfiguration(context_length=2048))
+    )
+
+    assert ok is True, err
+    assert channel == "REST"
+    client.ensure_unloaded.assert_not_awaited()
+
+
+def test_benchmark_service_runs_against_unsloth_without_unloading():
+    client = _client(_loaded_handler())
+    svc = BenchmarkService(
+        client, benchmark_config=BenchmarkConfig(repetitions=1, warmup_repetitions=0)
+    )
+    case = BenchmarkCase(
+        name="short_instruction", category="instruction", prompt="hi", max_tokens=8
+    )
+
+    result = asyncio.run(
+        svc.run_cases(
+            "qwen4",
+            LoadConfiguration(context_length=2048),
+            2048,
+            cases=[case],
+            repetitions=1,
+            warmup_repetitions=0,
+        )
+    )
+
+    assert result.status == "passed"
+    assert svc.last_unverified_unload is None
+    assert result.generation["served_context_length"] == 2048
+    assert result.generation["load_verification"]["verification"] == "UNKNOWN"
+    assert asyncio.run(client.get_loaded_instances())  # the user's model survives
+
+
+def test_run_benchmark_sizes_cases_from_served_context(monkeypatch):
+    client = _client(_loaded_handler())
+    svc = BenchmarkService(
+        client, benchmark_config=BenchmarkConfig(repetitions=1, warmup_repetitions=0)
+    )
+    seen = []
+
+    def fake_cases(context_length, style=None):
+        seen.append(context_length)
+        return [
+            BenchmarkCase(
+                name="short_instruction",
+                category="instruction",
+                prompt="hi",
+                max_tokens=8,
+            )
+        ]
+
+    monkeypatch.setattr(svc, "create_cases_for_context", fake_cases)
+
+    result = asyncio.run(
+        svc.run_benchmark(
+            "qwen4", LoadConfiguration(context_length=8192), 8192, style="balanced"
+        )
+    )
+
+    assert seen == [2048]
+    assert result.generation["served_context_length"] == 2048
+    assert result.generation["context_clamped"] is True
+
+
+def test_benchmark_display_uses_generation_served_context(monkeypatch):
+    import io
+
+    from rich.console import Console
+
+    from lm_optimizer.cli import main as cli
+    from lm_optimizer.domain.run import ConfigurationResult
+
+    buffer = io.StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=buffer, width=200))
+
+    result = ConfigurationResult(context_length=8192)
+    result.generation = {
+        "requested_context_length": 8192,
+        "served_context_length": 2048,
+        "context_clamped": True,
+        "load_verification": {"verification": "UNKNOWN"},
+    }
+
+    cli._display_benchmark_result(result, "qwen4", backend="unsloth")
+
+    output = buffer.getvalue()
+    assert "2048" in output
+    assert "Requested Context" in output and "8192" in output

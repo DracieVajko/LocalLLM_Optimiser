@@ -258,6 +258,37 @@ async def test_probe_backends_parses_lmstudio_ollama_and_llamacpp():
     assert all(probe.reachable for probe in probes)
 
 
+@pytest.mark.asyncio
+async def test_probe_backends_authenticates_the_owner_loaded_client():
+    """Unsloth needs its bearer key; an unauthenticated probe is always 401."""
+
+    from lm_optimizer.services.host.unsloth import UnslothClient
+
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/v1/models":
+            return httpx.Response(404)
+        seen.append(request.headers.get("Authorization"))
+        return httpx.Response(
+            200, json={"data": [{"id": "qwen4", "loaded": True}]}
+        )
+
+    client = UnslothClient(
+        base_url="http://unsloth.test",
+        api_key="sk-unsloth-test",
+        transport=httpx.MockTransport(handler),
+    )
+    other = httpx.MockTransport(lambda request: httpx.Response(404))
+    async with httpx.AsyncClient(transport=other) as http_client:
+        probes = await probe_backends(active_client=client, http_client=http_client)
+
+    unsloth = next(probe for probe in probes if probe.backend == "unsloth")
+    assert unsloth.reachable is True
+    assert [model.model for model in unsloth.loaded] == ["qwen4"]
+    assert seen == ["Bearer sk-unsloth-test"]
+
+
 @dataclass
 class _ContextClient(FakeClient):
     """Return a scripted applied context for each load call."""

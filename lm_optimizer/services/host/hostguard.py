@@ -244,9 +244,17 @@ async def ensure_exclusive_access(client, purpose: str = "",
     Test doubles with no loadable endpoint opt out explicitly via
     client._skip_exclusive_check = True (checked with `is True` so plain
     MagicMock auto-attributes never opt out by accident).
+
+    A client that owns model loading (``owns_model_loading``, checked with
+    `is True`) is never evicted and never waits: its resident model is
+    reported under ``owned_models`` and reused.
     """
     started = time.monotonic()
     skip = getattr(client, "_skip_exclusive_check", False) is True
+    # Owner-loaded clients (Unsloth): the model is always resident and must
+    # never be evicted, so the empty-host requirement cannot apply. Still list
+    # once so an unreachable endpoint is reported honestly.
+    owns_loading = getattr(client, "owns_model_loading", False) is True
     list_fn = getattr(client, "get_loaded_instances", None)
     if list_fn is None or not inspect.iscoroutinefunction(list_fn):
         if skip:
@@ -310,6 +318,14 @@ async def ensure_exclusive_access(client, purpose: str = "",
         if not blockers:
             return {"free": True, "waited_s": time.monotonic() - started,
                     "attempts": attempts}
+        if owns_loading:
+            # Reuse the owner's model: no eviction, no wait, no busy timeout.
+            return {
+                "free": True,
+                "waited_s": time.monotonic() - started,
+                "attempts": attempts,
+                "owned_models": [i.get("model") for i in blockers],
+            }
         await _evict(blockers)
         # Re-check right after the unload; never sleep through a success.
         blockers = await _loaded()
@@ -339,19 +355,44 @@ async def prepare_host(
     models): a persistently busy host raises HostBusyTimeout, an unreachable
     endpoint raises HostUnreachableError (friendly message upstream, never
     the busy text). On an empty host the snapshot/verify semantics are
-    unchanged. Never raises for monitor failures (records them).
+    unchanged. A client that owns model loading (Unsloth) is never unloaded:
+    its resident model is reported as owner-managed and reused.
     """
     tag = f" [{purpose}]" if purpose else ""
+    owns_loading = getattr(client, "owns_model_loading", False) is True
     guard = await ensure_exclusive_access(
         client, purpose or "prepare_host",
         wait_interval_s=wait_interval_s, max_waits=max_waits,
     )
     logger.debug("Exclusive access granted" + tag, guard=guard)
+    if owns_loading:
+        snap: dict[str, Any] = {
+            "ts": time.strftime("%H:%M:%S"),
+            "gpus": gpu_free_mb(),
+            "mem": mem_free_gb(),
+        }
+        try:
+            owned = await client.get_loaded_instances()
+        except Exception as e:
+            snap["verified_empty"] = False
+            snap["state_error"] = str(e)[:160]
+            return snap
+        snap["owner_managed"] = True
+        snap["owner_loaded"] = [
+            {"model": i.get("model"), "instance_id": i.get("instance_id")}
+            for i in owned
+        ]
+        snap["verified_empty"] = not owned
+        logger.info(
+            "Host owned by backend; loaded model reused, never unloaded" + tag,
+            loaded=snap["owner_loaded"],
+        )
+        return snap
     try:
         await client.unload_all()
     except Exception as e:
         logger.warning("Preventive unload_all failed" + tag, error=str(e))
-    snap: dict[str, Any] = {
+    snap = {
         "ts": time.strftime("%H:%M:%S"),
         "gpus": gpu_free_mb(),
         "mem": mem_free_gb(),
@@ -397,7 +438,15 @@ def format_snapshot(snap: dict[str, Any]) -> list[str]:
         )
     else:
         lines.append("RAM: measurements unavailable on this host.")
-    if snap.get("verified_empty"):
+    if snap.get("owner_managed"):
+        owned = ", ".join(
+            str(i.get("model")) for i in (snap.get("owner_loaded") or [])
+        ) or "none"
+        lines.append(
+            f"Loaded models before start: {owned} "
+            "(owned by the backend; reused, not unloaded)."
+        )
+    elif snap.get("verified_empty"):
         lines.append("Loaded models before start: none (verified).")
     elif "leftovers" in snap:
         lines.append(f"WARNING: still loaded: {snap['leftovers']}")

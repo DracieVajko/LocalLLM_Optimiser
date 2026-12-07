@@ -94,6 +94,30 @@ def test_ensure_unloaded_is_true_when_nothing_is_loaded():
     assert asyncio.run(client.ensure_unloaded("qwen4")) is True
 
 
+def test_models_without_loaded_key_are_treated_as_loaded():
+    """A listed model is loaded when the server omits ``loaded`` entirely."""
+
+    def handler(request):
+        return httpx.Response(200, json={"data": [{"id": "qwen4"}]})
+
+    client = _client(handler)
+    assert [i["model"] for i in asyncio.run(client.get_loaded_instances())] == ["qwen4"]
+    result = asyncio.run(client.load_model("qwen4", LoadConfiguration(context_length=8192)))
+    assert result.success is True
+
+
+def test_explicit_loaded_false_is_not_loaded():
+    """Only an explicit ``false`` means not loaded."""
+
+    def handler(request):
+        return httpx.Response(
+            200, json={"data": [{"id": "qwen4", "loaded": False}]}
+        )
+
+    client = _client(handler)
+    assert asyncio.run(client.get_loaded_instances()) == []
+
+
 def test_chat_without_timings_keeps_metrics_null():
     def handler(request):
         return httpx.Response(
