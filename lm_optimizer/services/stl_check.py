@@ -6,11 +6,17 @@ ASCII and binary STL with the standard library and report what matters for
 manufacturability:
 
     triangles, vertices, components, watertight, winding_consistent,
-    is_volume, volume, bbox_min, bbox_max, size
+    is_volume, volume, bbox_min, bbox_max, size, genus
+
+``bore_clearance`` adds a radial measurement for parts that must fit a shaft:
+for chosen Z levels it casts rays from the axis and reports the nearest
+material hit in each direction, so a bore that is too small is caught
+geometrically instead of being taken from the model's own claim.
 """
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +35,10 @@ class StlStats:
     volume: float
     bbox_min: Vec3
     bbox_max: Vec3
+    #: Euler characteristic V - E + F and the genus derived from it. Only
+    #: meaningful for one watertight component; otherwise genus is None.
+    euler: int = 0
+    genus: int | None = None
 
     @property
     def size(self) -> Vec3:
@@ -37,11 +47,12 @@ class StlStats:
     def detail(self) -> str:
         lo = ",".join(f"{v:.2f}" for v in self.bbox_min)
         hi = ",".join(f"{v:.2f}" for v in self.bbox_max)
+        genus = "" if self.genus is None else f" genus={self.genus}"
         return (
             f"tris={self.triangles} components={self.components} "
             f"watertight={self.watertight} winding={self.winding_consistent} "
             f"volume={self.volume:.2f} bbox=[{lo}]..[{hi}] size="
-            f"{self.size[0]:.2f}x{self.size[1]:.2f}x{self.size[2]:.2f}"
+            f"{self.size[0]:.2f}x{self.size[1]:.2f}x{self.size[2]:.2f}{genus}"
         )
 
 
@@ -152,6 +163,13 @@ def measure_stl(path: Path) -> StlStats:
     xs = [v[0] for tri in tris for v in tri]
     ys = [v[1] for tri in tris for v in tri]
     zs = [v[2] for tri in tris for v in tri]
+    edges = {tuple(sorted((a, b))) for a, b in directed}
+    euler = len(unique) - len(edges) + len(tris)
+    genus = (
+        max(0, (2 - euler) // 2)
+        if watertight and components == 1
+        else None
+    )
     return StlStats(
         triangles=len(tris),
         vertices=len(unique),
@@ -162,4 +180,81 @@ def measure_stl(path: Path) -> StlStats:
         volume=abs(volume),
         bbox_min=(min(xs), min(ys), min(zs)),
         bbox_max=(max(xs), max(ys), max(zs)),
+        euler=euler,
+        genus=genus,
     )
+
+
+def _ray_triangle(origin: Vec3, direction: Vec3, tri) -> float | None:
+    """Moller-Trumbore: distance along the ray to one triangle, or None."""
+    v0, v1, v2 = tri
+    edge1 = _sub(v1, v0)
+    edge2 = _sub(v2, v0)
+    h = _cross(direction, edge2)
+    a = edge1[0] * h[0] + edge1[1] * h[1] + edge1[2] * h[2]
+    if abs(a) < 1e-9:
+        return None
+    f = 1.0 / a
+    s = _sub(origin, v0)
+    u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2])
+    if u < 0.0 or u > 1.0:
+        return None
+    q = _cross(s, edge1)
+    v = f * (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2])
+    if v < 0.0 or u + v > 1.0:
+        return None
+    t = f * (edge2[0] * q[0] + edge2[1] * q[1] + edge2[2] * q[2])
+    return t if t > 1e-6 else None
+
+
+def bore_clearance(
+    path: Path,
+    z_values: list[float],
+    azimuths: int = 16,
+    axis: tuple[float, float] = (0.0, 0.0),
+) -> dict[float, dict[str, float | bool | None]]:
+    """Radial clearance around the Z axis at several heights.
+
+    For every Z level a ray is cast from ``(axis_x, axis_y, z)`` in
+    ``azimuths`` directions in the XY plane, and the nearest triangle hit is
+    recorded. ``nearest`` is the smallest hit distance (the tightest wall) and
+    ``farthest`` the largest (the thickest wall). ``inside`` is the parity of
+    all hits along +X: True means the axis point is inside solid material, so
+    there is no socket there at all.
+
+    A bore that must take a 50 mm shaft needs ``inside == False`` and
+    ``nearest >= 25`` at every measured level.
+    """
+    tris = read_stl(path)
+    if not tris:
+        raise ValueError("no triangles in STL")
+    out: dict[float, dict[str, float | bool | None]] = {}
+    for z in z_values:
+        origin = (axis[0], axis[1], float(z))
+        nearest_hits: list[float | None] = []
+        walls: list[float] = []
+        hits_along_x = 0
+        for index in range(azimuths):
+            angle = 2.0 * math.pi * index / azimuths
+            direction = (math.cos(angle), math.sin(angle), 0.0)
+            hits: list[float] = []
+            for tri in tris:
+                t = _ray_triangle(origin, direction, tri)
+                if t is not None:
+                    hits.append(t)
+            if index == 0:
+                hits_along_x = len(hits)
+            hits.sort()
+            nearest_hits.append(hits[0] if hits else None)
+            # Wall thickness needs the exit surface behind the first one.
+            if len(hits) >= 2:
+                walls.append(hits[1] - hits[0])
+        closed = [h for h in nearest_hits if h is not None]
+        out[float(z)] = {
+            "nearest": min(closed) if closed else None,
+            "farthest": max(closed) if closed else None,
+            "wall": max(walls) if walls else None,
+            "open_directions": len(nearest_hits) - len(closed),
+            "inside": hits_along_x % 2 == 1,
+        }
+    return out

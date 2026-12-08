@@ -244,6 +244,7 @@ def test_blender_command_runs_once_per_attempt(tmp_path):
         workdir=workdir,
         command=f'"{sys.executable}" build_scene.py',
         custom_checks={"always": (True, "ok")},
+        blender_mode="script",
     )
     result = runner.run(lambda feedback: script)
     assert result.final_success is True
@@ -260,7 +261,11 @@ def test_blender_without_executable_fails_blend_runs_with_a_reason(tmp_path):
     )
     policy = SandboxPolicy(workdir=tmp_path / "wd", allowed_executables=("blender",))
     runner = SandboxRunner(
-        task=task, policy=policy, workdir=tmp_path / "wd", command=""
+        task=task,
+        policy=policy,
+        workdir=tmp_path / "wd",
+        command="",
+        blender_mode="script",
     )
     result = runner.run(
         lambda feedback: "import bpy\nbpy.ops.mesh.primitive_cube_add()"
@@ -293,11 +298,52 @@ def test_blender_repair_does_not_reuse_stale_artifacts(tmp_path):
         policy=SandboxPolicy(workdir=workdir, allowed_executables=("python",)),
         workdir=workdir,
         command=f'"{sys.executable}" build_scene.py',
+        blender_mode="script",
     )
     result = runner.run(lambda feedback: first if not feedback else second)
     assert result.final_success is False
     assert not (workdir / "scene.blend").exists()
     assert not (workdir / "frames").exists()
+
+
+def test_blender_mcp_without_bridge_is_not_measured_and_never_runs_python(tmp_path):
+    """No bridge -> honest BACKEND_UNAVAILABLE, no script fallback, no score."""
+    import socket
+
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+
+    task = _task(
+        kind=SandboxTaskKind.BLENDER,
+        artifacts=("build_scene.py", "scene.blend"),
+        max_repair_attempts=0,
+        checks=[
+            SandboxCheck("blend_runs", "custom", None, weight=1.0, critical=True)
+        ],
+        blender_mode="mcp",
+    )
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task,
+        policy=SandboxPolicy(workdir=workdir, allowed_executables=("python",)),
+        workdir=workdir,
+        command=f'"{sys.executable}" build_scene.py',
+        mcp_host="127.0.0.1",
+        mcp_port=port,
+    )
+
+    def generate(feedback: str) -> str:  # pragma: no cover - must never run
+        raise AssertionError("no model call without a live MCP bridge")
+
+    result = runner.run(generate)
+    assert result.status == "not_measured"
+    assert result.execution_backend == "mcp"
+    assert result.backend_connection_status == "BACKEND_UNAVAILABLE"
+    assert "not reachable" in result.error
+    assert result.final_score == 0.0
+    assert not (workdir / "build_scene.py").exists()
 
 def test_minecraft_atlas_is_injected_before_the_artifact_is_written(tmp_path):
     """The runner, not the caller, must own atlas injection for every path."""

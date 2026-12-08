@@ -249,7 +249,11 @@
       finalSuccess: r.final_success === true && !pruned && !noOutput,
       pruned,
       noOutput,
-      repairCount: r.repair_count || 0
+      repairCount: r.repair_count || 0,
+      backendConnectionStatus: r.backend_connection_status || '',
+      toolCallCount: r.tool_call_count == null ? null : Number(r.tool_call_count),
+      toolCallErrors: r.tool_call_errors == null ? null : Number(r.tool_call_errors),
+      renderMs: r.render_s == null ? null : Math.round(Number(r.render_s) * 1000)
     };
   }
 
@@ -344,11 +348,13 @@
     }, 10000);
   };
 
-  window.__REF_START_SANDBOX_RUN = async function (task, model, reasoning, minSpeed) {
-    return req('/api/lab/sandbox-run', 'POST', {
+  window.__REF_START_SANDBOX_RUN = async function (task, model, reasoning, minSpeed, blenderMode) {
+    const payload = {
       task: task, model: model, reasoning: reasoning || 'off',
       min_speed: (minSpeed == null ? (window.__REF_SETTINGS && window.__REF_SETTINGS.min_speed_tok_s) : minSpeed) || 1.0
-    });
+    };
+    if (blenderMode) payload.blender_mode = String(blenderMode);
+    return req('/api/lab/sandbox-run', 'POST', payload);
   };
 
   window.__REF_SANDBOX_JOB = async function (jobId) {

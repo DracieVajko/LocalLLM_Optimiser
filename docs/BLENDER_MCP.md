@@ -27,11 +27,28 @@ If the add-on is missing, it attempts to install it automatically via `uvx`.
 - No separate MCP-Link server, no config files, no copy-paste.
 
 ## How the optimizer uses Blender
-- `blender_city` sandbox task: model generates a Python script that builds a
-  dense low-poly city scene. Scored by: blend file creation, mesh count,
-  vertex count, render success.
-- `code_runner.run_find_duplicates`: crash/hang isolation only.
-- Generated scripts are executed headless: `blender --background --python script.py`.
+
+There are two execution backends. **MCP is the default** and stays the default
+even when the bridge is unavailable; the run then reports
+`BACKEND_UNAVAILABLE` instead of silently falling back.
+
+- **MCP (`blender_mode="mcp"`, default)**: the model drives the live Blender
+  session with JSON tool calls (`get_scene_info`, `execute_code`, `finish`).
+  Every call, its arguments, the response, errors and durations are recorded
+  in `mcp_calls.jsonl`; the harness snapshots `scene.blend` and renders
+  `preview.png` through the same connection at the end.
+- **Script (`blender_mode="script"`)**: the model writes `build_scene.py` and
+  the Blender CLI runs it headless (`blender --background --python`). Select it
+  globally, per task or per run; it is never chosen automatically.
+
+The produced `.blend` is validated independently of the model's own report
+(`blend_inspect.py`): meshes, materials, collections, camera, light, height
+variety, footprint, and whether the camera actually frames the scene
+(`world_to_camera_view` over the mesh bounding boxes). The harness also renders
+one deterministic preview (fixed engine, samples, resolution, seed) and checks
+its pixels - a blank, flat or almost-entirely-background frame fails the task.
+Execution metrics (turns, tool calls, errors) and artifact quality are scored
+separately and are never combined across backends.
 
 ## text-to-cad (recommended for real CAD)
 For manufacturable 3D models, use [text-to-cad](https://github.com/earthtojake/text-to-cad):
@@ -44,6 +61,22 @@ cad run render.py         # render (Cycles)
 ```
 This produces STEP/STL/3MF/GLB files from build123d Python scripts, with
 Blender rendering via `cad run render.py` (auto-provisions bpy 5.2.3).
+
+## Blender agent skills and further reading
+
+The MCP prompt already carries the craft rules that matter for a sandbox run
+(staged builds, data-API geometry, scene verification, no in-session renders).
+For interactive agents, these external skill collections go deeper:
+
+| Resource | What it is |
+|---|---|
+| [EL4CTEO/blender-skills](https://github.com/EL4CTEO/blender-skills) | 28 tested Blender 5.x agent skills (modeling, UVs, PBR, rigging, animation, export, QA). MIT. Install per agent with `npx @el4cteo/blender-skills --agent <claude\|codex\|opencode\|...>`. |
+| [oh-ashen-one/blender-agent-skills](https://github.com/oh-ashen-one/blender-agent-skills) | Five MCP-focused skills: isolated MCP sessions on their own port, staged scene construction, honest visual gates, voxel dioramas, rig verification. MIT. |
+| [Blender MCP server (Blender Lab)](https://www.blender.org/lab/mcp-server/) | Blender's own MCP server project. |
+
+They are not bundled here (the repo ships no skill directory), and a sandbox
+model cannot load skills at run time - that is why the distilled rules live in
+the prompt itself.
 
 ## Troubleshooting
 - **Blender MCP not detected**: Start Blender with the MCP add-on enabled.

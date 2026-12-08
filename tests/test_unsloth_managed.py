@@ -1,6 +1,7 @@
 """Managed Unsloth server: command mapping and process lifecycle."""
 
 import asyncio
+import json
 import os
 import subprocess
 
@@ -100,6 +101,12 @@ def test_load_starts_the_server_and_unload_stops_it(tmp_path, monkeypatch):
     assert result.loaded_config is None
     assert result.identifier == "unsloth/my-model"
     assert _flag(captured["command"], "-c") == "8192"
+    assert client.launch_command == captured["command"]
+    assert client.manifest_path is not None and client.manifest_path.exists()
+    manifest = json.loads(client.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["command"] == captured["command"]
+    assert manifest["tools_enabled"] is False
+    assert manifest["backend"] == "unsloth-managed"
 
     assert asyncio.run(client.unload_model()) is True
     if os.name == "nt":
@@ -132,7 +139,12 @@ def test_load_fails_when_the_server_never_answers(tmp_path, monkeypatch):
     )
     assert result.success is False
     assert "did not answer" in result.error
-    assert killed
+    # Windows stops the tree with taskkill; POSIX terminates the process.
+    if os.name == "nt":
+        assert killed
+        assert killed[0][:2] == ["taskkill", "/PID"]
+    else:
+        assert proc.terminated is True
 
 
 def test_ensure_unloaded_is_true_without_a_server(tmp_path):

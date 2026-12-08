@@ -2705,6 +2705,20 @@ def get_sandbox_file(file_path: str, raw: bool = False) -> Response:
     if suffix in (".html", ".htm"):
         return PlainTextResponse(text, media_type="text/html", headers=_artifact_headers())
 
+    if suffix == ".stl":
+        # An STL is unreadable as text and the browser cannot show a mesh:
+        # render it as an inline isometric SVG instead.
+        try:
+            from lm_optimizer.services.stl_preview import render_stl_html
+
+            return PlainTextResponse(
+                render_stl_html(target),
+                media_type="text/html",
+                headers=_artifact_headers(),
+            )
+        except (OSError, ValueError):
+            pass  # fall through to the text viewer with the real content
+
     import html as _html
     import json as _json
 
@@ -3440,6 +3454,7 @@ def lab_sandbox_tasks() -> dict[str, Any]:
                 "timeout_s": task.timeout_s,
                 "network_allowed": task.network_allowed,
                 "artifacts": list(task.artifacts),
+                "blender_mode": getattr(task, "blender_mode", ""),
             }
             for task in SANDBOX_TASKS.values()
         ]
@@ -3904,6 +3919,12 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
 
+    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
+
+    backend_refusal = blender_mode_refusal(SANDBOX_TASKS[task_id], blender_mode)
+    if backend_refusal:
+        raise HTTPException(status_code=400, detail=backend_refusal)
+
     if not model:
         raise HTTPException(status_code=400, detail="model is required")
 
@@ -3962,7 +3983,7 @@ async def _run_sandbox_job(
         from lm_optimizer.services.sandbox_lab import with_output_cap
 
         definition = with_output_cap(definition, max_output_tokens)
-    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
+    from lm_optimizer.services.sandbox_lab import blender_mode_refusal, mcp_variant
 
     refusal = blender_mode_refusal(definition, blender_mode)
     if refusal:
@@ -3970,6 +3991,7 @@ async def _run_sandbox_job(
             "status": "failed", "result": None, "error": refusal,
         }
         return
+    definition = mcp_variant(definition, blender_mode)
     temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.2
 
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
@@ -3987,10 +4009,22 @@ async def _run_sandbox_job(
         allowed_executables=definition.allowed_executables,
     )
 
-    runner = SandboxRunner(task=definition, policy=policy, workdir=workdir)
+    from lm_optimizer.services.sandbox_runner import build_command_for
+
+    runner = SandboxRunner(
+        task=definition,
+        policy=policy,
+        workdir=workdir,
+        # Script mode executes the model's Python through the Blender CLI;
+        # MCP mode returns no command and drives the live session instead.
+        command=build_command_for(definition),
+        blender_mode=blender_mode or definition.blender_mode,
+        model=model,
+    )
 
     client = None
     lease = None
+    launch_command = ""
 
     try:
         _sandbox_jobs[job_id]["status"] = "running"
@@ -4029,6 +4063,7 @@ async def _run_sandbox_job(
         try:
             lease = await ModelGate(client).acquire(model, sandbox_config)
             load_s = round(time.perf_counter() - load_started, 1)
+            launch_command = " ".join(getattr(client, "launch_command", None) or [])
         except ModelGateTimeout as exc:
             _sandbox_jobs[job_id] = {
                 "status": "failed",
@@ -4108,6 +4143,15 @@ async def _run_sandbox_job(
             chosen = (blender_mode or definition.blender_mode or "mcp").strip().lower()
             execution_backend = "script" if chosen == "script" else "mcp"
 
+        settings = _settings_from_reasoning(
+            reasoning,
+            context_length=effective_context,
+            max_output_tokens=definition.max_output_tokens,
+            temperature=temperature,
+        )
+        if launch_command:
+            settings["launch_command"] = launch_command
+
         _record_run(
             model,
             task_id,
@@ -4115,12 +4159,7 @@ async def _run_sandbox_job(
             workdir=str(workdir),
             duration_s=duration_s,
             prompt=definition.prompt,
-            settings=_settings_from_reasoning(
-                reasoning,
-                context_length=effective_context,
-                max_output_tokens=definition.max_output_tokens,
-                temperature=temperature,
-            ),
+            settings=settings,
             execution_backend=execution_backend,
         )
 

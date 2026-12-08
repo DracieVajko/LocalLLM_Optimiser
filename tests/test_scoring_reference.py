@@ -216,6 +216,7 @@ def test_blender_scoring_accepts_valid_artifacts():
         "city_mesh_count": (True, "meshes=80 (min 60), vertices=900"),
         "city_height_variety": (True, "tall(>=15m)=6, max=31.2m"),
         "city_footprint": (True, "size=[48.0, 48.0, 32.0]"),
+        "camera_frames_scene": (True, "visible meshes=127/240 (53%)"),
         "harness_preview_content": (True, "preview.png: 800x600 mean=90 sd=25 tones=200 verdict=ok"),
     }
     score, failing, critical = score_attempt(

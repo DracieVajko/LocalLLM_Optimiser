@@ -39,11 +39,54 @@ def test_connect_accepts_a_valid_key():
     assert seen == [("/v1/models", "Bearer sk-unsloth-test")]
 
 
+def test_chat_requests_explicitly_disable_tools():
+    """Unsloth defaults tools on; every prompt must opt out explicitly."""
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "hi"}}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+            },
+        )
+
+    client = _client(handler)
+    client._stream_unsupported = True  # use one plain request for the assertion
+    asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=8))
+    assert seen["body"]["enable_tools"] is False
+
+
+def test_reasoning_mode_is_forwarded_as_template_kwargs():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "hi"}}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+            },
+        )
+
+    client = _client(handler)
+    client._stream_unsupported = True
+    for mode in ("off", "high", "default", "any"):
+        asyncio.run(client.chat_completion("qwen4", "hello", reasoning=mode))
+    assert seen[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert seen[1]["chat_template_kwargs"] == {"enable_thinking": True}
+    # Unset/open-ended modes leave the server's own default alone.
+    assert "chat_template_kwargs" not in seen[2]
+    assert "chat_template_kwargs" not in seen[3]
+
+
 def test_key_is_not_in_repr_or_models():
     def handler(request):
         assert request.headers["Authorization"] == "Bearer sk-unsloth-test"
         return httpx.Response(200, json={"data": [{"id": "qwen4", "loaded": True}]})
-
     client = _client(handler)
     assert "sk-unsloth-test" not in repr(client)
     models = asyncio.run(client.list_models())
@@ -277,9 +320,15 @@ def test_cap_hit_with_thinking_triggers_answer_handoff():
     response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=16))
     assert response["choices"][0]["message"]["content"] == "final answer"
     assert "long analysis" in response["thinking_text"]
-    assert requests[1]["messages"][-2] == {"role": "assistant", "content": "long analysis"}
-    assert "Stop reasoning now" in requests[1]["messages"][-1]["content"]
+    # The handoff continues from a prefilled assistant turn (no new user turn),
+    # and gets a real answer budget even though the caller asked for 16.
+    assert requests[1]["messages"][-1]["role"] == "assistant"
+    assert requests[1]["messages"][-1]["content"].startswith("long analysis")
+    assert "Final answer:" in requests[1]["messages"][-1]["content"]
+    assert requests[1]["max_tokens"] >= 256
     assert response["_stats"]["total_output_tokens"] == 18
+    assert response["_stats"]["answer_after_thinking"] is True
+    assert response["_stats"]["thinking_cut"] == "budget"
 
 
 def test_looping_thinking_is_cut_and_answered():
@@ -311,10 +360,47 @@ def test_looping_thinking_is_cut_and_answered():
     response = asyncio.run(client.chat_completion("qwen4", "build it", max_output_tokens=4096))
     assert response["choices"][0]["message"]["content"] == "final answer"
     # The cut happened before the stream ended, and the handoff carried the
-    # reasoning back as an assistant turn.
+    # reasoning back as a prefilled assistant turn.
     assert len(requests) == 2
-    assert requests[1]["messages"][-2]["role"] == "assistant"
-    assert "Stop reasoning now" in requests[1]["messages"][-1]["content"]
+    assert requests[1]["messages"][-1]["role"] == "assistant"
+    assert "Final answer:" in requests[1]["messages"][-1]["content"]
+    assert response["_stats"]["thinking_cut"] == "loop"
+
+
+def test_handoff_falls_back_to_a_stop_instruction_when_prefill_fails():
+    """A server that rejects the prefilled assistant turn must still answer."""
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return httpx.Response(
+                200,
+                content=_sse(
+                    {"choices": [{"delta": {"reasoning_content": "analysis"}}]},
+                    {
+                        "choices": [{"delta": {}, "finish_reason": "length"}],
+                        "usage": {"prompt_tokens": 4, "completion_tokens": 8},
+                    },
+                ),
+            )
+        if body["messages"][-1]["role"] == "assistant":
+            return httpx.Response(400, json={"error": "prefill unsupported"})
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"content": "fallback answer"}}]},
+                {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 2}},
+            ),
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=8))
+    assert response["choices"][0]["message"]["content"] == "fallback answer"
+    assert len(requests) == 3
+    assert requests[2]["messages"][-2] == {"role": "assistant", "content": "analysis"}
+    assert "Stop reasoning now" in requests[2]["messages"][-1]["content"]
 
 
 def test_short_repetition_does_not_cut():

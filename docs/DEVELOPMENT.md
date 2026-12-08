@@ -48,6 +48,22 @@ python -c "import glob, subprocess; [subprocess.check_call(['node', '--check', f
 (undefined names - it catches import-time regressions that Python 3.14 would
 otherwise defer).
 
+## Live checks
+
+Some behaviour cannot be proven by a mocked transport and is checked manually
+against a running server:
+
+```bash
+python scripts/verify_thinkguard_live.py            # Unsloth Desktop on :8888
+python scripts/verify_thinkguard_live.py --base-url http://127.0.0.1:8888
+python scripts/verify_prompt_tokens.py              # served prompt == local template
+```
+
+The first proves that closing a stream stops server-side decoding and that a
+thinking-budget cut still returns an answer; the second proves the server adds
+nothing beyond its rendered chat template (a dated system prompt included).
+See `docs/UNSLOTH_DESKTOP.md` for the measured values and the caveats.
+
 ## CI
 
 `.github/workflows/ci.yml` runs, for `ubuntu-latest`, `macos-latest` and
@@ -108,6 +124,8 @@ there. There is exactly one place to change.
 | How is a winner written into LM Studio? | `lm_optimizer/services/lmstudio_defaults.py` |
 | How is JavaScript validated? | `lm_optimizer/services/web_validator.py` |
 | How is a page measured? | `lm_optimizer/services/html_shot.py`, `render_check.py`, `png_stats.py` |
+| How is a Blender preview rendered? | `lm_optimizer/services/blender_render.py`, `blend_inspect.py` |
+| How is an STL artifact previewed? | `lm_optimizer/services/stl_preview.py`, `stl_check.py` |
 
 ## Local data
 

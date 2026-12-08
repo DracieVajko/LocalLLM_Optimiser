@@ -2,12 +2,29 @@
 
 The web/minecraft tasks used to be scored from the HTML text only, so a page
 that renders a black canvas - or a single flat colour - still scored 1.00.
-These helpers read a PNG with the standard library (no Pillow) and classify it:
+These helpers read a PNG with the standard library (no Pillow) and classify it.
 
-    blank  dark pixels >= 99 %      nothing rendered
-    flat   sd < 2 and tones < 4     one colour, no geometry
-    weak   sd < 6                   barely any content
-    ok     otherwise
+Three independent signals are measured, because no single one is robust:
+
+    dark_pct       share of near-black pixels (blank frame)
+    sd             luminance standard deviation in 0-255 (real contrast)
+    dominant_pct   share of the most common quantised colour (empty background)
+    colors         distinct colours after 5-bit quantisation (scene variety)
+
+Verdicts, calibrated on real Blender renders:
+
+    blank    dark pixels >= 97 %                  nothing rendered
+    flat     sd < 2 and colors < 4                one colour, no geometry
+    covered  dominant colour >= 95 % of the frame almost the whole frame is background
+    weak     sd < 6                               barely any content
+    ok       otherwise
+
+Calibration (deterministic 1280x960, 32-sample Eevee renders of stored
+``.blend`` files, measured 2026-12-08): a dense city from Gemma measured
+sd 35.3-36.8, dominant 77-78 %, 86-91 colours; both flat E4B scenes measured
+sd 0.5, dominant 100 %, 1 colour. The 95 % gate therefore sits clearly above
+every real scene sample and only rejects frames that are almost entirely
+background (the synthetic boundary case is 96 %).
 
 ``renders_content`` in the sandbox uses this through ``render_check``.
 """
@@ -16,6 +33,7 @@ from __future__ import annotations
 
 import struct
 import zlib
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,10 +43,15 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 DARK_LEVEL = 12
 #: Sampling target: measure at most this many pixels.
 SAMPLE_PIXELS = 20_000
+#: Bits per RGB channel used for the colour count / dominant-colour share.
+QUANT_BITS = 5
 
 BLANK_DARK_PCT = 97.0
 FLAT_SD = 2.0
-FLAT_TONES = 4
+FLAT_COLORS = 4
+#: A scene whose single most common colour covers this share is effectively
+#: an empty frame, even when a little noise or a tiny object is present.
+DOMINANT_MAX_PCT = 95.0
 WEAK_SD = 6.0
 
 
@@ -40,26 +63,35 @@ class ImageStats:
     sd: float
     dark_pct: float
     tones: int
+    #: Share of sampled pixels that fall in the single most common quantised
+    #: RGB bucket (usually the background).
+    dominant_pct: float = 0.0
+    #: Number of distinct quantised RGB buckets.
+    colors: int = 0
 
     @property
     def verdict(self) -> str:
         if self.dark_pct >= BLANK_DARK_PCT:
             return "blank"
-        if self.sd < FLAT_SD and self.tones < FLAT_TONES:
+        if self.sd < FLAT_SD and self.colors < FLAT_COLORS:
             return "flat"
+        if self.dominant_pct >= DOMINANT_MAX_PCT:
+            return "covered"
         if self.sd < WEAK_SD:
             return "weak"
         return "ok"
 
     @property
     def has_content(self) -> bool:
-        """True unless the image is a blank or single-colour frame."""
-        return self.verdict not in ("blank", "flat")
+        """True only for frames that show geometry, not a flat background."""
+        return self.verdict == "ok"
 
     def detail(self) -> str:
         return (
             f"{self.width}x{self.height} mean={self.mean:.1f} sd={self.sd:.1f} "
-            f"dark={self.dark_pct:.0f}% tones={self.tones} verdict={self.verdict}"
+            f"dark={self.dark_pct:.0f}% tones={self.tones} "
+            f"dominant={self.dominant_pct:.0f}% colors={self.colors} "
+            f"verdict={self.verdict}"
         )
 
 
@@ -127,22 +159,28 @@ def read_png(path: Path) -> tuple[int, int, int, bytes]:
 
 
 def measure_png(path: Path) -> ImageStats:
-    """Compute luminance statistics for a PNG file."""
+    """Compute luminance and colour-distribution statistics for a PNG file."""
     width, height, channels, pixels = read_png(path)
     total = width * height
     step = max(1, total // SAMPLE_PIXELS)
+    shift = 8 - QUANT_BITS
     luminance: list[int] = []
+    buckets: Counter[int] = Counter()
     for index in range(0, total, step):
         offset = index * channels
-        luminance.append(
-            (pixels[offset] * 299 + pixels[offset + 1] * 587 + pixels[offset + 2] * 114)
-            // 1000
-        )
+        red, green, blue = pixels[offset], pixels[offset + 1], pixels[offset + 2]
+        luminance.append((red * 299 + green * 587 + blue * 114) // 1000)
+        buckets[
+            ((red >> shift) << (2 * QUANT_BITS))
+            | ((green >> shift) << QUANT_BITS)
+            | (blue >> shift)
+        ] += 1
     count = len(luminance)
     mean = sum(luminance) / count
     variance = sum((value - mean) ** 2 for value in luminance) / count
     dark = sum(1 for value in luminance if value < DARK_LEVEL) / count
     tones = len({luminance[i] for i in range(0, count, max(1, count // 3000))})
+    dominant = buckets.most_common(1)[0][1] / count if buckets else 0.0
     return ImageStats(
         width=width,
         height=height,
@@ -150,4 +188,6 @@ def measure_png(path: Path) -> ImageStats:
         sd=variance**0.5,
         dark_pct=dark * 100,
         tones=tones,
+        dominant_pct=dominant * 100,
+        colors=len(buckets),
     )

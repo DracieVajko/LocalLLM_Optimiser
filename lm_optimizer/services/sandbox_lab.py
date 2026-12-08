@@ -43,6 +43,7 @@ class SandboxTaskKind(str, Enum):
     BLENDER = "blender"
     TEXT = "text"  # plain generation; scored only when checks are supplied
     VISION = "vision"  # image description; scored by keyword overlap
+    CAD = "cad"  # parametric script; the harness runs it to produce the STL
 
 
 @dataclass
@@ -88,20 +89,20 @@ def effective_max_output_tokens(task: "SandboxTask", override: int | None = None
 
 
 def blender_mode_refusal(task: "SandboxTask", mode: str = "") -> str | None:
-    """Reason the Blender task cannot run, or None.
+    """Reject an unknown Blender backend before the run starts.
 
-    MCP is the default mode, but the sandbox has no MCP bridge yet: a tool
-    loop and a Blender MCP server are a separate project. Script mode (the
-    Blender CLI executing the model's Python) stays available explicitly.
+    ``mcp`` (the default) needs a live BlenderMCP connection; that is checked
+    at run time by the runner, which reports ``BACKEND_UNAVAILABLE`` instead of
+    silently falling back to Python. ``script`` runs the model's Python with
+    the Blender CLI. Anything else is a caller mistake and is refused here.
     """
     if task.kind.value != "blender":
         return None
     chosen = (mode or getattr(task, "blender_mode", "") or "mcp").strip().lower()
-    if chosen == "script":
+    if chosen in ("mcp", "script"):
         return None
     return (
-        "Blender MCP mode is the default, but no MCP bridge is configured in "
-        "the sandbox yet; run with --blender-mode script to use the Blender CLI."
+        f"Unknown Blender backend {chosen!r}. Use 'mcp' (default) or 'script'."
     )
 
 
@@ -124,9 +125,13 @@ class SandboxTask:
     checks: list[SandboxCheck] = field(default_factory=list)
     max_repair_attempts: int = 2
     timeout_s: float = 300.0
-    #: Blender only: "mcp" (default, agentic tool loop) or "script" (the CLI
-    #: runs the model's Python). MCP needs the bridge, which is not built yet.
-    blender_mode: str = "mcp"
+    #: Blender only: "mcp" (agentic tool loop, the default) or "script"
+    #: (the CLI runs the model's Python). Empty for every other task kind.
+    blender_mode: str = ""
+    #: Blender only: prompt used by the MCP backend. Falls back to ``prompt``.
+    mcp_prompt: str = ""
+    #: Blender only: maximum model/MCP turns in one session.
+    mcp_max_turns: int = 20
     network_allowed: bool = False
     allowed_executables: tuple[str, ...] = ()
     artifacts: tuple[str, ...] = ()
@@ -139,6 +144,96 @@ class SandboxTask:
 #: request a larger value, but never a smaller one: models loaded below this
 #: reject the task prompts or truncate the artifacts.
 MIN_SANDBOX_CONTEXT = 4096
+
+
+#: Protocol instructions added to every Blender MCP prompt.
+MCP_SYSTEM_SPEC = """\
+BLENDER MCP SESSION
+
+You control a LIVE Blender session through the BlenderMCP tools. You do not
+write a script file. Every reply must be exactly ONE JSON object, nothing else:
+
+  {"tool": "get_scene_info"}
+  {"tool": "execute_code", "code": "<python code>"}
+  {"tool": "finish", "summary": "<one sentence>"}
+
+Rules:
+- Use execute_code to run Python in the live Blender session. `bpy` is
+  available and the current scene is the one you are building.
+- The session's working directory is the run directory: relative paths you
+  write are saved there.
+- Inspect with get_scene_info before and after major changes.
+- Build iteratively: create objects, assign materials, add camera and lights,
+  verify, fix. Keep each code block focused and valid Python.
+- The harness resets the scene before you start and reports what exists after
+  every code block as `[HARNESS SCENE] objects=... meshes=... empty_collections=...`.
+  Use it: collections and empties are not geometry. Every building, tree,
+  street or river you claim must be a real object with vertices and a type
+  (MESH, LIGHT, CAMERA).
+- The harness saves scene.blend and renders preview.png at the end; you do not
+  need to save or render yourself.
+- `finish` is refused while the scene has no mesh, camera or light: the
+  harness answers with the current scene counts and you keep working.
+- Reply with JSON only. No prose, no markdown outside the JSON string values.
+
+CRAFT (from professional Blender agent workflows):
+- Small stages, verify after each: one focused code block, then read
+  [HARNESS SCENE], then the next. Do not pile a whole city into one block.
+- For repeated geometry prefer the data API over operators:
+  mesh = bpy.data.meshes.new(name); mesh.from_pydata(verts, [], faces);
+  obj = bpy.data.objects.new(name, mesh); collection.objects.link(obj).
+  Loops of bpy.ops.mesh.* are slow and can freeze Blender.
+- Reuse one mesh for repeated objects (link the same mesh data) instead of
+  rebuilding identical geometry.
+- Scripts written with `if __name__ == "__main__":` run as a program: the
+  harness sets that up for you.
+- Never render inside the session; the harness renders the final preview.
+"""
+
+#: Checks that only make sense for a model-written Python script. The MCP
+#: backend is scored on the scene it actually produced, not on source text.
+SCRIPT_ONLY_CHECKS = frozenset(
+    {
+        "script_defines_scene",
+        "has_buildings",
+        "has_streets",
+        "has_park",
+        "has_river",
+        "has_camera",
+        "has_light",
+        "is_python_code",
+        "saves_blend",
+        "no_render",
+    }
+)
+
+
+def mcp_variant(task: "SandboxTask", mode: str = "") -> "SandboxTask":
+    """Return the task configured for the requested Blender backend.
+
+    ``script`` keeps the original prompt and checks. ``mcp`` prepends the MCP
+    protocol, swaps in the MCP task prompt when one is defined and drops the
+    checks that only inspect the model's Python source.
+    """
+    if task.kind.value != "blender":
+        return task
+    chosen = (mode or task.blender_mode or "mcp").strip().lower()
+    if chosen == "script":
+        return replace(task, blender_mode="script")
+    body = task.mcp_prompt or task.prompt
+    prompt = MCP_SYSTEM_SPEC + "\n\n--- TASK ---\n\n" + body
+    checks = [check for check in task.checks if check.name not in SCRIPT_ONLY_CHECKS]
+    artifacts = tuple(a for a in task.artifacts if a != "build_scene.py")
+    return replace(
+        task,
+        prompt=prompt,
+        checks=checks,
+        artifacts=artifacts,
+        blender_mode="mcp",
+        # The MCP session itself iterates (inspect -> build -> fix), so the
+        # script repair loop is not run on top of it.
+        max_repair_attempts=0,
+    )
 
 
 def no_reasoning_check() -> "SandboxCheck":
@@ -500,6 +595,30 @@ MINECRAFT_WORLD_TASK = SandboxTask(
 
 # --- 13.3b Blender: product visualization -----------------------------------
 
+PRODUCT_VISUALIZATION_MCP_PROMPT = (
+    "Using MCP tool calls, create a professional product visualization of a "
+    "premium compact wireless desktop speaker in the live Blender scene. It "
+    "must look like a real commercial product, not a pile of primitives.\n\n"
+    "DIMENSIONS: enclosure 180 x 80 x 55 mm with realistic rounded edges; "
+    "front grille; two visible circular drivers; top control buttons; rear "
+    "USB-C port; four rubber feet underneath.\n\n"
+    "GEOMETRY: coherent industrial design, one clean enclosure body, separate "
+    "drivers/grille/controls/feet, controlled bevels, no intersecting surfaces "
+    "or visible gaps, corrected shading. Organize objects into at least two "
+    "clearly named collections.\n\n"
+    "MATERIALS: at least three materials - graphite anodized aluminium "
+    "enclosure, black textile grille, slightly reflective driver membranes, "
+    "rubber feet, subtle metal details. Procedural textures only.\n\n"
+    "LIGHTING: three-point product lighting (large soft key, controlled fill, "
+    "rim light), soft ground contact shadow, neutral studio environment.\n\n"
+    "CAMERA: three-quarter front view, 70-85 mm equivalent, product fills "
+    "about 70% of the frame. Optional secondary top-detail camera.\n\n"
+    "QUALITY CONTROL: inspect the scene, verify every component and material, "
+    "fix visible defects, then finish.\n\n"
+    "Use meaningful object names. Do not substitute a decorated cube for a "
+    "properly modeled product."
+)
+
 PRODUCT_VISUALIZATION_PROMPT = (
     "BLENDER BENCHMARK - PRODUCT VISUALIZATION\n\n"
     "Create a professional product visualization of a premium compact "
@@ -536,6 +655,8 @@ BLENDER_PRODUCT_TASK = SandboxTask(
     kind=SandboxTaskKind.BLENDER,
     title="Blender: product visualization (wireless speaker)",
     prompt=PRODUCT_VISUALIZATION_PROMPT,
+    mcp_prompt=PRODUCT_VISUALIZATION_MCP_PROMPT,
+    blender_mode="mcp",
     checks=[
         SandboxCheck("script_defines_scene", "regex", r"(import\s+bpy|bpy\.)", weight=2.0, critical=True),
         SandboxCheck("saves_blend", "regex", r"save_as_mainfile", weight=1.0, critical=True),
@@ -548,7 +669,9 @@ BLENDER_PRODUCT_TASK = SandboxTask(
         SandboxCheck("product_mesh_count", "custom", None, weight=1.5),
         SandboxCheck("product_materials", "custom", None, weight=1.5),
         SandboxCheck("product_collections", "custom", None, weight=1.0),
-        SandboxCheck("harness_preview_content", "custom", None, weight=2.0),
+        SandboxCheck("camera_frames_scene", "custom", None, weight=1.5),
+        # An empty/flat frame is a failed deliverable, not a scored extra.
+        SandboxCheck("harness_preview_content", "custom", None, weight=2.0, critical=True),
     ],
     max_repair_attempts=1,
     timeout_s=900.0,
@@ -561,8 +684,9 @@ BLENDER_PRODUCT_TASK = SandboxTask(
 # --- 13.4 CAD: precision mechanical part -----------------------------------
 
 CAD_MOUNTING_PLATE_PROMPT = (
-    "Create a precise, fully parametric mechanical mounting plate in CAD.\n"
-    "This is a real engineering part, not a visual illustration. The geometry "
+    "Write a precise, fully parametric mechanical mounting plate as a "
+    "build123d Python script.\n"
+    "This is a real engineering part, not a visual illustration: the geometry "
     "must be dimensionally accurate, manufacturable and suitable for 3D "
     "printing or machining.\n\n"
     "UNITS: millimeters.\n"
@@ -593,15 +717,25 @@ CAD_MOUNTING_PLATE_PROMPT = (
     "- Keep the part symmetrical and dimensionally accurate.\n"
     "- Use proper CAD features or Boolean operations.\n\n"
     "PARAMETRIC REQUIREMENTS\n"
-    "- Expose the main dimensions as named parameters in model.py.\n"
+    "- Expose the main dimensions as named parameters at the top of model.py.\n"
     "- Keep the geometry editable and the construction logical.\n\n"
-    "VALIDATION (put the numbers in validation.md)\n"
+    "SCRIPT REQUIREMENTS\n"
+    "- model.py is the only file you write. Start it with the PEP 723 header "
+    "that gives it cad's build123d integration:\n"
+    "# /// script\n"
+    "# dependencies = [\"cad[build123d]\"]\n"
+    "# ///\n"
+    "- Use build123d for the geometry (Box, Cylinder, Pos, fillet, chamfer, "
+    "boolean operators).\n"
+    "- Export the finished solid at the end: export_stl(part, \"part.stl\") "
+    "(export_step(part, \"part.step\") as well if you like).\n"
+    "- The harness runs `cad run model.py`: a script that raises an exception "
+    "or writes no part.stl scores zero.\n"
+    "- Keep the mesh reasonable: export_stl defaults are fine, no ultra-fine "
+    "tessellation.\n\n"
+    "VALIDATION (print it from the script so the run log shows it)\n"
     "- Bounding box 80 x 50 x 14 mm, Z from -3 to +11.\n"
     "- Five through-holes, exactly one connected solid, watertight, valid.\n\n"
-    "DELIVERABLES (text files only, no binary)\n"
-    "1. part.stl - ASCII STL of the finished part in mm.\n"
-    "2. model.py - the parametric source that builds it.\n"
-    "3. validation.md - bounding box, solid count, volume, topology report.\n\n"
     "Actually construct the CAD model and validate it. Do not return only a "
     "description or a rendering. Do not ask questions; if an operation is "
     "impossible, find a geometrically valid alternative without silently "
@@ -610,17 +744,18 @@ CAD_MOUNTING_PLATE_PROMPT = (
 
 CAD_MOUNTING_PLATE_TASK = SandboxTask(
     id="cad_mounting_plate",
-    kind=SandboxTaskKind.TEXT,
+    kind=SandboxTaskKind.CAD,
     title="CAD: precision mounting plate (single solid)",
     prompt=CAD_MOUNTING_PLATE_PROMPT,
     checks=[
-        SandboxCheck("part_stl_exists", "files", ["part.stl"], weight=2.0, critical=True),
-        SandboxCheck("model_script_exists", "files", ["model.py"], weight=1.0),
         SandboxCheck(
-            "validation_report",
-            "regex",
-            r"(?i)(bounding box|solid count|volume|watertight)",
-            weight=1.0,
+            "model_script_exists", "files", ["model.py"], weight=1.0, critical=True
+        ),
+        # The harness runs `cad run model.py`; a script that raises is a
+        # failed deliverable even if it left an old STL behind.
+        SandboxCheck("model_runs", "exit_code", None, weight=2.0, critical=True),
+        SandboxCheck(
+            "part_stl_exists", "files", ["part.stl"], weight=1.0, critical=True
         ),
         # Measures the real mesh: watertight alone is not enough (a plate with
         # a cylinder merely placed on it is watertight but has 2 components).
@@ -647,8 +782,141 @@ CAD_MOUNTING_PLATE_TASK = SandboxTask(
     timeout_s=600.0,
     max_output_tokens=8192,
     network_allowed=False,
-    allowed_executables=(),
-    artifacts=("part.stl", "model.py", "validation.md"),
+    allowed_executables=("cad",),
+    artifacts=("model.py", "part.stl"),
+)
+
+# --- 13.4b CAD: shovel handle grip (free design, measured shaft fit) --------
+
+
+CAD_SHOVEL_HANDLE_PROMPT = (
+    "Write a parametric build123d script that creates a functional grip "
+    "handle for a shovel or spade.\n"
+    "This is a real, usable part, not a visual illustration: it slides onto "
+    "a wooden shaft, clamps with two screws and must feel good in the hand.\n\n"
+    "FIRST THREE LINES OF model.py - exactly this, or build123d cannot be "
+    "imported:\n"
+    "# /// script\n"
+    "# dependencies = [\"cad[build123d]\"]\n"
+    "# ///\n\n"
+    "UNITS: millimeters.\n"
+    "COORDINATE SYSTEM: the shaft axis is Z, centered at X=0, Y=0. The shaft "
+    "enters from below: the socket opening is at Z=0 and the handle grows "
+    "upward (+Z).\n\n"
+    "1. SHAFT SOCKET (the fit is critical)\n"
+    "- The wooden shaft is 50 mm in diameter.\n"
+    "- The socket is a cylindrical bore centered on the Z axis, nominal "
+    "diameter 50.5 mm (a clearance fit: never smaller than 50 mm).\n"
+    "- Insertion depth: at least 100 mm of engagement measured from Z=0. The "
+    "shaft must not bottom out earlier.\n"
+    "- The wall around the shaft is at least 4 mm thick over the insertion "
+    "region.\n\n"
+    "2. SCREW HOLES\n"
+    "- Two through-holes of 5 mm diameter through the collar into the socket, "
+    "so two screws clamp the shaft.\n"
+    "- Perpendicular to the shaft axis, both inside the insertion region "
+    "(Z between 15 and 90 mm), at different heights (not one ring).\n"
+    "- A counterbore or countersink for the screw heads is welcome.\n\n"
+    "3. TOP DESIGN (free)\n"
+    "- Everything above the insertion collar is your design: a rounded knob, "
+    "a D-grip, a ring, a sculpted shape - your choice.\n"
+    "- It may be plain or a design piece: a textured grip pattern, grooves, "
+    "finger rests, a loop with a living hinge... keep it printable and "
+    "comfortable.\n"
+    "- The design must not close or block the socket.\n\n"
+    "ENGINEERING REQUIREMENTS\n"
+    "- ONE fused solid: collar and top design connected, no overlapping "
+    "bodies, no zero-thickness walls.\n"
+    "- Watertight mesh, consistent normals, no self-intersections.\n"
+    "- Printable without supports where reasonably possible.\n\n"
+    "PARAMETRIC REQUIREMENTS\n"
+    "- Expose the main dimensions as named parameters in model.py.\n"
+    "- Keep the construction logical and editable.\n\n"
+    "VALIDATION (put the numbers in validation.md)\n"
+    "- Outer bounding box and total height.\n"
+    "- Socket bore radius measured at Z=10, 30 and 50 (expected >= 25 mm).\n"
+    "- Screw hole diameter (5 mm), and the Z level and direction of each hole.\n"
+    "- Solid count (1), watertight (yes), volume.\n\n"
+    "SCRIPT REQUIREMENTS\n"
+    "- model.py is the only file you write. Start it with the PEP 723 header "
+    "that gives it cad's build123d integration:\n"
+    "# /// script\n"
+    "# dependencies = [\"cad[build123d]\"]\n"
+    "# ///\n"
+    "- Use build123d for the geometry (Cylinder, Box, Pos, fillet, chamfer, "
+    "boolean operators). Use the documented API: shapes are placed with "
+    "Pos(...) * shape or Rot(...) * shape; constructors take align/rotation, "
+    "not center/orientation, and there is no Z0 symbol.\n"
+    "- Export the finished solid at the end: export_stl(part, \"part.stl\") "
+    "(export_step(part, \"part.step\") as well if you like).\n"
+    "- The harness runs `cad run model.py`: a script that raises an exception "
+    "or writes no part.stl scores zero.\n"
+    "- Keep the mesh reasonable: export_stl defaults are fine, no ultra-fine "
+    "tessellation.\n\n"
+    "VALIDATION (print it from the script so the run log shows it)\n"
+    "- Outer bounding box and total height.\n"
+    "- Socket bore radius at Z=10, 30 and 50 (expected >= 25 mm).\n"
+    "- Screw hole diameter (5 mm), and the Z level and direction of each hole.\n"
+    "- Solid count (1), watertight (yes), volume.\n\n"
+    "Actually construct the CAD model and validate it. Do not return only a "
+    "description or a rendering. Do not ask questions; if an operation is "
+    "impossible, find a geometrically valid alternative without silently "
+    "omitting a required feature."
+)
+
+CAD_SHOVEL_HANDLE_TASK = SandboxTask(
+    id="cad_shovel_handle",
+    kind=SandboxTaskKind.CAD,
+    title="CAD: shovel handle grip (50 mm shaft socket)",
+    prompt=CAD_SHOVEL_HANDLE_PROMPT,
+    checks=[
+        SandboxCheck(
+            "model_script_exists", "files", ["model.py"], weight=1.0, critical=True
+        ),
+        # The harness runs `cad run model.py`; a script that raises is a
+        # failed deliverable even if it left an old STL behind.
+        SandboxCheck("model_runs", "exit_code", None, weight=2.0, critical=True),
+        SandboxCheck(
+            "part_stl_exists", "files", ["part.stl"], weight=1.0, critical=True
+        ),
+        # The outer design is free, so only the structural facts are fixed:
+        # one watertight solid that starts at the socket mouth and is a real
+        # handle-sized part.
+        SandboxCheck(
+            "stl_geometry",
+            "custom",
+            {
+                "solids": 1,
+                "watertight": True,
+                "min_volume": 80_000,
+                "max_volume": 3_500_000,
+                "z_min": -1.0,
+                "z_max": 400.0,
+            },
+            weight=3.0,
+            critical=True,
+            hint="Export one fused, watertight solid with the socket opening "
+            "at Z=0.",
+        ),
+        # The shaft fit is the functional requirement: cast rays from the
+        # axis at three depths and require a bore radius of at least 25 mm
+        # with a real wall around it.
+        SandboxCheck(
+            "shaft_bore",
+            "custom",
+            {"z": [10, 30, 50], "min_radius": 25.0, "min_wall": 3.0},
+            weight=4.0,
+            critical=True,
+            hint="The 50 mm shaft must fit 100 mm deep: bore radius >= 25 mm "
+            "at Z=10, 30 and 50, centered on the Z axis.",
+        ),
+    ],
+    max_repair_attempts=1,
+    timeout_s=600.0,
+    max_output_tokens=8192,
+    network_allowed=False,
+    allowed_executables=("cad",),
+    artifacts=("model.py", "part.stl"),
 )
 
 #: Closed-source research package: primary, technical, outdated, conflicting
@@ -742,6 +1010,39 @@ PP..##..##..
 ##..##..##..
 ............"""
 
+BLENDER_CITY_MCP_PROMPT = (
+    "Using MCP tool calls, build a dense low-poly city in the live Blender "
+    "scene from the map excerpt below. Each character is one 4 m cell and the "
+    "grid is 12 x 12 cells.\n\n"
+    "MAP (rows top to bottom):\n"
+    + CITY_MAP_LAYOUT
+    + "\n\n"
+    "Legend: '#' is a city block that must contain 2-4 separate buildings, "
+    "'.' is a street (keep it clear of buildings, 2 cells wide), '~' is a "
+    "river running across the city, 'P' is a park with trees.\n\n"
+    "Requirements:\n"
+    "- Build the entire grid, not a subset: at least 60 buildings total.\n"
+    "- Every building is a mesh object with real geometry (a scaled cube, a\n"
+    "  cylinder, a prism) and a material. Creating a collection named\n"
+    "  'Buildings' is not a building: an empty collection adds nothing.\n"
+    "- Scale: one cell is 4 m. The whole city is about 48 x 48 m. Ordinary\n"
+    "  buildings are 4-8 m wide and 8-24 m tall; nothing may be taller than\n"
+    "  40 m or wider than 12 m.\n"
+    "- Streets are flat strips on the ground (height 0.1-0.2 m), never cubes.\n"
+    "- Vary the heights: ordinary buildings 2-8 floors, at least 3 landmark "
+    "towers of 20 m or more, so the skyline is not flat.\n"
+    "- The park needs at least 4 trees (trunk plus foliage).\n"
+    "- The river must be a separate flat mesh, not a hole in the ground.\n"
+    "- One ground plane under everything, streets visible as lighter strips.\n"
+    "- A sun light and one camera framing the city from above at an angle.\n"
+    "- Give the scene and the main collections clear names.\n"
+    "- Before finish, check [HARNESS SCENE]: if meshes < 60, there is no\n"
+    "  camera or light, or camera_sees is 0, keep building instead of finishing.\n\n"
+    "Work iteratively: create the ground and streets, then blocks, then "
+    "landmarks, park and river, then the camera and light. Inspect the scene "
+    "and fix gaps or missing pieces before you finish."
+)
+
 BLENDER_CITY_TASK = SandboxTask(
     id="blender_city",
     kind=SandboxTaskKind.BLENDER,
@@ -814,6 +1115,8 @@ BLENDER_CITY_TASK = SandboxTask(
         "starting with ```python and ending with ```. Do not include any other "
         "text."
     ),
+    mcp_prompt=BLENDER_CITY_MCP_PROMPT,
+    blender_mode="mcp",
     checks=[
         SandboxCheck("script_defines_scene", "regex", r"(bpy\.ops\.mesh|primitive_cube|primitive_plane)", weight=2.0, critical=True),
         SandboxCheck("has_buildings", "regex", r"(building|tower|block)", weight=1.5),
@@ -833,9 +1136,13 @@ BLENDER_CITY_TASK = SandboxTask(
         SandboxCheck("city_mesh_count", "custom", None, weight=2.0, critical=True),
         SandboxCheck("city_height_variety", "custom", None, weight=1.5),
         SandboxCheck("city_footprint", "custom", None, weight=1.0),
+        # A structurally valid .blend can still point the camera away from the
+        # scene; project the mesh bounds to catch the cause without a render.
+        SandboxCheck("camera_frames_scene", "custom", None, weight=1.5),
         # A structurally valid .blend can still render an empty flat frame;
-        # the harness render is checked for real pixel content.
-        SandboxCheck("harness_preview_content", "custom", None, weight=1.5),
+        # the harness render is checked for real pixel content, and an empty
+        # frame fails the task rather than earning "preview OK".
+        SandboxCheck("harness_preview_content", "custom", None, weight=1.5, critical=True),
     ],
     max_repair_attempts=1,
     timeout_s=600.0,
@@ -1517,6 +1824,7 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
             VISION_DESCRIBE_TASK,
         MULTILINGUAL_TASK,
         CAD_MOUNTING_PLATE_TASK,
+        CAD_SHOVEL_HANDLE_TASK,
         BLENDER_PRODUCT_TASK,
     )
 }
@@ -2159,7 +2467,7 @@ def score_attempt(
                 ok, detail = False, "no .stl artifact"
             else:
                 with tempfile.NamedTemporaryFile(
-                    "w", suffix=".stl", delete=False, encoding="utf-8"
+                    "w", suffix=".stl", delete=False, encoding="latin-1", newline=""
                 ) as handle:
                     handle.write(files[target])
                     temp_path = Path(handle.name)
@@ -2198,6 +2506,81 @@ def score_attempt(
                         problems.append(f"z_max {stats.bbox_max[2]:.2f}")
                     ok = not problems
                     detail = stats.detail() + (
+                        "; " + "; ".join(problems) if problems else ""
+                    )
+                    # Informational 100-point breakdown: it never changes the
+                    # pass/fail verdict, it explains it.
+                    try:
+                        from lm_optimizer.services.stl_quality import score_stl
+
+                        quality, notes = score_stl(stats, spec)
+                        detail += f" | quality {quality}/100"
+                        if notes:
+                            detail += " (" + "; ".join(notes)[:220] + ")"
+                    except Exception:  # noqa: BLE001 - the score is informational
+                        pass
+                except Exception as exc:  # noqa: BLE001 - a bad mesh is a failed check
+                    ok, detail = False, f"cannot measure STL: {exc}"[:200]
+                finally:
+                    try:
+                        temp_path.unlink()
+                    except OSError:
+                        pass
+        elif check.name == "shaft_bore":
+            # A handle must actually take the shaft: measure the radial
+            # clearance from the axis instead of trusting the model's report.
+            import tempfile
+
+            from lm_optimizer.services.stl_check import bore_clearance
+
+            spec = check.value if isinstance(check.value, dict) else {}
+            target = next(
+                (name for name in files if name.lower().endswith(".stl")), None
+            )
+            if not target:
+                ok, detail = False, "no .stl artifact"
+            else:
+                with tempfile.NamedTemporaryFile(
+                    "w", suffix=".stl", delete=False, encoding="latin-1", newline=""
+                ) as handle:
+                    handle.write(files[target])
+                    temp_path = Path(handle.name)
+                try:
+                    levels = [float(z) for z in spec.get("z", [10, 30, 50])]
+                    axis = spec.get("axis", [0, 0])
+                    clearance = bore_clearance(
+                        temp_path,
+                        levels,
+                        axis=(float(axis[0]), float(axis[1])),
+                    )
+                    min_radius = float(spec.get("min_radius", 25.0))
+                    min_wall = float(spec.get("min_wall", 3.0))
+                    problems = []
+                    for z, measured in clearance.items():
+                        nearest = measured["nearest"]
+                        wall = measured["wall"]
+                        if measured["inside"]:
+                            problems.append(
+                                f"z={z:g}: the axis is inside solid material (no socket)"
+                            )
+                            continue
+                        if nearest is None:
+                            problems.append(f"z={z:g}: no material around the axis")
+                            continue
+                        if nearest < min_radius:
+                            problems.append(
+                                f"z={z:g}: bore radius {nearest:.1f} < {min_radius:g}"
+                            )
+                        if wall is None or wall < min_wall:
+                            problems.append(
+                                f"z={z:g}: wall too thin ({wall})"
+                            )
+                    ok = not problems
+                    radii = ", ".join(
+                        f"z={z:g}:{m['nearest'] if m['nearest'] is None else round(m['nearest'], 1)}"
+                        for z, m in clearance.items()
+                    )
+                    detail = f"bore radii [{radii}]" + (
                         "; " + "; ".join(problems) if problems else ""
                     )
                 except Exception as exc:  # noqa: BLE001 - a bad mesh is a failed check
@@ -2286,6 +2669,16 @@ class SandboxResult:
     error: str = ""
     #: Absolute path to a collected .blend file, when the task produced one.
     blend_file: str = ""
+    #: Blender only: which backend drove Blender ("mcp" or "script").
+    execution_backend: str = ""
+    #: Blender MCP only: connection outcome (connected / BACKEND_UNAVAILABLE...).
+    backend_connection_status: str = ""
+    #: Blender MCP only: model tool calls, errors and harness render time.
+    tool_call_count: int = 0
+    tool_call_errors: int = 0
+    render_s: float | None = None
+    #: Per-check results from the independent validator.
+    validation_results: dict[str, Any] = field(default_factory=dict)
     #: Decode/prefill speed and model load time for the latest attempt.
     generation_tok_s: float | None = None
     prefill_tok_s: float | None = None
@@ -2366,4 +2759,10 @@ class SandboxResult:
             "critical_failures": list(self.critical_failures),
             "error": self.error,
             "blend_file": self.blend_file,
+            "execution_backend": self.execution_backend,
+            "backend_connection_status": self.backend_connection_status,
+            "tool_call_count": self.tool_call_count,
+            "tool_call_errors": self.tool_call_errors,
+            "render_s": self.render_s,
+            "validation_results": self.validation_results,
         }

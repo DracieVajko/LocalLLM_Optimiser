@@ -145,3 +145,55 @@ def test_image_endpoint_rejects_traversal(tmp_path, monkeypatch):
         "/api/sandbox/image", params={"file_path": "../secret.png"}
     )
     assert response.status_code == 403
+
+
+def _ascii_stl(triangles) -> str:
+    lines = ["solid part"]
+    for tri in triangles:
+        lines += ["  facet normal 0 0 0", "    outer loop"]
+        lines += [f"      vertex {x} {y} {z}" for x, y, z in tri]
+        lines += ["    endloop", "  endfacet"]
+    lines.append("endsolid part")
+    return "\n".join(lines)
+
+
+_TETRAHEDRON = [
+    [(0, 0, 0), (0, 10, 0), (10, 0, 0)],
+    [(0, 0, 0), (10, 0, 0), (0, 0, 10)],
+    [(0, 0, 0), (0, 0, 10), (0, 10, 0)],
+    [(10, 0, 0), (0, 10, 0), (0, 0, 10)],
+]
+
+
+def test_stl_artifact_is_served_as_a_3d_html_preview(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "results" / "sandbox" / "cad" / "run" / "part.stl"
+    target.parent.mkdir(parents=True)
+    target.write_text(_ascii_stl(_TETRAHEDRON), encoding="utf-8")
+
+    response = TestClient(app).get(
+        "/api/sandbox/files", params={"file_path": "cad/run/part.stl"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/html")
+    # An SVG of the real triangles, not the raw STL text.
+    assert response.text.count("<polygon") == 4
+    assert "watertight" in response.text
+    assert "triangles <b>4</b>" in response.text
+    assert "<pre>" not in response.text
+
+
+def test_unreadable_stl_falls_back_to_the_text_viewer(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "results" / "sandbox" / "cad" / "run" / "broken.stl"
+    target.parent.mkdir(parents=True)
+    target.write_text("not an stl", encoding="utf-8")
+
+    response = TestClient(app).get(
+        "/api/sandbox/files", params={"file_path": "cad/run/broken.stl"}
+    )
+
+    assert response.status_code == 200
+    assert "<pre>" in response.text
+    assert "not an stl" in response.text

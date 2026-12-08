@@ -877,7 +877,7 @@ body.has-compare .content { padding-bottom: 120px; }
 
 </style>
       <link rel="stylesheet" href="/static/css/workspace-components.css" />
-      <script src="/static/js/reference-api.js?v=43"></script>
+      <script src="/static/js/reference-api.js?v=44"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1014,6 +1014,7 @@ body.has-compare .content { padding-bottom: 120px; }
         <p class="snapshot-note">This starts a real sandbox task through <code>/api/lab/sandbox-run</code>. Progress and the final score come from the backend; nothing is simulated.</p>
         <label class="field"><span>Model</span><select id="nr-model"></select></label>
         <label class="field"><span>Sandbox task</span><select id="nr-task"></select></label>
+        <label class="field" id="nr-blender-field" hidden><span>Blender backend — MCP drives the live session, script runs the model's Python</span><select id="nr-blender-mode"><option value="mcp">MCP — live Blender session (default)</option><option value="script">Script — Blender CLI runs the model's Python</option></select></label>
         <label class="field"><span>Reasoning — on/off, strength, or any server value</span><input type="text" id="nr-reasoning" list="reasoning-levels" value="off" placeholder="off / low / medium / high / xhigh / default" /><datalist id="reasoning-levels"><option value="off"></option><option value="on"></option><option value="low"></option><option value="medium"></option><option value="high"></option><option value="xhigh"></option><option value="default"></option></datalist></label>
       </div>
       <div class="modal-foot">
@@ -1916,6 +1917,9 @@ body.has-compare .content { padding-bottom: 120px; }
         <div><span>Context</span><b>${fmtContext(r.contextSize)} tokens</b></div><div><span>Fill</span><b>${num(r.contextFill, 0)}%</b></div><div><span>Separate thinking</span><b>${r.thinkingChars == null ? '—' : (r.thinkingChars ? num(r.thinkingChars, 0) + ' chars' : 'none')}</b></div><div><span>Load</span><b>${fmtSeconds(r.loadMs)}</b></div><div><span>Generation</span><b>${fmtSeconds(r.generateMs)}</b></div><div><span>Test duration</span><b>${fmtSeconds(r.latencyMs)}</b></div>
         <div><span>Thinking</span><b>${r.thinkingEnabled ? 'On · ' + esc(r.thinkingEffort || 'medium') : 'Off'}</b></div>
         <div><span>When</span><b>${fmtDate(r.createdAt)} ${fmtTime(r.createdAt)}</b></div><div><span>Tokens</span><b>${r.promptTokens == null && r.completionTokens == null ? 'not recorded' : num(r.promptTokens, 0) + ' / ' + num(r.completionTokens, 0)}</b></div>
+        ${r.backendConnectionStatus ? `<div><span>Blender backend</span><b>${esc(String((r.config && r.config.executionBackend) || 'mcp').toUpperCase())} · ${esc(r.backendConnectionStatus)}</b></div>` : ''}
+        ${r.toolCallCount != null ? `<div><span>MCP tool calls</span><b>${num(r.toolCallCount, 0)}${r.toolCallErrors ? ' · ' + num(r.toolCallErrors, 0) + ' error' + (r.toolCallErrors === 1 ? '' : 's') : ''}</b></div>` : ''}
+        ${r.renderMs != null ? `<div><span>Harness render</span><b>${fmtSeconds(r.renderMs)}</b></div>` : ''}
       </div>
       <details class="config-details"><summary>Configuration used for this run</summary><div class="config-grid">${Object.entries(r.config || {}).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div></details>
       <div style="display:grid;gap:var(--space-4)"><div><div class="section-row"><h3 style="font-size:var(--text-sm);margin:0">Prompt</h3><button class="btn btn-secondary btn-sm" type="button" data-action="open-prompt" data-id="${esc(r.id)}">${icon('eye')} View prompt</button></div><p class="snapshot-note">${esc((r.prompt || '(no prompt recorded)').slice(0, 160))}${(r.prompt || '').length > 160 ? '…' : ''}</p></div>
@@ -3104,8 +3108,15 @@ body.has-compare .content { padding-bottom: 120px; }
         ? tasks.map((t) => `<option value="${esc(t.id)}">${esc(t.title || t.id)}</option>`).join('')
         : '<option value="">No sandbox tasks available for this model</option>';
       if (selectedTask && tasks.some((t) => t.id === selectedTask)) taskSel.value = selectedTask;
+      syncBlenderMode();
+    }
+    function syncBlenderMode() {
+      const taskInfo = (window.__REF_SANDBOX_TASKS || []).find((t) => t.id === taskSel.value);
+      const field = $('#nr-blender-field');
+      if (field) field.hidden = !(taskInfo && taskInfo.kind === 'blender');
     }
     modelSel.onchange = () => renderTaskOptions();
+    taskSel.onchange = syncBlenderMode;
     renderTaskOptions(preselect.task);
     $('#new-run-dialog').showModal();
   }
@@ -3156,9 +3167,12 @@ body.has-compare .content { padding-bottom: 120px; }
       return;
     }
     const reasoning = ($('#nr-reasoning').value || 'off').trim();
+    const blenderMode = taskInfo && taskInfo.kind === 'blender'
+      ? ($('#nr-blender-mode').value || 'mcp')
+      : '';
     const btn = $('#nr-submit');
     btn.disabled = true; btn.textContent = 'Starting…';
-    const started = await window.__REF_START_SANDBOX_RUN(task, model, reasoning);
+    const started = await window.__REF_START_SANDBOX_RUN(task, model, reasoning, null, blenderMode);
     btn.disabled = false; btn.textContent = 'Start run';
     if (!started || !started.job_id) { toast('Could not start the run — backend error', true); return; }
     $('#new-run-dialog').close();

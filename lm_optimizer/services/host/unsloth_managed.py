@@ -18,6 +18,7 @@ UNKNOWN instead of claiming a MATCH.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -27,6 +28,7 @@ from pathlib import Path
 import httpx
 
 from lm_optimizer.logging_config import get_logger
+from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.host.lm_studio import LoadModelResult
 from lm_optimizer.services.host.unsloth import UNSLOTH_DEFAULT_URL, UnslothClient
 
@@ -114,6 +116,9 @@ class UnslothManagedClient(UnslothClient):
         self._log_handle = None
         self._managed_model = ""
         self._managed_port: int | None = None
+        #: Exact command of the last managed server, for the run manifest.
+        self.launch_command: list[str] = []
+        self.manifest_path: Path | None = None
 
     async def connect(self, echo_probe: bool = True) -> None:
         """No server is required up front: one starts per load."""
@@ -200,6 +205,26 @@ class UnslothManagedClient(UnslothClient):
         self._managed_model = model_id
         self._managed_port = port
         self._set_base_url(f"http://127.0.0.1:{port}")
+        self.launch_command = list(command)
+        self.manifest_path = self._log_path.with_suffix(".manifest.json")
+        try:
+            self.manifest_path.write_text(
+                json.dumps(
+                    {
+                        "backend": "unsloth-managed",
+                        "model": model_id,
+                        "port": port,
+                        "cli": self.cli,
+                        "command": command,
+                        "tools_enabled": False,
+                        "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            log_best_effort("could not write the Unsloth launch manifest", exc)
         served = await self._wait_ready(port, started + self.start_timeout_s)
         if not served:
             error = (

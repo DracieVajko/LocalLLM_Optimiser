@@ -446,7 +446,12 @@ def collect_blend(
 
 
 def read_workdir_files(workdir: Path, limit: int = 50) -> dict[str, str]:
-    """Read the text files the model produced (best effort, size limited)."""
+    """Read the text files the model produced (best effort, size limited).
+
+    ``.stl`` files are decoded as latin-1: it maps bytes 1:1 to code points, so
+    a binary STL survives the text round trip in the checks (a UTF-8 decode
+    with replacement characters destroys it). ASCII STL is unaffected.
+    """
     out: dict[str, str] = {}
     if not workdir.exists():
         return out
@@ -461,7 +466,10 @@ def read_workdir_files(workdir: Path, limit: int = 50) -> dict[str, str]:
                 continue
             # POSIX-style relative paths so reports are platform independent.
             rel = path.relative_to(workdir).as_posix()
-            out[rel] = path.read_text(encoding="utf-8", errors="replace")
+            if path.suffix.lower() == ".stl":
+                out[rel] = path.read_bytes().decode("latin-1")
+            else:
+                out[rel] = path.read_text(encoding="utf-8", errors="replace")
         except Exception:  # noqa: BLE001
             continue
         count += 1
@@ -569,6 +577,12 @@ class SandboxRunner:
     model: str = ""
     #: Write debug.json with per-attempt timings and raw command output.
     debug: bool = True
+    #: Blender: "mcp" (drive the live BlenderMCP session) or "script" (run the
+    #: model's Python through the Blender CLI). Empty -> task.blender_mode.
+    blender_mode: str = ""
+    #: Optional BlenderMCP socket overrides (else env / 127.0.0.1:9876).
+    mcp_host: str = ""
+    mcp_port: int | None = None
 
     def _scoring_files(self, files: dict[str, str]) -> dict[str, str]:
         """Keep only the task's declared artifacts for the text checks.
@@ -600,6 +614,9 @@ class SandboxRunner:
         later ones get the evidence-only repair feedback. Async generators
         are awaited - the CLI talks to LM Studio through an async client.
         """
+        mode = (self.blender_mode or self.task.blender_mode or "mcp").strip().lower()
+        if self.task.kind.value == "blender" and mode == "mcp":
+            return await self._run_blender_mcp(generate)
         result = SandboxResult(task_id=self.task.id)
         feedback = ""
         debug_attempts: list[dict] = []
@@ -737,7 +754,7 @@ class SandboxRunner:
                     artifact=artifact_name,
                 )
                 break
-            if self.task.kind.value == "blender":
+            if self.task.kind.value in ("blender", "cad"):
                 # A repair attempt must be judged on its own output, not on
                 # artifacts left behind by an earlier attempt.
                 self._clear_generated_outputs()
@@ -823,20 +840,15 @@ class SandboxRunner:
                 except Exception as e:  # noqa: BLE001
                     logger.warning("Web validation failed", error=str(e)[:160])
 
-            # Blender tasks: run the produced script with blender, then
-            # validate the resulting .blend file is a real binary.
             if self.task.kind.value == "blender":
-                blend_path = self.workdir / "scene.blend"
-                frame_dir = self.workdir / "frames"
                 if self.command:
-                    # ``execution`` above already ran the command exactly once.
-                    exec_result = execution
+                    blend_exec = execution
                 else:
                     # No blender executable on this host: an empty command
                     # must never read as a successful run. The whole attempt is
                     # "not measured" (not a 0.00 quality result) because the
                     # host cannot execute the artifact.
-                    exec_result = ExecutionResult(
+                    blend_exec = ExecutionResult(
                         ok=False,
                         exit_code=None,
                         stdout="",
@@ -852,161 +864,7 @@ class SandboxRunner:
                         "blender executable not found; install Blender "
                         "or set BLENDER_PATH"
                     )
-                blend_detail = (
-                    f"exit={exec_result.exit_code} stderr={exec_result.stderr[:200]}"
-                )
-                if not exec_result.ok and exec_result.error:
-                    blend_detail = f"exit={exec_result.exit_code} {exec_result.error}"
-                custom["blend_runs"] = (exec_result.ok, blend_detail)
-                try:
-                    (self.workdir / "blender.log").write_text(
-                        f"exit={exec_result.exit_code}\n"
-                        f"--- stdout ---\n{exec_result.stdout}\n"
-                        f"--- stderr ---\n{exec_result.stderr}"
-                        + (
-                            f"\n--- error ---\n{exec_result.error}"
-                            if exec_result.error
-                            else ""
-                        ),
-                        encoding="utf-8",
-                        errors="replace",
-                    )
-                except OSError as exc:
-                    log_best_effort("best-effort operation failed", exc)
-                harness_preview: Path | None = None
-                if blend_path.exists() and blend_path.is_file():
-                    data = blend_path.read_bytes()
-                    custom["blend_is_binary"] = (
-                        looks_like_blend(data),
-                        f"size={len(data)} magic={data[:7]!r}",
-                    )
-                    custom["blend_min_size"] = (
-                        len(data) > 16_384,
-                        f"size={len(data)} (>16KB)",
-                    )
-                    # Harness-side render for scoring: if the script did not
-                    # produce a preview.png, render one from the produced .blend
-                    # so the pixel check can still judge the scene visually.
-                    preview_path = self.workdir / "preview.png"
-                    if not preview_path.exists() and looks_like_blend(data):
-                        from lm_optimizer.services.blender_locate import find_blender
-
-                        exe = find_blender()
-                        if exe:
-                            try:
-                                import subprocess
-
-                                # Blender appends the frame number, so render to
-                                # a prefix and pick up the produced file.
-                                prefix = self.workdir / "harness_preview_"
-                                subprocess.run(
-                                    [
-                                        exe,
-                                        str(blend_path),
-                                        "--background",
-                                        "--render-output",
-                                        str(prefix),
-                                        "--render-frame",
-                                        "1",
-                                    ],
-                                    capture_output=True,
-                                    text=True,
-                                    timeout=120,
-                                )
-                                produced = sorted(
-                                    self.workdir.glob("harness_preview_*.png")
-                                )
-                                harness_preview = produced[-1] if produced else None
-                            except Exception:  # noqa: BLE001
-                                pass
-                    needs_stats = any(
-                        check.name
-                        in (
-                            "blend_has_camera",
-                            "blend_has_light",
-                            "city_mesh_count",
-                            "city_height_variety",
-                            "city_footprint",
-                            "product_mesh_count",
-                            "product_materials",
-                            "product_collections",
-                        )
-                        for check in self.task.checks
-                    )
-                    if needs_stats and looks_like_blend(data):
-                        from lm_optimizer.services.blend_inspect import inspect_blend
-
-                        stats = inspect_blend(blend_path)
-                        custom["blend_has_camera"] = (
-                            stats.cameras >= 1,
-                            f"cameras={stats.cameras}",
-                        )
-                        custom["blend_has_light"] = (
-                            stats.lights >= 1,
-                            f"lights={stats.lights}",
-                        )
-                        custom["city_mesh_count"] = (
-                            stats.meshes >= 60,
-                            f"meshes={stats.meshes} (min 60), vertices={stats.vertices}",
-                        )
-                        custom["city_height_variety"] = (
-                            stats.tall_objects >= 3 and stats.height_max >= 15,
-                            f"tall(>=15m)={stats.tall_objects}, max={stats.height_max}m",
-                        )
-                        custom["city_footprint"] = (
-                            max(stats.size) >= 40,
-                            f"size={stats.size}",
-                        )
-                        wanted = {check.name for check in self.task.checks}
-                        if "product_mesh_count" in wanted:
-                            custom["product_mesh_count"] = (
-                                stats.meshes >= 8,
-                                f"meshes={stats.meshes} (min 8)",
-                            )
-                        if "product_materials" in wanted:
-                            custom["product_materials"] = (
-                                stats.materials >= 3,
-                                f"materials={stats.materials} (min 3)",
-                            )
-                        if "product_collections" in wanted:
-                            custom["product_collections"] = (
-                                len(stats.collections) >= 2,
-                                f"collections={len(stats.collections)} "
-                                f"(min 2): {', '.join(stats.collections)[:120]}",
-                            )
-                else:
-                    custom["blend_is_binary"] = (
-                        False,
-                        f"scene.blend not created (size={blend_path.stat().st_size if blend_path.exists() else 0})",
-                    )
-                    custom["blend_min_size"] = (False, "no .blend file")
-                if frame_dir.exists() and frame_dir.is_dir():
-                    png_count = len(list(frame_dir.glob("*.png")))
-                    custom["frames_rendered"] = (
-                        png_count > 0,
-                        f"{png_count} frame(s) rendered",
-                    )
-                else:
-                    custom["frames_rendered"] = (
-                        False,
-                        "no frames directory",
-                    )
-                preview_path = self.workdir / "preview.png"
-                candidates = [
-                    p for p in (preview_path, harness_preview) if p and p.is_file()
-                ]
-                if candidates:
-                    # Prefer the model's own preview, else the harness render.
-                    best = max(candidates, key=lambda p: p.stat().st_size)
-                    custom["harness_preview_content"] = judge_preview(best)
-                else:
-                    custom["harness_preview_content"] = (False, "no preview.png")
-                # Merge execution result into score too
-                if not exec_result.ok:
-                    custom["blender_command_failed"] = (
-                        False,
-                        f"blender exited {exec_result.exit_code}: {exec_result.stderr[:200]}",
-                    )
+                custom.update(self._blender_validation(blend_exec))
             score, failing, critical = score_attempt(
                 self.task,
                 files,
@@ -1134,6 +992,344 @@ class SandboxRunner:
                 log_best_effort("best-effort operation failed", exc)
         return result
 
+    async def _run_blender_mcp(self, generate) -> SandboxResult:
+        """Drive a live Blender session through MCP, then validate the scene.
+
+        The model issues JSON tool calls; the harness executes them through the
+        BlenderMCP socket. If the bridge is unavailable the run is
+        ``not_measured`` with a ``BACKEND_UNAVAILABLE`` status - Python is never
+        run silently in its place.
+        """
+        from lm_optimizer.services.blender_mcp_agent import run_mcp_session
+
+        result = SandboxResult(task_id=self.task.id)
+        result.execution_backend = "mcp"
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        session = await run_mcp_session(
+            generate=generate,
+            workdir=self.workdir,
+            max_turns=int(getattr(self.task, "mcp_max_turns", 20) or 20),
+            timeout_s=self.policy.timeout_s,
+            host=self.mcp_host,
+            port=self.mcp_port,
+        )
+        result.backend_connection_status = session.connection_status
+        result.tool_call_count = session.tool_call_count
+        result.tool_call_errors = session.tool_call_errors
+        result.render_s = round(session.render_s, 2)
+        result.generate_s = round(session.generate_s, 2)
+        result.thinking_chars = len(session.thinking)
+        stats = session.stats or {}
+        if stats.get("tokens_per_second") is not None:
+            result.generation_tok_s = float(stats["tokens_per_second"])
+        if stats.get("input_tokens") is not None:
+            result.prompt_tokens = int(stats["input_tokens"])
+        if stats.get("total_output_tokens") is not None:
+            result.completion_tokens = int(stats["total_output_tokens"])
+        if stats.get("time_to_first_token_seconds") is not None:
+            result.ttft_s = float(stats["time_to_first_token_seconds"])
+
+        self._write_text_sidecars(
+            GeneratedText(session.output, thinking=session.thinking, stats=stats),
+            0,
+        )
+        try:
+            (self.workdir / "mcp_calls.jsonl").write_text(
+                "\n".join(
+                    json.dumps(call.as_dict(), ensure_ascii=False)
+                    for call in session.tool_calls
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            log_best_effort("could not write MCP call log", exc)
+
+        if not session.connected:
+            result.status = "not_measured"
+            result.error = session.error or session.connection_status
+            result.final_score = 0.0
+            result.penalized_score = 0.0
+            self._write_mcp_debug(result, session.as_dict())
+            return result
+
+        files = self._scoring_files(read_workdir_files(self.workdir))
+        custom = dict(self.custom_checks or {})
+        execution = ExecutionResult(
+            ok=session.save_ok,
+            exit_code=0 if session.save_ok else 1,
+            stdout=(session.output or "")[:4000],
+            stderr=session.error or "",
+            duration_s=session.render_s,
+            error=session.error if not session.save_ok else "",
+        )
+        custom.update(self._blender_validation(execution))
+        result.validation_results = {
+            name: {"passed": passed, "detail": detail}
+            for name, (passed, detail) in custom.items()
+        }
+        score, failing, critical = score_attempt(
+            self.task,
+            files,
+            stdout=execution.stdout,
+            stderr=execution.stderr,
+            exit_code=execution.exit_code,
+            custom_results=custom or None,
+        )
+        passed = not failing and execution.ok
+        if passed and critical:
+            logger.error(
+                "passed with critical failures - clearing",
+                task=self.task.id,
+                model=self.model,
+                critical=critical,
+            )
+            critical = []
+        if score >= 0.999 and critical:
+            passed = False
+            score = min(score, 0.99)
+
+        ttft = stats.get("time_to_first_token_seconds")
+        input_tokens = stats.get("input_tokens")
+        prefill = (
+            float(input_tokens) / float(ttft) if input_tokens and ttft else None
+        )
+        record = RepairAttempt(
+            attempt=0,
+            output=(session.output or "")[:4000],
+            exit_code=execution.exit_code,
+            passed=passed,
+            score=score,
+            error=execution.error
+            or (
+                "; ".join(f"{c.name} ({c.detail})" for c in failing)[:300]
+                if failing
+                else ""
+            ),
+            duration_s=session.generate_s + session.render_s,
+            generation_tok_s=(
+                float(stats["tokens_per_second"])
+                if stats.get("tokens_per_second") is not None
+                else None
+            ),
+            prefill_tok_s=prefill,
+            generate_s=round(session.generate_s, 2),
+            ttft_s=float(ttft) if ttft is not None else None,
+            prompt_tokens=int(input_tokens) if input_tokens is not None else None,
+            completion_tokens=(
+                int(stats["total_output_tokens"])
+                if stats.get("total_output_tokens") is not None
+                else None
+            ),
+            thinking_chars=len(session.thinking),
+            failing_checks=[c.name for c in failing],
+        )
+        result.attempts.append(record)
+        result.first_pass_success = passed
+        result.final_success = passed
+        result.final_score = score
+        result.penalized_score = score
+        result.repair_count = 0
+        result.critical_failures = [c.name for c in critical]
+        if not session.save_ok:
+            result.status = "not_measured"
+            result.final_success = False
+            result.error = (
+                session.error or "MCP session produced no scene.blend"
+            )
+        result.artifacts = sorted(read_workdir_files(self.workdir).keys())
+        result.blend_file = collect_blend(self.workdir, self.model, self.task.id)
+        self._write_mcp_debug(result, session.as_dict())
+        logger.info(
+            "blender mcp attempt scored",
+            task=self.task.id,
+            model=self.model,
+            score=score,
+            passed=passed,
+            tool_calls=result.tool_call_count,
+            errors=result.tool_call_errors,
+        )
+        return result
+
+    def _write_mcp_debug(self, result: SandboxResult, session: dict) -> None:
+        if not self.debug:
+            return
+        try:
+            (self.workdir / "debug.json").write_text(
+                json.dumps(
+                    {
+                        "task": self.task.id,
+                        "model": self.model,
+                        "execution_backend": "mcp",
+                        "mcp": session,
+                        "final": result.as_dict(),
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            log_best_effort("best-effort operation failed", exc)
+
+    def _blender_validation(
+        self, exec_result: ExecutionResult
+    ) -> dict[str, tuple[bool, str]]:
+        """Run the Blender checks on the .blend produced by any backend.
+
+        Shared by the Python-script backend (which ran the model's script)
+        and the MCP backend (which drove the live Blender session). The
+        validator is independent of how the scene was built.
+        """
+        custom: dict[str, tuple[bool, str]] = {}
+        if self.task.kind.value == "blender":
+            blend_path = self.workdir / "scene.blend"
+            frame_dir = self.workdir / "frames"
+            blend_detail = (
+                f"exit={exec_result.exit_code} stderr={exec_result.stderr[:200]}"
+            )
+            if not exec_result.ok and exec_result.error:
+                blend_detail = f"exit={exec_result.exit_code} {exec_result.error}"
+            custom["blend_runs"] = (exec_result.ok, blend_detail)
+            try:
+                (self.workdir / "blender.log").write_text(
+                    f"exit={exec_result.exit_code}\n"
+                    f"--- stdout ---\n{exec_result.stdout}\n"
+                    f"--- stderr ---\n{exec_result.stderr}"
+                    + (
+                        f"\n--- error ---\n{exec_result.error}"
+                        if exec_result.error
+                        else ""
+                    ),
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            except OSError as exc:
+                log_best_effort("best-effort operation failed", exc)
+            harness_preview: Path | None = None
+            if blend_path.exists() and blend_path.is_file():
+                data = blend_path.read_bytes()
+                custom["blend_is_binary"] = (
+                    looks_like_blend(data),
+                    f"size={len(data)} magic={data[:7]!r}",
+                )
+                custom["blend_min_size"] = (
+                    len(data) > 16_384,
+                    f"size={len(data)} (>16KB)",
+                )
+                # Harness-side render for scoring: render the saved .blend with
+                # fixed settings so the pixel gate compares like with like.
+                # The model's own preview.png is kept as an artifact but never
+                # gates the score - a hand-picked still could hide an empty
+                # scene.
+                preview_path = self.workdir / "preview.png"
+                if looks_like_blend(data):
+                    from lm_optimizer.services.blender_render import render_blend
+
+                    outcome = render_blend(
+                        blend_path, self.workdir / "harness_preview.png"
+                    )
+                    harness_preview = outcome.path if outcome.ok else None
+                needs_stats = any(
+                    check.name
+                    in (
+                        "blend_has_camera",
+                        "blend_has_light",
+                        "city_mesh_count",
+                        "city_height_variety",
+                        "city_footprint",
+                        "camera_frames_scene",
+                        "product_mesh_count",
+                        "product_materials",
+                        "product_collections",
+                    )
+                    for check in self.task.checks
+                )
+                if needs_stats and looks_like_blend(data):
+                    from lm_optimizer.services.blend_inspect import inspect_blend
+
+                    stats = inspect_blend(blend_path)
+                    custom["blend_has_camera"] = (
+                        stats.cameras >= 1,
+                        f"cameras={stats.cameras}",
+                    )
+                    custom["blend_has_light"] = (
+                        stats.lights >= 1,
+                        f"lights={stats.lights}",
+                    )
+                    custom["city_mesh_count"] = (
+                        stats.meshes >= 60,
+                        f"meshes={stats.meshes} (min 60), vertices={stats.vertices}",
+                    )
+                    custom["city_height_variety"] = (
+                        stats.tall_objects >= 3 and stats.height_max >= 15,
+                        f"tall(>=15m)={stats.tall_objects}, max={stats.height_max}m",
+                    )
+                    custom["city_footprint"] = (
+                        max(stats.size) >= 40,
+                        f"size={stats.size}",
+                    )
+                    wanted = {check.name for check in self.task.checks}
+                    if "camera_frames_scene" in wanted:
+                        custom["camera_frames_scene"] = (
+                            stats.meshes_in_view >= 1
+                            and stats.mesh_visible_ratio >= 0.25,
+                            f"visible meshes={stats.meshes_in_view}/{stats.meshes} "
+                            f"({stats.mesh_visible_ratio:.0%}); "
+                            "calibrated: good city 53%, empty camera 0%",
+                        )
+                    if "product_mesh_count" in wanted:
+                        custom["product_mesh_count"] = (
+                            stats.meshes >= 8,
+                            f"meshes={stats.meshes} (min 8)",
+                        )
+                    if "product_materials" in wanted:
+                        custom["product_materials"] = (
+                            stats.materials >= 3,
+                            f"materials={stats.materials} (min 3)",
+                        )
+                    if "product_collections" in wanted:
+                        custom["product_collections"] = (
+                            len(stats.collections) >= 2,
+                            f"collections={len(stats.collections)} "
+                            f"(min 2): {', '.join(stats.collections)[:120]}",
+                        )
+            else:
+                custom["blend_is_binary"] = (
+                    False,
+                    f"scene.blend not created (size={blend_path.stat().st_size if blend_path.exists() else 0})",
+                )
+                custom["blend_min_size"] = (False, "no .blend file")
+            if frame_dir.exists() and frame_dir.is_dir():
+                png_count = len(list(frame_dir.glob("*.png")))
+                custom["frames_rendered"] = (
+                    png_count > 0,
+                    f"{png_count} frame(s) rendered",
+                )
+            else:
+                custom["frames_rendered"] = (
+                    False,
+                    "no frames directory",
+                )
+            preview_path = self.workdir / "preview.png"
+            if harness_preview is not None and harness_preview.is_file():
+                # Deterministic harness render wins over the model's own still.
+                custom["harness_preview_content"] = judge_preview(harness_preview)
+            elif preview_path.is_file():
+                custom["harness_preview_content"] = judge_preview(preview_path)
+            else:
+                custom["harness_preview_content"] = (
+                    False,
+                    "no harness render of scene.blend",
+                )
+            # Merge execution result into score too
+            if not exec_result.ok:
+                detail = exec_result.error or (
+                    f"exit={exec_result.exit_code}: {exec_result.stderr[:200]}"
+                )
+                custom["blender_command_failed"] = (False, detail[:300])
+        return custom
+
     def _write_text_sidecars(self, produced: "GeneratedText | str", attempt: int) -> None:
         """Retain model text that is not part of the generated artefact.
 
@@ -1200,8 +1396,19 @@ class SandboxRunner:
         target.write_text(text, encoding="utf-8")
 
     def _clear_generated_outputs(self) -> None:
-        """Remove artifacts produced by a previous repair attempt."""
-        for name in ("scene.blend", "scene.blend1", "blender.log"):
+        """Remove artifacts a command produced on a previous attempt.
+
+        The first artifact is the model's own text and is overwritten by the
+        next attempt anyway; everything after it was produced by running the
+        previous (possibly successful) script. Keeping it would let a broken
+        repair pass on the old file.
+        """
+        produced = list(self.task.artifacts[1:]) + [
+            "scene.blend",
+            "scene.blend1",
+            "blender.log",
+        ]
+        for name in produced:
             path = self.workdir / name
             try:
                 if path.exists() and path.is_file():
@@ -1247,6 +1454,10 @@ def build_command_for(task: SandboxTask, blender_path: str | None = None) -> str
     explicit executable (or directory) supplied by the user.
     """
     if task.kind.value == "blender":
+        if (getattr(task, "blender_mode", "") or "mcp").strip().lower() == "mcp":
+            # The MCP backend drives the live session; the Blender CLI is not
+            # involved and must not run a .blend as a Python script.
+            return ""
         from lm_optimizer.services.blender_locate import find_blender
 
         primary = task.artifacts[0] if task.artifacts else "build_scene.py"
@@ -1256,6 +1467,12 @@ def build_command_for(task: SandboxTask, blender_path: str | None = None) -> str
         if " " in exe:
             exe = f'"{exe}"'
         return f"{exe} --background --python {primary}"
+    if task.kind.value == "cad":
+        # The model writes a parametric build123d script; the harness runs it
+        # through the cad CLI, which provides the library, and the script
+        # exports part.stl itself.
+        primary = task.artifacts[0] if task.artifacts else "model.py"
+        return f"cad run {primary}"
     if task.kind.value == "web":
         return ""
     return ""

@@ -140,6 +140,27 @@ class _StreamUnsupported(Exception):
 
 
 _THINK_LOOP_MIN_CHARS = 400
+#: Minimum budget for the answer after the thinking budget was spent. The
+#: answer needs room even when the caller's cap was tiny.
+_HANDOFF_MIN_TOKENS = 256
+
+_THINKING_OFF = {"off", "none", "disabled", "false", "no"}
+_THINKING_ON = {"on", "true", "yes", "enabled", "low", "medium", "high", "xhigh"}
+
+
+def _thinking_template_kwargs(reasoning: str | None) -> dict | None:
+    """Map an explicit reasoning mode to the template's ``enable_thinking``.
+
+    Returns None for an unset or open-ended value (``default``, ``any``, an
+    unknown string), so the server keeps its own default instead of this
+    client guessing.
+    """
+    value = (reasoning or "").strip().lower()
+    if value in _THINKING_OFF:
+        return {"enable_thinking": False}
+    if value in _THINKING_ON:
+        return {"enable_thinking": True}
+    return None
 
 
 def is_looping_thinking(text: str) -> bool:
@@ -471,9 +492,9 @@ class UnslothClient:
     ) -> dict:
         """POST ``/v1/chat/completions`` and normalize llama-server metrics.
 
-        ``reasoning`` is accepted for host-client parity; Unsloth applies its
-        own reasoning settings, so it is not forwarded. Images become OpenAI
-        ``image_url`` content parts. The server's ``timings`` map onto
+        ``reasoning`` is forwarded as the template's ``enable_thinking``
+        variable when it names an explicit mode; Unsloth owns the rest of its
+        reasoning settings. Images become OpenAI ``image_url`` content parts. The server's ``timings`` map onto
         ``_stats`` and ``reasoning_content``/``reasoning`` onto
         ``thinking_text``; anything the server did not report stays absent.
         """
@@ -489,7 +510,20 @@ class UnslothClient:
             "messages": [{"role": "user", "content": content}],
             "temperature": temperature,
             "max_tokens": max_output_tokens,
+            # Unsloth Studio enables tools by default when the key is omitted
+            # (``set_tool_policy_default(True)`` in ``studio run``). Every
+            # request states the policy explicitly so a server default cannot
+            # inject tool/skill behaviour into an ordinary benchmark prompt.
+            "enable_tools": False,
         }
+        thinking = _thinking_template_kwargs(reasoning)
+        if thinking is not None:
+            # The GGUF chat template switches reasoning with a boolean
+            # ``enable_thinking`` variable (verified against the served
+            # template in scripts/verify_prompt_tokens.py). Without this, an
+            # explicit ``reasoning="off"`` would be silently ignored while
+            # LM Studio honours it.
+            body["chat_template_kwargs"] = thinking
         body.update(
             {
                 key: value
@@ -592,23 +626,58 @@ class UnslothClient:
         if content.strip() or not thinking.strip() or not hit_cap:
             return None
         messages = list(payload.get("messages") or [])
-        messages.append({"role": "assistant", "content": thinking.strip()})
-        messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "Stop reasoning now. Using the analysis above, output the "
-                    "final answer directly and concisely, with no further "
-                    "analysis."
-                ),
-            }
-        )
-        try:
-            second = await self._stream_once(
-                model, dict(payload, messages=messages), timeout_s
+        budget = max(_HANDOFF_MIN_TOKENS, max_tokens)
+        # A new user turn makes a reasoning model start a second reasoning
+        # block (measured: 264 tokens, 4.8 s and still no answer). Ending the
+        # conversation with a prefilled assistant turn is a continuation: the
+        # model writes the answer directly (10 tokens, 0.3 s on the same
+        # question). If a server rejects or ignores the prefill, fall back to
+        # the explicit user instruction.
+        attempts = [
+            messages
+            + [
+                {
+                    "role": "assistant",
+                    "content": thinking.strip() + "\n\nFinal answer: ",
+                }
+            ],
+            messages
+            + [
+                {"role": "assistant", "content": thinking.strip()},
+                {
+                    "role": "user",
+                    "content": (
+                        "Stop reasoning now. Using the analysis above, output "
+                        "the final answer directly and concisely, with no "
+                        "further analysis."
+                    ),
+                },
+            ],
+        ]
+        second: dict | None = None
+        for attempt in attempts:
+            try:
+                candidate = await self._stream_once(
+                    model,
+                    dict(payload, messages=attempt, max_tokens=budget),
+                    timeout_s,
+                )
+            except Exception as exc:  # noqa: BLE001 - never lose the first result
+                logger.warning(
+                    "Thinking-cap handoff attempt failed", error=str(exc)[:160]
+                )
+                continue
+            candidate_content = str(
+                ((candidate.get("choices") or [{}])[0].get("message") or {}).get(
+                    "content"
+                )
+                or ""
             )
-        except Exception as exc:  # noqa: BLE001 - never lose the first result
-            logger.warning("Thinking-cap handoff failed", error=str(exc)[:160])
+            if candidate_content.strip():
+                second = candidate
+                break
+            second = second or candidate
+        if second is None:
             return None
         second_stats = dict(second.get("_stats") or {})
         # TTFT belongs to the whole exchange (first phase); decode speed is the
@@ -620,6 +689,8 @@ class UnslothClient:
         second_stats["total_output_tokens"] = spent + int(
             second_stats.get("total_output_tokens") or 0
         )
+        second_stats["answer_after_thinking"] = True
+        second_stats["thinking_cut"] = result.get("_cut_reason") or "budget"
         second["_stats"] = second_stats
         second["thinking_text"] = thinking + str(second.get("thinking_text") or "")
         return second
@@ -688,6 +759,12 @@ class UnslothClient:
                             "".join(thinking_parts)
                         ):
                             cut_reason = "loop"
+                            # Close the response before the handoff request.
+                            # This sends the client disconnect immediately;
+                            # whether the server aborts its generation is a
+                            # server property and must be verified live (see
+                            # docs/DEVELOPMENT.md).
+                            await response.aclose()
                             break
                 if not saw_data:
                     # The server ignored ``stream`` and sent one plain JSON

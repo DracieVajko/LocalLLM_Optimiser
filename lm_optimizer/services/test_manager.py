@@ -94,6 +94,10 @@ def parse_per_model_details(
 class TestManager:
     """Orchestrates benchmark/test runs with intelligent scheduling."""
 
+    # The class name starts with "Test" but it is application code, not a
+    # pytest test class: keep pytest from trying to collect it.
+    __test__ = False
+
     def __init__(self, speed_floor: float = 5.0, vram_floor_mb: int = 250):
 
         self.speed_floor = speed_floor

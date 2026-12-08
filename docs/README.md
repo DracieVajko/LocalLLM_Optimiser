@@ -12,6 +12,7 @@
 | `OPTIMIZATION_STRATEGY.md` | Why the strategy is shaped that way. |
 | `PARAMETERS.md` | The load/inference parameter reference. |
 | `LM_STUDIO_DEFAULTS.md` | Per-model load-defaults file: layout, verified echo test, field mapping and safety rules for persisting a winner. |
+| `UNSLOTH_DESKTOP.md` | Unsloth Desktop integration: connection, endpoints, request rules, live verification and limits. |
 | `metrics_semantics.md` | What every metric means, how medians vs means are computed, and which values are estimates. |
 | `MEASUREMENT_CONTAMINATION.md` | How a polluted machine invalidates a measurement. |
 | `EXAMPLE_RESULTS.md` | Real output examples, including the current verification snapshot and a historical reference run. |
@@ -70,10 +71,12 @@
 
 ### Deliberate limits
 
-- **Blender renders**: the Blender task forbids rendering, so the
-  `.blend` is validated structurally (mesh count, height variety, footprint,
-  camera, light) and no PNG is produced. Rendering the scene is the user's
-  call, not the benchmark's.
+- **Blender renders and pixel checks**: the model's deliverable is a `.blend`
+  file; the harness renders one deterministic preview (fixed engine, samples,
+  resolution and seed) to reject an empty or flat frame, then validates the
+  `.blend` structurally (mesh count, height variety, footprint, camera, light,
+  camera framing). The render settings are part of the check, documented in
+  `lm_optimizer/services/blender_render.py`.
 - **A validator that is not installed cannot validate.** If Node.js, Blender
   or a browser is missing, the affected check reports that it could not run
   - it never counts as a pass.

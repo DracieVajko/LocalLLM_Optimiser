@@ -39,6 +39,7 @@ def test_all_sandbox_tasks_exist():
         "chaos_notes",
         "security_code_review",
         "cad_mounting_plate",
+        "cad_shovel_handle",
         "blender_product",
     }
     kinds = {t.kind for t in SANDBOX_TASKS.values()}
@@ -48,6 +49,7 @@ def test_all_sandbox_tasks_exist():
         SandboxTaskKind.BLENDER,
         SandboxTaskKind.TEXT,
         SandboxTaskKind.VISION,
+        SandboxTaskKind.CAD,
     }
 
 
@@ -686,12 +688,31 @@ def test_cad_geometry_rejects_a_wrong_size():
     assert "stl_geometry" in [c.name for c in failing]
 
 def test_blender_backend_defaults_to_mcp_and_script_stays_optional():
-    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
+    from lm_optimizer.services.sandbox_lab import (
+        SCRIPT_ONLY_CHECKS,
+        blender_mode_refusal,
+        mcp_variant,
+    )
 
     task = SANDBOX_TASKS["blender_city"]
     assert task.blender_mode == "mcp"
-    assert "MCP" in (blender_mode_refusal(task) or "")
-    assert "MCP" in (blender_mode_refusal(task, "mcp") or "")
+    # MCP is accepted and probed at run time; only unknown backends are refused.
+    assert blender_mode_refusal(task) is None
+    assert blender_mode_refusal(task, "mcp") is None
     assert blender_mode_refusal(task, "script") is None
+    assert "Unknown Blender backend" in (blender_mode_refusal(task, "nope") or "")
     # Non-Blender tasks are unaffected.
     assert blender_mode_refusal(SANDBOX_TASKS["email_write"]) is None
+
+    mcp = mcp_variant(task)
+    assert mcp.blender_mode == "mcp"
+    assert "BLENDER MCP SESSION" in mcp.prompt
+    assert "build_scene.py" not in mcp.artifacts
+    assert "scene.blend" in mcp.artifacts
+    assert not ({c.name for c in mcp.checks} & SCRIPT_ONLY_CHECKS)
+    assert "blend_runs" in {c.name for c in mcp.checks}
+
+    script = mcp_variant(task, "script")
+    assert script.blender_mode == "script"
+    assert script.prompt == task.prompt
+    assert script.checks == task.checks

@@ -68,6 +68,9 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# Pin the fixture loop scope explicitly: pytest-asyncio warns (and may change
+# its default) when this is unset.
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     # Deprecation from starlette TestClient (dependency), not our code.
     "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",

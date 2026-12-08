@@ -23,6 +23,7 @@ import json
 import sys
 
 import bpy
+from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
 meshes = [o for o in bpy.data.objects if o.type == "MESH"]
@@ -51,6 +52,28 @@ actions = list(bpy.data.actions)
 keyframes = sum(len(fc.keyframe_points) for a in actions for fc in a.fcurves)
 scene = bpy.context.scene
 
+# How much of the scene the active camera actually sees. A structurally valid
+# file whose camera points away renders an empty frame; projecting the mesh
+# bounding boxes is deterministic and needs no render.
+camera = scene.camera
+meshes_in_view = 0
+if camera is not None:
+    for obj in meshes:
+        try:
+            corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+            for corner in corners:
+                projected = world_to_camera_view(scene, camera, corner)
+                if (
+                    projected.z > 0.0
+                    and 0.0 <= projected.x <= 1.0
+                    and 0.0 <= projected.y <= 1.0
+                ):
+                    meshes_in_view += 1
+                    break
+        except (TypeError, ValueError, AttributeError):
+            continue
+mesh_visible_ratio = (meshes_in_view / len(meshes)) if meshes else 0.0
+
 payload = {
     "objects": len(bpy.data.objects),
     "meshes": len(meshes),
@@ -72,6 +95,8 @@ payload = {
     "frame_end": int(scene.frame_end),
     "fps": int(scene.render.fps),
     "armatures": sum(1 for o in bpy.data.objects if o.type == "ARMATURE"),
+    "meshes_in_view": meshes_in_view,
+    "mesh_visible_ratio": round(mesh_visible_ratio, 3),
 }
 print("BLEND_JSON " + json.dumps(payload))
 '''
@@ -100,6 +125,9 @@ class BlendStats:
     frame_end: int = 0
     fps: int = 0
     armatures: int = 0
+    #: Meshes whose bounding box projects inside the active camera frame.
+    meshes_in_view: int = 0
+    mesh_visible_ratio: float = 0.0
     error: str = ""
 
     @property
@@ -128,6 +156,8 @@ class BlendStats:
             "frame_end": self.frame_end,
             "fps": self.fps,
             "armatures": self.armatures,
+            "meshes_in_view": self.meshes_in_view,
+            "mesh_visible_ratio": self.mesh_visible_ratio,
             "error": self.error,
         }
 

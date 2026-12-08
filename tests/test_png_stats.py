@@ -90,3 +90,30 @@ def test_pure_white_frame_is_flat(tmp_path):
     assert stats.verdict == "flat"
     assert stats.has_content is False
     assert stats.mean == 255.0
+
+
+def test_almost_uniform_frame_is_covered(tmp_path):
+    """96 % one colour is an empty background even when 4 % adds contrast."""
+    pixels = [(90, 90, 90)] * 96 + [(0, 0, 0)] * 4
+    path = tmp_path / "covered.png"
+    _png(path, 10, 10, pixels)
+
+    stats = measure_png(path)
+
+    assert stats.dominant_pct >= 95.0
+    assert stats.sd >= 2.0
+    assert stats.verdict == "covered"
+    assert stats.has_content is False
+
+
+def test_real_scene_reports_colour_distribution(tmp_path):
+    pixels = [((x * 37) % 256, (y * 53) % 256, ((x + y) * 29) % 256) for y in range(8) for x in range(8)]
+    path = tmp_path / "scene.png"
+    _png(path, 8, 8, pixels)
+
+    stats = measure_png(path)
+
+    assert stats.dominant_pct < 95.0
+    assert stats.colors > 4
+    assert "dominant=" in stats.detail()
+    assert "colors=" in stats.detail()

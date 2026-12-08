@@ -45,14 +45,16 @@ class JudgeService:
         if not run_ids:
             raise ValueError("No run IDs provided")
 
-        run_ids_quoted = ",".join(f"'{r}'" for r in run_ids)
+        placeholders = ",".join("?" for _ in run_ids)
 
         with closing(sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)) as conn, conn:
             conn.row_factory = sqlite3.Row
 
             # Get run metadata
             runs = conn.execute(
-                f"SELECT id, model_id, quality_threshold FROM runs WHERE id IN ({run_ids_quoted})"
+                "SELECT id, model_id, quality_threshold FROM runs "
+                f"WHERE id IN ({placeholders})",
+                list(run_ids),
             ).fetchall()
 
             if not runs:
@@ -70,8 +72,9 @@ class JudgeService:
                 params = [run["id"]]
 
                 if config_ids:
-                    config_ids_quoted = ",".join(f"'{c}'" for c in config_ids)
-                    config_query += f" AND id IN ({config_ids_quoted})"
+                    config_placeholders = ",".join("?" for _ in config_ids)
+                    config_query += f" AND id IN ({config_placeholders})"
+                    params.extend(config_ids)
 
                 config_query += " ORDER BY score DESC NULLS LAST"
 

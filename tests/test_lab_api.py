@@ -79,6 +79,7 @@ def test_lab_sandbox_tasks_endpoint(client):
         "chaos_notes",
         "security_code_review",
         "cad_mounting_plate",
+        "cad_shovel_handle",
         "blender_product",
     } == ids
     for task in tasks:
@@ -93,6 +94,22 @@ def test_lab_sandbox_tasks_endpoint(client):
 def test_lab_sandbox_run_validates_input(client):
     assert client.post("/api/lab/sandbox-run", json={"task": "nope", "model": "m"}).status_code == 400
     assert client.post("/api/lab/sandbox-run", json={"task": "company_website"}).status_code == 400
+
+
+def test_lab_sandbox_run_rejects_unknown_blender_backend(client):
+    response = client.post(
+        "/api/lab/sandbox-run",
+        json={"task": "blender_city", "model": "m", "blender_mode": "nope"},
+    )
+    assert response.status_code == 400
+    assert "Unknown Blender backend" in response.json()["detail"]
+
+
+def test_sandbox_tasks_expose_blender_mode(client):
+    tasks = {t["id"]: t for t in client.get("/api/lab/sandbox-tasks").json()["tasks"]}
+    assert tasks["blender_city"]["blender_mode"] == "mcp"
+    assert tasks["blender_product"]["blender_mode"] == "mcp"
+    assert tasks["email_write"]["blender_mode"] == ""
 
 
 def test_lab_sandbox_unknown_job(client):

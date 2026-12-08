@@ -1254,11 +1254,12 @@ def _run_sandbox_one(
         from lm_optimizer.services.sandbox_lab import with_output_cap
 
         definition = with_output_cap(definition, max_output_tokens)
-    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
+    from lm_optimizer.services.sandbox_lab import blender_mode_refusal, mcp_variant
 
     refusal = blender_mode_refusal(definition, blender_mode)
     if refusal:
         raise ValueError(refusal)
+    definition = mcp_variant(definition, blender_mode)
 
     from datetime import datetime
     import time
@@ -1281,6 +1282,7 @@ def _run_sandbox_one(
         workdir=workdir,
         command=build_command_for(definition, blender_path=blender or None),
         model=model,
+        blender_mode=blender_mode or definition.blender_mode,
     )
     from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
     from lm_optimizer.services.sandbox_context import resolve_sandbox_load
@@ -1345,6 +1347,9 @@ def _run_sandbox_one(
             try:
                 lease = await gate.acquire(model, cfg)
                 run_meta["load_s"] = round(time.perf_counter() - load_started, 1)
+                launch_command = getattr(client, "launch_command", None)
+                if launch_command:
+                    run_meta["launch_command"] = " ".join(launch_command)
             except ModelGateTimeout as exc:
                 console.print(f"[red]model gate: {exc}[/red]")
                 return _gate_failure_result(
@@ -1465,6 +1470,9 @@ def _run_sandbox_one(
     if definition.kind.value == "blender":
         chosen = (blender_mode or definition.blender_mode or "mcp").strip().lower()
         execution_backend = "script" if chosen == "script" else "mcp"
+    settings = dict(run_meta.get("settings") or {})
+    if run_meta.get("launch_command"):
+        settings["launch_command"] = run_meta["launch_command"]
     record_run(
         model or "(none)",
         task_id,
@@ -1472,7 +1480,7 @@ def _run_sandbox_one(
         workdir=str(workdir),
         duration_s=sum(a.duration_s for a in result.attempts),
         prompt=definition.prompt,
-        settings=run_meta.get("settings"),
+        settings=settings or None,
         origin=origin,
         execution_backend=execution_backend,
     )

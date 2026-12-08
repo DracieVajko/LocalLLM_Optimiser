@@ -3,7 +3,7 @@
 import sys
 from types import SimpleNamespace
 
-from lm_optimizer.services import blend_inspect, sandbox_runner
+from lm_optimizer.services import blend_inspect, blender_render, sandbox_runner
 from lm_optimizer.services.sandbox_lab import (
     SandboxCheck,
     SandboxPolicy,
@@ -18,6 +18,7 @@ _NAMES = (
     "city_mesh_count",
     "city_height_variety",
     "city_footprint",
+    "camera_frames_scene",
 )
 
 
@@ -47,8 +48,18 @@ def _run(monkeypatch, tmp_path, stats):
         policy=SandboxPolicy(workdir=workdir, allowed_executables=("python",)),
         workdir=workdir,
         command=f'"{sys.executable}" build_scene.py',
+        # The script backend is chosen explicitly: the default MCP backend
+        # would talk to whatever Blender happens to be open (or refuse).
+        blender_mode="script",
     )
     monkeypatch.setattr(blend_inspect, "inspect_blend", lambda path: stats)
+    monkeypatch.setattr(
+        blender_render,
+        "render_blend",
+        lambda *a, **k: blender_render.RenderOutcome(
+            False, workdir / "harness_preview.png", "", 0.0, "test: no render"
+        ),
+    )
     captured = {}
 
     def fake_score(*args, **kwargs):
@@ -67,6 +78,7 @@ def test_city_scene_stats_produce_passing_custom_checks(monkeypatch, tmp_path):
         SimpleNamespace(
             cameras=1, lights=2, meshes=80, vertices=1200,
             tall_objects=4, height_max=21, size=[50, 12, 50],
+            meshes_in_view=42, mesh_visible_ratio=0.525,
         ),
     )
     assert custom["blend_has_camera"][0] is True
@@ -74,6 +86,8 @@ def test_city_scene_stats_produce_passing_custom_checks(monkeypatch, tmp_path):
     assert custom["city_mesh_count"][0] is True
     assert custom["city_height_variety"][0] is True
     assert custom["city_footprint"][0] is True
+    assert custom["camera_frames_scene"][0] is True
+    assert "42/80" in custom["camera_frames_scene"][1]
     assert "meshes=80" in custom["city_mesh_count"][1]
 
 
@@ -84,6 +98,7 @@ def test_sparse_scene_stats_produce_failing_custom_checks(monkeypatch, tmp_path)
         SimpleNamespace(
             cameras=0, lights=0, meshes=12, vertices=30,
             tall_objects=1, height_max=8, size=[10, 3, 10],
+            meshes_in_view=0, mesh_visible_ratio=0.0,
         ),
     )
     assert custom["blend_has_camera"][0] is False
@@ -91,3 +106,4 @@ def test_sparse_scene_stats_produce_failing_custom_checks(monkeypatch, tmp_path)
     assert custom["city_mesh_count"][0] is False
     assert custom["city_height_variety"][0] is False
     assert custom["city_footprint"][0] is False
+    assert custom["camera_frames_scene"][0] is False

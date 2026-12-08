@@ -5,18 +5,56 @@
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![sponsor](https://img.shields.io/badge/sponsor-GitHub-ea4aaa?logo=github)](https://github.com/sponsors/DracieVajko)
 
-**Detect your hardware, benchmark your local models, and find the inference
-settings that actually work on your machine.**
+**Benchmark, optimize and stress-test local LLMs on your own hardware - then
+compare models on real sandbox tasks with evidence, not vibes.**
 
-LocalLLM Optimiser measures instead of guessing. It loads a model through
-[LM Studio](https://lmstudio.ai), sweeps the settings that LM Studio exposes
-over REST, and keeps the fastest configuration that still passes a fixed
-quality suite. It also runs a model sandbox - small, reproducible tasks with
-real acceptance checks - so two models can be compared on the same prompt, and
-the resulting artifacts can be inspected.
+LocalLLM Optimiser measures instead of guessing. It talks to your local
+inference server ([LM Studio](https://lmstudio.ai), Unsloth Desktop, Ollama),
+sweeps the settings the server exposes over REST, and keeps the fastest
+configuration that still passes a fixed quality suite. It also runs a model
+sandbox - reproducible tasks with real acceptance checks (HTML, CAD/STL,
+Blender MCP, vision) - so two models can be compared on the same prompt and the
+artifacts inspected.
+
+- 🔍 **Probes what your server actually accepts** - unknown load keys are
+  rejected before a model loads, so the capability list is measured, not assumed.
+- ⚡ **Finds the fastest configuration that still passes quality gates** -
+  context length, flash attention, KV placement, batch sizes, with the evidence
+  attached to every result.
+- 🧪 **21 sandbox tasks** - web, research, security, writing, vision, CAD and
+  Blender; each one has real checks, and a run that was not measured is never
+  reported as `0.0`.
+- 🧱 **3D work that is validated, not just generated** - Blender MCP sessions
+  with tool-call logs, pixel-checked renders, camera-framing checks, and CAD
+  STL parts measured for watertightness, topology and actual shaft clearance.
+- 📊 **A Web UI for everything** - run history, per-model and per-test views,
+  artifact previews (including 3D STL previews), and a blind AI compare.
+- 🔒 **Local-first** - no data leaves your machine; the only network calls are
+  the ones you configure.
 
 The project does **not** promise a speed-up. It reports what it measured on
 your hardware, with the evidence attached.
+
+| Frontier model (DeepSeek V4.1 Flash) | Local model (Nemotron E4B) |
+|---|---|
+| ![](docs/benchmarks/previews/deepseek/company_website.png) | ![](docs/benchmarks/previews/nemotron-e4b/company_website.png) |
+| ![](docs/benchmarks/previews/deepseek/minecraft_world.png) | ![](docs/benchmarks/previews/nemotron-e4b/minecraft_world.png) |
+
+Real `company_website` and `minecraft_world` captures from the committed
+artifacts - same prompt, same checks. More in
+[`docs/benchmarks/previews/`](docs/benchmarks/previews/README.md).
+
+Quick start:
+
+```bash
+git clone https://github.com/DracieVajko/LocalLLM_Optimiser.git
+cd LocalLLM_Optimiser
+pip install -e ".[dev]"
+lm-optimizer status                        # is LM Studio reachable?
+lm-optimizer optimize <model-id>           # search the best configuration
+lm-optimizer lab sandbox --task cad_shovel_handle --model <model-id>
+python -m lm_optimizer.web_main            # http://127.0.0.1:8080
+```
 
 ---
 
@@ -69,6 +107,29 @@ machine.
 | Model bake-off | One model at a time, load time separated from generation time, per-task reports | **Measured** |
 | Frontier comparison | Same prompt for a hosted model, imported and scored with the same checks | **Measured** for the artifact, **not** for the provider's own hardware |
 
+## 2a. How this compares to other LLM benchmark tools
+
+The closest project in spirit is
+[llm-optimizer](https://github.com/bentoml/llm-optimizer) (BentoML): it also
+searches inference configurations, but for a different job.
+
+| | LocalLLM Optimiser | llm-optimizer (BentoML) |
+|---|---|---|
+| Target runtime | Consumer/local servers: LM Studio, Unsloth Desktop, Ollama, llama.cpp | Datacenter serving frameworks: vLLM, SGLang |
+| What is searched | Load configuration (context, flash attention, KV placement, batches) with quality gates | Server/client parameters (parallelism, batching, concurrency) |
+| Quality | Fixed quality suite plus artifact checks - the fastest broken config never wins | Performance metrics only (TTFT, ITL, throughput) |
+| Model capability | 21 sandbox tasks with real artifacts (HTML, STL, `.blend`, images), pixel and geometry checks | None |
+| Hardware | Measured on your machine; fit is estimated from file size | Estimated from GPU TFLOPS tables, or measured |
+| Multi-GPU | Out of scope | Tensor/data parallel sweeps |
+| Output | SQLite history, Markdown reports, Web UI with artifact previews | JSON results + interactive Pareto dashboard |
+
+Their strengths that this project does not have: theoretical estimation
+without running a benchmark, SLO constraints (`ttft:p95<500ms`), multi-GPU
+parallelism sweeps and a polished Pareto dashboard. Our strengths that they do
+not have: local-runtime focus, quality validation, and a sandbox that actually
+looks at what the model produced (a rendered page, a CAD solid, a Blender
+scene) instead of only at how fast it produced it.
+
 ## 3. Supported systems
 
 Only combinations that are actually exercised are listed. "CI" means the full
@@ -85,7 +146,7 @@ verified there.
 | LM Studio (Developer server) | **Verified live** | The only fully supported inference backend |
 | Ollama | **Beta** | Client implemented against the documented API, mock-tested only - see [§8](#8-ollama-support-and-its-actual-status) |
 | llama.cpp | **Reachable, unverified** | `lm-optimizer --backend llama-cpp` now returns a client (phase 2 was a hard error before); the client and the config translator exist, but no live `llama-server` was exercised by this repository, so treat every result as unverified |
-| Unsloth Desktop | **Inference-only (phase A)** | Benchmark, sandbox, quality and compare work through the authenticated API at `http://127.0.0.1:8888`. Unsloth owns model loading, so no load config is applied and no model is unloaded; optimizing load configs is phase B - see [§8a](#8a-unsloth-desktop-inference-only) |
+| Unsloth Desktop | **Supported** | Inference through the authenticated API at `http://127.0.0.1:8888`; `unsloth-managed` additionally starts its own headless `unsloth run` server per load configuration (records the exact launch command). Unsloth owns loading, so the served context is reported and a requested config stays `UNKNOWN` - see [§8a](#8a-unsloth-desktop) |
 
 Details and the reasoning behind each row: [`docs/HARDWARE.md`](docs/HARDWARE.md).
 
@@ -217,7 +278,7 @@ llama.cpp is **not** usable yet: `lm_optimizer/backends/llamacpp/` contains a
 `llama-server` process manager, but no command reaches it. Treat it as
 unfinished work, not as a supported backend.
 
-## 8a. Unsloth Desktop (inference-only)
+## 8a. Unsloth Desktop
 
 Unsloth Desktop is supported as an inference provider for the benchmark,
 sandbox, quality and compare workflows. It serves an authenticated,
@@ -237,17 +298,29 @@ OpenAI-compatible `llama-server` API at `http://127.0.0.1:8888`
   decode window itself. TTFT is therefore measured, not guessed. Prompt
   tok/s is derived from the total time minus generation and is labelled
   estimated; token counts come from the server `usage` when present.
-* **Load-config optimize is phase B** and is refused for now: the `optimize`
-  command exits with code 2 and points at `benchmark` / `sandbox` instead.
+* **Explicit request policy:** every request sends `enable_tools: false`, and
+  an explicit reasoning mode is forwarded as the template's
+  `enable_thinking` switch - a server default can neither enable tools nor
+  force reasoning into a benchmark prompt.
+* **Managed mode (`unsloth-managed`)** starts a private headless
+  `unsloth run --api-only --disable-tools` server per load configuration on a
+  free port, records the exact launch command in the run manifest, and stops
+  the process tree afterwards. That is what makes a real context ladder
+  possible against Unsloth.
+* **Load-config optimize through the app** is still refused: the `optimize`
+  command exits with code 2 and points at `benchmark` / `sandbox` (or the
+  managed backend) instead.
 
 ```bash
 lm-optimizer --backend unsloth models
 lm-optimizer --backend unsloth benchmark <loaded-model> --context 4096 --repetitions 1
+lm-optimizer --backend unsloth-managed lab sandbox --task cad_shovel_handle --model <hf-id>
 ```
 
 The backend can also be selected with `BACKEND=unsloth` or
 `provider_override=unsloth` in the Web UI settings. The endpoint can be
-changed with `UNSLOTH_BASE_URL` or the `unsloth_url` setting.
+changed with `UNSLOTH_BASE_URL` or the `unsloth_url` setting. Details and the
+live verification: [`docs/UNSLOTH_DESKTOP.md`](docs/UNSLOTH_DESKTOP.md).
 
 ## 9. Hardware detection
 
@@ -275,12 +348,14 @@ Core set (used for model comparisons):
 | `email_write` | Instruction following - reasoning leakage shows up immediately |
 | `company_website` | Visual HTML: layout, responsiveness, a real render |
 | `minecraft_world` | 3D: a scene is actually drawn (pixel check, not page text) |
-| `blender_city` | An openable `.blend` file as the deliverable (no renders) |
+| `blender_city` | A dense city driven through Blender MCP (or the Blender CLI), validated and pixel-checked |
+| `cad_shovel_handle` | A precise CAD part: STL topology plus a measured 50 mm shaft socket |
 | `deep_research_report` | Long-form synthesis with citations |
 
 Extended tasks (`calendar_event`, `web_fetch_brief`, `web_search`,
 `deep_research_online`, `deep_research_agent`, `research_synthesis`,
-...) are available for targeted questions; see
+`cad_mounting_plate`, `blender_product`, vision tasks, ...) are available for
+targeted questions; see
 [`docs/BENCHMARK_TESTS_DETAIL.md`](docs/BENCHMARK_TESTS_DETAIL.md).
 
 ```bash
@@ -391,9 +466,11 @@ What the checks look at:
   reported as **not validated** - never as valid.
 * **Pixels** - rendered pages are screenshotted and measured (blank/flat
   detection), so a black canvas cannot score as a finished page.
-* **Blender** - the produced script is executed with Blender, and the
-  resulting `.blend` is inspected (mesh count, height variety, footprint,
-  camera, light). The task forbids rendering, so no PNGs are produced.
+* **Blender** - the `.blend` is validated independently of the model's own
+  report: mesh/material/collection counts, camera framing (`world_to_camera_view`
+  over the mesh bounds), and a deterministic harness render whose pixels are
+  measured (blank, flat or almost-all-background frames fail). MCP is the
+  default backend; the script backend is selectable per run.
 
 Without Blender installed, the Blender task fails with an explicit
 "blender executable not found" - that is the honest answer, not a silent 0.
@@ -403,7 +480,7 @@ The task definitions live in
 the checks and their semantics are described in
 [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md).
 
-### Built-in tasks (18)
+### Built-in tasks (21)
 
 | Group | Tasks |
 |---|---|
@@ -411,7 +488,8 @@ the checks and their semantics are described in
 | Web | `company_website`, `minecraft_world` |
 | Research | `research_synthesis` |
 | Security | `security_code_review` |
-| Blender | `blender_city` |
+| CAD | `cad_mounting_plate`, `cad_shovel_handle` |
+| Blender | `blender_city`, `blender_product` |
 | Vision | `vision_describe`, `vision_counting_coins`, `vision_data_budget_chart`, `vision_logic_penrose_triangle`, `vision_ocr_prescription`, `vision_objects_living_room`, `vision_dense_market_street`, `vision_dense_city_traffic`, `vision_ui_confluence_page` |
 
 List the exact set on your install with `GET /api/lab/sandbox-tasks`; the
@@ -430,49 +508,56 @@ The page needs a local judge model that is not a candidate. The older
 copy-paste workflow for an external AI is still documented in
 [`docs/AI_COMPARE_PROMPT.md`](docs/AI_COMPARE_PROMPT.md).
 
-## 13a. Blender 3D modeling
+## 13a. 3D and CAD
 
-LocalLLM Optimiser can benchmark a model's ability to generate 3D scenes and
-render them. Two paths are supported:
+What does the 3D modeling? **Blender** - this project does not ship a 3D engine
+of its own. The sandbox drives a live Blender session over MCP, or runs the
+model's Python through the Blender CLI, and the CAD tasks are validated from
+the STL geometry itself.
 
-### Path A — text-to-cad (recommended, no Blender app needed)
+### Blender backends (`blender_city`, `blender_product`)
 
-[text-to-cad](https://github.com/earthtojake/text-to-cad) (MIT, 27k ⭐) turns a
-text prompt into a CAD model (STEP/STL/3MF/GLB) written in build123d, with
-Blender rendering via `cad run render.py` (auto-provisions bpy 5.2.3).
+| Backend | What runs | When to use it |
+|---|---|---|
+| **MCP (default)** | The model issues JSON tool calls (`get_scene_info`, `execute_code`, `finish`) into a live Blender session through the Blender MCP add-on; the harness saves `scene.blend` and renders `preview.png` through the same connection | Interactive Blender, real scene inspection, the closest thing to an agent using Blender |
+| **Script** | The model writes `build_scene.py`; the Blender CLI executes it headless | No live Blender needed (only the executable) |
 
-```bash
-# Install the cad CLI (isolated Python 3.13 environment)
-uv tool install cad --python 3.13
-cad server start
-cad --version   # should print 0.11.17
+The backend is selectable globally, per task and per run (`--blender-mode`,
+the Web UI selector, or the `blender_mode` API field). MCP stays the default
+even when the bridge is unavailable: the run is then reported as
+`BACKEND_UNAVAILABLE`, never silently re-run as Python.
 
-# Build a model
-cad run model.py
-# Export
-cad model export <id> model.glb
-# Render a preview
-cad run render.py
-```
+Every MCP session is logged (`mcp_calls.jsonl`: tool, arguments size, response
+size, error, duration, harness flag), starts from an empty scene, and gets the
+real scene counts after every code block. `finish` is refused while the scene
+has no mesh, camera or light. The final `.blend` is validated independently:
+mesh/material/collection counts, camera framing, and a deterministic rendered
+preview checked for real content.
 
-The `blender_city` sandbox task scores a model's ability to write a Blender
-Python script. A `cad_bracket` task (build123d + export + render + DFM check)
-is planned.
+### CAD tasks (`cad_mounting_plate`, `cad_shovel_handle`)
 
-### Path B — Blender MCP (live control)
+The model writes one file, `model.py` - a parametric build123d script with a
+PEP 723 header. The harness runs it with `cad run model.py` (the installed
+[cad](https://github.com/earthtojake/text-to-cad) CLI provides the library) and
+the script exports `part.stl`, which is then measured with the standard
+library, never from the model's claims:
 
-[MCP-Link for Blender](https://github.com/AuraFriday/mcp_link_blender) exposes
-Blender's Python API to LLMs via MCP. Setup is one command:
+* watertightness, connected components, winding, volume, bounding box, genus,
+  and a 100-point quality breakdown,
+* for parts that take a shaft, the radial bore clearance at several depths
+  (ray casting from the axis: the 50 mm shovel shaft must fit 100 mm deep, and
+  a solid block fails).
 
-```bash
-python -m lm_optimizer blender-mcp --apply
-```
+Binary STLs are read byte-exactly. An STL artifact opens in the Web UI as an
+isometric 3D SVG preview with its measured stats, not as raw text.
 
-This auto-detects Blender, the MCP-Link server and LM Studio, and writes the
-MCP config into `~/.lmstudio/mcp.json`. Then start a model and ask it to build
-a 3D scene.
+### Optional external engines
 
-See [`docs/BLENDER_MCP.md`](docs/BLENDER_MCP.md) for details.
+* [text-to-cad](https://github.com/earthtojake/text-to-cad) - build123d + STEP/STL
+  export + Blender rendering: `uv tool install cad --python 3.13`.
+* [Sculta](https://github.com/wrong-nebula/sculta) - a pure-Rust headless 3D
+  engine with a CLI and MCP server; not bundled here, but it fits as another
+  execution backend for the CAD/Blender tasks.
 
 ### Ladder results (Blender context)
 
@@ -494,13 +579,20 @@ python -m lm_optimizer.web_main      # equivalent, no install needed
 ```
 
 Pages: **Overview** (system snapshot, live status, model groups), **Runs**
-(filter/search, bulk actions, compare), **Sandbox** (success-first model
-groups, artifacts, AI compare), **Models** and **Model detail** (per-model
-runs, analytics, best config), **Summaries**, **Compare** (run-vs-run or AI
-model compare), **Image endpoint**, **Artifacts**, **CLI & scripts**, **MTP
-models**, **Schedule**, and **System info**. Everything the API exposes is
-under a single `/api` prefix; a websocket streams progress. If LM Studio is
-down, the read-only pages still render and show an error banner.
+(filter/search, bulk actions, compare), **Sandbox** (by model or by test - pick
+one test and compare every model that ran it, with the failed and
+not-measured runs listed below; artifacts, AI compare), **Models** and **Model
+detail** (per-model runs, analytics, best config), **Summaries**, **Compare**
+(run-vs-run or AI model compare), **Image endpoint**, **Artifacts**, **CLI &
+scripts**, **MTP models**, **Schedule**, and **System info**. Everything the API
+exposes is under a single `/api` prefix; a websocket streams progress. If LM
+Studio is down, the read-only pages still render and show an error banner.
+
+![Workspace overview](docs/screenshots/workspace-overview-2026-12-08.png)
+
+| Sandbox by test | Run detail |
+|---|---|
+| ![Sandbox by test](docs/screenshots/sandbox-by-test-2026-12-08.png) | ![Run detail](docs/screenshots/run-detail-2026-12-08.png) |
 
 **Security model:** the UI has no user accounts and is meant for loopback use.
 It binds `127.0.0.1` by default. Binding to another interface requires both
