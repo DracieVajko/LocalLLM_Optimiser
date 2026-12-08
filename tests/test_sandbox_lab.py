@@ -601,3 +601,48 @@ def test_minecraft_requires_an_orbitable_camera():
     )
     assert pattern.search(orbit)
     assert pattern.search("camera.position.x = Math.sin(angle) * radius;")
+
+def test_language_accepts_native_script_and_asked_pronouns():
+    answer = (
+        "1. dieťaťa\n2. mestami\n3. ran\n4. goes\n5. des Kindes\n"
+        "6. je suis allé\n7. he hablado\n8. sono andato\n9. книги\n"
+        "10. 本\n11. 食べた\n12. كتب"
+    )
+    score, failing, _ = score_attempt(
+        SANDBOX_TASKS["language_puzzle"], {"language.txt": answer}
+    )
+    assert score == 1.0, [c.name for c in failing]
+
+
+def test_language_rejects_wrong_genitive():
+    answer = (
+        "1. detí\n2. mestami\n3. ran\n4. goes\n5. des Kindes\n"
+        "6. je suis allé\n7. he hablado\n8. sono andato\n9. knigi\n"
+        "10. ben\n11. tabeta\n12. kutub"
+    )
+    score, failing, _ = score_attempt(
+        SANDBOX_TASKS["language_puzzle"], {"language.txt": answer}
+    )
+    assert "answer_diet" in [c.name for c in failing]
+
+
+def test_calendar_scores_the_instant_not_the_string():
+    def payload(start, end, attendees, location):
+        return (
+            '{"title":"Kickoff","start":"' + start + '","end":"' + end + '",'
+            '"attendees":' + attendees + ',"location":"' + location + '"}'
+        )
+
+    both = '["alice@example.com","bob@example.com"]'
+    utc = payload("2026-11-10T09:00:00Z", "2026-11-10T09:45:00Z", both, "Meet")
+    local = payload("2026-11-10T10:00:00+01:00", "2026-11-10T10:45:00+01:00", both, "Meet")
+    wrong = payload("2026-11-10T10:00:00Z", "2026-11-10T10:45:00Z", both, "Meet")
+    for good in (utc, local):
+        score, failing, _ = score_attempt(
+            SANDBOX_TASKS["calendar_event"], {"calendar.json": good}
+        )
+        assert score == 1.0, [c.name for c in failing]
+    score, failing, _ = score_attempt(
+        SANDBOX_TASKS["calendar_event"], {"calendar.json": wrong}
+    )
+    assert "calendar_semantics" in [c.name for c in failing]

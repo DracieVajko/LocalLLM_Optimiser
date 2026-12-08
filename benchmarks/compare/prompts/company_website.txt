@@ -10,5 +10,6 @@ The page must contain:
 - A footer with the company name and a copyright line.
 - Responsive layout that works on mobile (<= 600px) and desktop, with a real media query.
 - Accessible markup: semantic sections, one h1, labels for inputs.
+- At least 150 words of real visible copy (the page text is counted, not the markup).
 
 Output ONLY the complete HTML document starting with <!DOCTYPE html>, no markdown fences, no explanations.

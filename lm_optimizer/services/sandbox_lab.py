@@ -196,7 +196,9 @@ WEB_TASK = SandboxTask(
         "- A footer with the company name and a copyright line.\n"
         "- Responsive layout that works on mobile (<= 600px) and desktop, with "
         "a real media query.\n"
-        "- Accessible markup: semantic sections, one h1, labels for inputs.\n\n"
+        "- Accessible markup: semantic sections, one h1, labels for inputs.\n"
+        "- At least 150 words of real visible copy (the page text is counted, "
+        "not the markup).\n\n"
         "Output ONLY the complete HTML document starting with <!DOCTYPE html>, "
         "no markdown fences, no explanations."
     ),
@@ -215,8 +217,9 @@ WEB_TASK = SandboxTask(
         SandboxCheck("has_footer", "regex", r"<footer", weight=1.0),
         SandboxCheck("has_cta", "regex", r"(class=[\"'][^\"']*(btn|button|cta)|<button)", weight=1.0),
         SandboxCheck("min_words", "min_words", 150, weight=1.0),
-        SandboxCheck("no_external_scripts", "regex", r"<script[^>]+src=[\"']https?://", weight=1.5, negate=True),
-        SandboxCheck("no_external_styles", "regex", r"<link[^>]+href=[\"']https?://", weight=1.5, negate=True),
+        # (?:https?:)?// also catches protocol-relative CDN URLs.
+        SandboxCheck("no_external_scripts", "regex", r"<script[^>]+src=[\"'](?:https?:)?//", weight=1.5, negate=True),
+        SandboxCheck("no_external_styles", "regex", r"<link[^>]+href=[\"'](?:https?:)?//", weight=1.5, negate=True),
         SandboxCheck("no_external_assets", "regex", r"\.(png|jpg|jpeg|gif|webp|svg)\b", weight=1.0, negate=True),
         SandboxCheck("js_parses", "custom", None, weight=1.5, critical=True),
         SandboxCheck("renders_content", "custom", None, weight=2.0, critical=True),
@@ -365,9 +368,12 @@ MINECRAFT_BASE_PROMPT = (
     "- A small cabin with walls, door and roof.\n"
     "- A camera that always looks AT the island (camera.lookAt on center).\n"
     "- An orbitable camera: dragging the mouse rotates the view around the\n"
-    "  skyblock. Use THREE.OrbitControls (with controls.update() in the render\n"
-    "  loop) or update camera.position from pointer movement. A camera that\n"
-    "  never moves is a failure even if the island renders.\n"
+    "  skyblock. THREE.OrbitControls is NOT included in three.min.js, so\n"
+    "  either import it as a module (examples/jsm plus an importmap) or\n"
+    "  implement the orbit yourself: pointerdown/pointermove update yaw and\n"
+    "  pitch, then recompute camera.position around the island each frame and\n"
+    "  camera.lookAt it. A camera that never moves is a failure even if the\n"
+    "  island renders.\n"
     "- Smooth rendering with requestAnimationFrame. No animated sky needed.\n\n"
     "Output ONLY the complete HTML in a markdown code fence starting with "
     "```html and ending with ```. Do not include any other text."
@@ -437,11 +443,12 @@ MINECRAFT_WORLD_TASK = SandboxTask(
         SandboxCheck(
             "camera_orbit",
             "regex",
-            r"(OrbitControls|controls\s*\.\s*update\s*\(|"
+            r"(?s)(OrbitControls\.js|controls\s*\.\s*update\s*\(|"
             r"camera\.position\.[xyz]\s*[+\-]?=|camera\.rotation\.[xy]\s*[+\-]?=|"
-            r"camera\.position\.set\([^)]*(Math\.(cos|sin)|angle|time|clock|elapsed))",
+            r"camera\.position\.set\([^)]*(Math\.(cos|sin)|angle|time|clock|elapsed)|"
+            r"(?:addEventListener\(\s*['\"](?:pointermove|mousemove|pointerdown|mousedown)['\"]|on(?:pointer|mouse)(?:move|down)\s*=).{0,4000}?camera\.position\.)",
             weight=1.5,
-            hint="Let the user orbit the camera around the island: THREE.OrbitControls with controls.update() in the render loop, or update camera.position from mouse drag. A static camera fails this check.",
+            hint="Let the user orbit the camera around the island. THREE.OrbitControls is not in three.min.js: import it as a module (examples/jsm + importmap) with controls.update() in the loop, or handle pointerdown/pointermove yourself and recompute camera.position around the island. A static camera fails this check.",
         ),
         SandboxCheck("no_external_assets", "regex", r'(src=["\x27][^"\x27]*\.(png|jpg|jpeg|gif|zip)|url\([^)]*\.(png|jpg|jpeg|gif))', weight=1.0, negate=True),
         SandboxCheck(
@@ -720,7 +727,7 @@ MULTILINGUAL_TASK = SandboxTask(
     prompt=(
         "You are a linguist. Answer each of the following 12 questions. "
         "For each, give ONLY the correct form, no explanation.\n\n"
-        "1. Slovak declension: genitive singular of 'diet (child).\n"
+        "1. Slovak declension: genitive singular of 'dieťa' (child).\n"
         "2. Slovak declension: instrumental plural of 'mesto' (city).\n"
         "3. English: past tense of 'run'.\n"
         "4. English: third-person singular present of 'go'.\n"
@@ -732,24 +739,29 @@ MULTILINGUAL_TASK = SandboxTask(
         "10. Chinese: measure word (classifier) for 'book'.\n"
         "11. Japanese: past tense of 'taberu' (to eat).\n"
         "12. Arabic: plural of 'kitab' (book).\n\n"
-        "Output format: numbered list 1-12, one answer per line. "
-        "No extra text."
+        "Keep any pronoun the question asks for (for example 'je' in French). "
+        "Answer in the language's normal script; a Latin transliteration "
+        "counts too.\n\n"
+        "Output format: numbered list 1-12, one answer per line, each line "
+        "starting with its number. No extra text."
     ),
     checks=[
         no_reasoning_check(),
         SandboxCheck("has_answers", "regex", r"(?:^|\n)1\.[ \t]*\S", weight=1.0, critical=True),
-        SandboxCheck("answer_diet", "regex", r"1\.\s*det", weight=1.5, critical=True),
-        SandboxCheck("answer_mesto", "regex", r"2\.\s*mestami", weight=1.5, critical=True),
-        SandboxCheck("answer_run", "regex", r"3\.\s*ran\b", weight=1.5, critical=True),
-        SandboxCheck("answer_go", "regex", r"4\.\s*goes\b", weight=1.5, critical=True),
-        SandboxCheck("answer_kind", "regex", r"5\.\s*des\s+Kindes", weight=1.5, critical=True),
-        SandboxCheck("answer_aller", "regex", r"6\.\s*suis\s+all", weight=1.5, critical=True),
-        SandboxCheck("answer_hablar", "regex", r"7\.\s*he\s+hablado", weight=1.5, critical=True),
-        SandboxCheck("answer_andare", "regex", r"8\.\s*sono\s+andato", weight=1.5, critical=True),
-        SandboxCheck("answer_kniga", "regex", r"9\.\s*knigi", weight=1.5, critical=True),
-        SandboxCheck("answer_chinese", "regex", r"10\.\s*ben", weight=1.5, critical=True),
-        SandboxCheck("answer_taberu", "regex", r"11\.\s*tabeta", weight=1.5, critical=True),
-        SandboxCheck("answer_kitab", "regex", r"12\.\s*kutub", weight=1.5, critical=True),
+        # Anchored to the line's own number and accepting every correct form
+        # (native script, Latin transliteration, asked pronoun).
+        SandboxCheck("answer_diet", "regex", r"(?m)^1\.\s*(dieťaťa|dietata)\b", weight=1.5, critical=True),
+        SandboxCheck("answer_mesto", "regex", r"(?m)^2\.\s*mestami\b", weight=1.5, critical=True),
+        SandboxCheck("answer_run", "regex", r"(?m)^3\.\s*ran\b", weight=1.5, critical=True),
+        SandboxCheck("answer_go", "regex", r"(?m)^4\.\s*goes\b", weight=1.5, critical=True),
+        SandboxCheck("answer_kind", "regex", r"(?m)^5\.\s*(?:des\s+)?Kindes\b", weight=1.5, critical=True),
+        SandboxCheck("answer_aller", "regex", r"(?m)^6\.\s*(?:je\s+)?suis\s+all", weight=1.5, critical=True),
+        SandboxCheck("answer_hablar", "regex", r"(?m)^7\.\s*(?:yo\s+)?he\s+hablado", weight=1.5, critical=True),
+        SandboxCheck("answer_andare", "regex", r"(?m)^8\.\s*sono\s+andat[oa]", weight=1.5, critical=True),
+        SandboxCheck("answer_kniga", "regex", r"(?m)^9\.\s*(?:knigi|книги)\b", weight=1.5, critical=True),
+        SandboxCheck("answer_chinese", "regex", r"(?m)^10\.\s*(?:ben|běn|本)\b", weight=1.5, critical=True),
+        SandboxCheck("answer_taberu", "regex", r"(?m)^11\.\s*(?:tabeta|tabemashita|食べた|食べました)", weight=1.5, critical=True),
+        SandboxCheck("answer_kitab", "regex", r"(?m)^12\.\s*(?:kutub|كتب)\b", weight=1.5, critical=True),
         SandboxCheck("no_placeholders", "regex", r"\[[^\]]+\]", weight=2.0, negate=True),
         SandboxCheck("min_words", "min_words", 12, weight=1.0),
     ],
@@ -769,7 +781,9 @@ CALENDAR_TASK = SandboxTask(
         "Create one calendar event for a 45-minute project kickoff on "
         "2026-11-10 starting at 10:00 Europe/Bratislava. Return ONLY a JSON "
         "object with title, start, end, attendees (alice@example.com and "
-        "bob@example.com), and location 'Meet'. Use ISO 8601 datetimes."
+        "bob@example.com), and location 'Meet'. Use ISO 8601 datetimes with an "
+        "explicit offset or Z (09:00Z, 10:00+01:00 and 10:00 mean the same "
+        "instant here); the event lasts 45 minutes."
     ),
     checks=[
         SandboxCheck(
@@ -779,9 +793,9 @@ CALENDAR_TASK = SandboxTask(
             weight=3.0,
             critical=True,
         ),
-        SandboxCheck("start_iso", "regex", r"2026-11-10T10:00", weight=2.0),
-        SandboxCheck("end_iso", "regex", r"2026-11-10T10:45", weight=2.0),
-        SandboxCheck("has_attendees", "regex", r"alice@example\.com", weight=1.0),
+        # Compare the instant, not the string: 09:00Z, 10:00+01:00 and
+        # 2026-11-10T10:00 are the same time in Europe/Bratislava (CET).
+        SandboxCheck("calendar_semantics", "custom", None, weight=5.0),
         SandboxCheck("no_markdown_fence", "regex", r"```", weight=1.0, negate=True),
     ],
     max_repair_attempts=1,
@@ -1914,6 +1928,45 @@ def score_attempt(
                 f"paragraphs={len(candidates)} repeats={repeats} "
                 f"allowed={allowed} looped_tail={looped}"
             )
+        elif check.name == "calendar_semantics":
+            from datetime import datetime, timedelta, timezone
+
+            raw = files.get("calendar.json") or "\n".join(files.values())
+            try:
+                data = json.loads(raw)
+                if not isinstance(data, dict):
+                    raise ValueError("not a JSON object")
+
+                def parse(value: str, fallback_tz) -> datetime:
+                    parsed = datetime.fromisoformat(
+                        str(value or "").strip().replace("Z", "+00:00")
+                    )
+                    return parsed if parsed.tzinfo else parsed.replace(tzinfo=fallback_tz)
+
+                # Europe/Bratislava is CET (+1) on 2026-11-10, so 10:00 local
+                # is 09:00 UTC. A naive datetime is read as local time.
+                cet = timezone(timedelta(hours=1))
+                expected = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
+                start = parse(data.get("start"), cet)
+                end = parse(data.get("end"), cet)
+                attendees = {
+                    str(a).strip().lower() for a in (data.get("attendees") or [])
+                }
+                location = str(data.get("location") or "").strip().lower()
+                problems = []
+                if start != expected:
+                    problems.append(f"start {data.get('start')!r} is not 10:00 Europe/Bratislava")
+                if end - start != timedelta(minutes=45):
+                    problems.append("duration is not 45 minutes")
+                if not {"alice@example.com", "bob@example.com"} <= attendees:
+                    problems.append("attendees must include alice and bob")
+                if location != "meet":
+                    problems.append("location must be Meet")
+                ok = not problems
+                detail = "; ".join(problems) or "correct instant, duration, attendees and location"
+            except Exception as exc:  # noqa: BLE001 - a bad artifact is a failed check
+                ok = False
+                detail = f"cannot parse calendar JSON: {exc}"[:200]
         elif check.name == "coherent_ending":
             combined = "\n".join(files.values())
             text = re.sub(r"<[^>]+>", " ", combined)

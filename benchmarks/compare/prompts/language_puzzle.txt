@@ -1,6 +1,6 @@
 You are a linguist. Answer each of the following 12 questions. For each, give ONLY the correct form, no explanation.
 
-1. Slovak declension: genitive singular of 'diet (child).
+1. Slovak declension: genitive singular of 'dieťa' (child).
 2. Slovak declension: instrumental plural of 'mesto' (city).
 3. English: past tense of 'run'.
 4. English: third-person singular present of 'go'.
@@ -13,4 +13,6 @@ You are a linguist. Answer each of the following 12 questions. For each, give ON
 11. Japanese: past tense of 'taberu' (to eat).
 12. Arabic: plural of 'kitab' (book).
 
-Output format: numbered list 1-12, one answer per line. No extra text.
+Keep any pronoun the question asks for (for example 'je' in French). Answer in the language's normal script; a Latin transliteration counts too.
+
+Output format: numbered list 1-12, one answer per line, each line starting with its number. No extra text.
