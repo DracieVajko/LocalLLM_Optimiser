@@ -38,6 +38,7 @@ def test_all_sandbox_tasks_exist():
         "vision_ui_confluence_page",
         "chaos_notes",
         "security_code_review",
+        "cad_mounting_plate",
     }
     kinds = {t.kind for t in SANDBOX_TASKS.values()}
     assert kinds == {
@@ -646,3 +647,39 @@ def test_calendar_scores_the_instant_not_the_string():
         SANDBOX_TASKS["calendar_event"], {"calendar.json": wrong}
     )
     assert "calendar_semantics" in [c.name for c in failing]
+
+_CORNERS = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+_FACES = [(0, 3, 2), (0, 2, 1), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
+          (3, 7, 6), (3, 6, 2), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5)]
+
+
+def _box_stl(sx, sy, sz):
+    verts = [(x * sx, y * sy, z * sz) for x, y, z in _CORNERS]
+    lines = ["solid box"]
+    for a, b, c in _FACES:
+        lines += ["  facet normal 0 0 0", "    outer loop"]
+        lines += [f"      vertex {verts[i][0]} {verts[i][1]} {verts[i][2]}" for i in (a, b, c)]
+        lines += ["    endloop", "  endfacet"]
+    lines.append("endsolid box")
+    return "\n".join(lines)
+
+
+def test_cad_geometry_rejects_a_solid_block_with_the_right_bbox():
+    # 80x50x14 block: bounding box matches, but it has no holes and 56 000 mm3.
+    files = {
+        "part.stl": _box_stl(80, 50, 14),
+        "model.py": "WIDTH = 80\n",
+        "validation.md": "bounding box 80x50x14; solid count 1; watertight\n",
+    }
+    score, failing, _ = score_attempt(SANDBOX_TASKS["cad_mounting_plate"], files)
+    assert "stl_geometry" in [c.name for c in failing]
+
+
+def test_cad_geometry_rejects_a_wrong_size():
+    files = {
+        "part.stl": _box_stl(10, 10, 10),
+        "model.py": "W = 10\n",
+        "validation.md": "volume\n",
+    }
+    score, failing, _ = score_attempt(SANDBOX_TASKS["cad_mounting_plate"], files)
+    assert "stl_geometry" in [c.name for c in failing]

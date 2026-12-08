@@ -477,6 +477,99 @@ MINECRAFT_WORLD_TASK = SandboxTask(
     artifacts=("index.html",),
 )
 
+# --- 13.4 CAD: precision mechanical part -----------------------------------
+
+CAD_MOUNTING_PLATE_PROMPT = (
+    "Create a precise, fully parametric mechanical mounting plate in CAD.\n"
+    "This is a real engineering part, not a visual illustration. The geometry "
+    "must be dimensionally accurate, manufacturable and suitable for 3D "
+    "printing or machining.\n\n"
+    "UNITS: millimeters.\n"
+    "COORDINATE SYSTEM: plate centered on X and Y, bottom plate face at Z=0.\n\n"
+    "1. MAIN PLATE\n"
+    "- Overall 80 mm X 50 mm, thickness 6 mm, symmetrical about X=0 and Y=0.\n"
+    "- Rounded vertical corners R3. Bottom face Z=0, top face Z=6.\n\n"
+    "2. MOUNTING HOLES\n"
+    "- Four through-holes, diameter 6.5 mm, centers (+30,+15), (+30,-15), "
+    "(-30,+15), (-30,-15).\n"
+    "- Cylindrical, perpendicular to the plate, passing completely through.\n\n"
+    "3. UPPER CENTRAL BOSS\n"
+    "- Cylinder OD 24 mm, height 5 mm above the plate, concentric with the "
+    "origin, bottom at Z=6.\n\n"
+    "4. LOWER CENTRAL BOSS\n"
+    "- Cylinder OD 18 mm, height 3 mm below the plate, concentric, top at Z=0.\n\n"
+    "5. CENTRAL THROUGH-BORE\n"
+    "- Diameter 10 mm, concentric with both bosses, cut continuously through "
+    "the upper boss, plate and lower boss. A real cut, not a decorative circle.\n\n"
+    "6. EDGE FINISHING\n"
+    "- 0.5 mm x 45 deg chamfers on exposed outer perimeter and boss edges.\n"
+    "- 0.3 mm x 45 deg chamfers on the hole and bore entrances.\n"
+    "- Preserve every functional dimension.\n\n"
+    "ENGINEERING REQUIREMENTS\n"
+    "- Plate and both bosses form ONE fused solid; no overlapping bodies.\n"
+    "- All holes genuinely cut through. No self-intersections, zero-thickness "
+    "surfaces or invalid geometry.\n"
+    "- Keep the part symmetrical and dimensionally accurate.\n"
+    "- Use proper CAD features or Boolean operations.\n\n"
+    "PARAMETRIC REQUIREMENTS\n"
+    "- Expose the main dimensions as named parameters in model.py.\n"
+    "- Keep the geometry editable and the construction logical.\n\n"
+    "VALIDATION (put the numbers in validation.md)\n"
+    "- Bounding box 80 x 50 x 14 mm, Z from -3 to +11.\n"
+    "- Five through-holes, exactly one connected solid, watertight, valid.\n\n"
+    "DELIVERABLES (text files only, no binary)\n"
+    "1. part.stl - ASCII STL of the finished part in mm.\n"
+    "2. model.py - the parametric source that builds it.\n"
+    "3. validation.md - bounding box, solid count, volume, topology report.\n\n"
+    "Actually construct the CAD model and validate it. Do not return only a "
+    "description or a rendering. Do not ask questions; if an operation is "
+    "impossible, find a geometrically valid alternative without silently "
+    "omitting a required feature."
+)
+
+CAD_MOUNTING_PLATE_TASK = SandboxTask(
+    id="cad_mounting_plate",
+    kind=SandboxTaskKind.TEXT,
+    title="CAD: precision mounting plate (single solid)",
+    prompt=CAD_MOUNTING_PLATE_PROMPT,
+    checks=[
+        SandboxCheck("part_stl_exists", "files", ["part.stl"], weight=2.0, critical=True),
+        SandboxCheck("model_script_exists", "files", ["model.py"], weight=1.0),
+        SandboxCheck(
+            "validation_report",
+            "regex",
+            r"(?i)(bounding box|solid count|volume|watertight)",
+            weight=1.0,
+        ),
+        # Measures the real mesh: watertight alone is not enough (a plate with
+        # a cylinder merely placed on it is watertight but has 2 components).
+        SandboxCheck(
+            "stl_geometry",
+            "custom",
+            {
+                "size": [80, 50, 14],
+                "tol": 0.6,
+                "solids": 1,
+                "watertight": True,
+                "min_volume": 18_000,
+                "max_volume": 32_000,
+                "z_min": -3.4,
+                "z_max": 11.4,
+            },
+            weight=5.0,
+            critical=True,
+            hint="Export one fused, watertight solid: 80 x 50 x 14 mm overall, "
+            "Z from -3 to 11, with the four holes and the central bore really cut.",
+        ),
+    ],
+    max_repair_attempts=1,
+    timeout_s=600.0,
+    max_output_tokens=8192,
+    network_allowed=False,
+    allowed_executables=(),
+    artifacts=("part.stl", "model.py", "validation.md"),
+)
+
 #: Closed-source research package: primary, technical, outdated, conflicting
 #: and irrelevant sources. The model must handle the conflict and must not
 #: invent citations.
@@ -1342,6 +1435,7 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
                                     MINECRAFT_WORLD_TASK,
             VISION_DESCRIBE_TASK,
         MULTILINGUAL_TASK,
+        CAD_MOUNTING_PLATE_TASK,
     )
 }
 
@@ -1970,6 +2064,67 @@ def score_attempt(
             except Exception as exc:  # noqa: BLE001 - a bad artifact is a failed check
                 ok = False
                 detail = f"cannot parse calendar JSON: {exc}"[:200]
+        elif check.name == "stl_geometry":
+            import tempfile
+
+            from lm_optimizer.services.stl_check import measure_stl
+
+            spec = check.value if isinstance(check.value, dict) else {}
+            target = next(
+                (name for name in files if name.lower().endswith(".stl")), None
+            )
+            if not target:
+                ok, detail = False, "no .stl artifact"
+            else:
+                with tempfile.NamedTemporaryFile(
+                    "w", suffix=".stl", delete=False, encoding="utf-8"
+                ) as handle:
+                    handle.write(files[target])
+                    temp_path = Path(handle.name)
+                try:
+                    stats = measure_stl(temp_path)
+                    problems: list[str] = []
+                    expected = spec.get("size")
+                    tol = float(spec.get("tol", 0.5))
+                    if expected:
+                        for axis, got, want in zip("xyz", stats.size, expected):
+                            if abs(float(got) - float(want)) > tol:
+                                problems.append(f"{axis}={got:.2f} expected {want}")
+                    if spec.get("solids") is not None and stats.components != int(
+                        spec["solids"]
+                    ):
+                        problems.append(
+                            f"components={stats.components} expected {spec['solids']}"
+                        )
+                    if spec.get("watertight") and not stats.watertight:
+                        problems.append("not watertight")
+                    if spec.get("min_volume") is not None and stats.volume < float(
+                        spec["min_volume"]
+                    ):
+                        problems.append(f"volume {stats.volume:.1f} < {spec['min_volume']}")
+                    if spec.get("max_volume") is not None and stats.volume > float(
+                        spec["max_volume"]
+                    ):
+                        problems.append(f"volume {stats.volume:.1f} > {spec['max_volume']}")
+                    if spec.get("z_min") is not None and stats.bbox_min[2] < float(
+                        spec["z_min"]
+                    ):
+                        problems.append(f"z_min {stats.bbox_min[2]:.2f}")
+                    if spec.get("z_max") is not None and stats.bbox_max[2] > float(
+                        spec["z_max"]
+                    ):
+                        problems.append(f"z_max {stats.bbox_max[2]:.2f}")
+                    ok = not problems
+                    detail = stats.detail() + (
+                        "; " + "; ".join(problems) if problems else ""
+                    )
+                except Exception as exc:  # noqa: BLE001 - a bad mesh is a failed check
+                    ok, detail = False, f"cannot measure STL: {exc}"[:200]
+                finally:
+                    try:
+                        temp_path.unlink()
+                    except OSError:
+                        pass
         elif check.name == "coherent_ending":
             combined = "\n".join(files.values())
             text = re.sub(r"<[^>]+>", " ", combined)

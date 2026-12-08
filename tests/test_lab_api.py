@@ -78,6 +78,7 @@ def test_lab_sandbox_tasks_endpoint(client):
         "vision_ui_confluence_page",
         "chaos_notes",
         "security_code_review",
+        "cad_mounting_plate",
     } == ids
     for task in tasks:
         assert task["checks"]
