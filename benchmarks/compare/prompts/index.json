@@ -20,7 +20,7 @@
     "title": "Company marketing website"
   },
   "research_synthesis": {
-    "artifact": null,
+    "artifact": "output.txt",
     "prompt_file": "research_synthesis.txt",
     "title": "Source-grounded research synthesis"
   },

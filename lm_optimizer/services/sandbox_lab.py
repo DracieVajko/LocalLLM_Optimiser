@@ -438,7 +438,8 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             "camera_orbit",
             "regex",
             r"(OrbitControls|controls\s*\.\s*update\s*\(|"
-            r"camera\.position\.[xyz]\s*[+\-]?=|camera\.rotation\.[xy]\s*[+\-]?=)",
+            r"camera\.position\.[xyz]\s*[+\-]?=|camera\.rotation\.[xy]\s*[+\-]?=|"
+            r"camera\.position\.set\([^)]*(Math\.(cos|sin)|angle|time|clock|elapsed))",
             weight=1.5,
             hint="Let the user orbit the camera around the island: THREE.OrbitControls with controls.update() in the render loop, or update camera.position from mouse drag. A static camera fails this check.",
         ),

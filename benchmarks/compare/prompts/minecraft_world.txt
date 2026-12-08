@@ -13,6 +13,10 @@ The scene must contain:
 - At least 2 trees (log + leaves blocks).
 - A small cabin with walls, door and roof.
 - A camera that always looks AT the island (camera.lookAt on center).
+- An orbitable camera: dragging the mouse rotates the view around the
+  skyblock. Use THREE.OrbitControls (with controls.update() in the render
+  loop) or update camera.position from pointer movement. A camera that
+  never moves is a failure even if the island renders.
 - Smooth rendering with requestAnimationFrame. No animated sky needed.
 
 Output ONLY the complete HTML in a markdown code fence starting with ```html and ending with ```. Do not include any other text.
