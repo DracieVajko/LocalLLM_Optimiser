@@ -4103,6 +4103,11 @@ async def _run_sandbox_job(
             settings_from_reasoning as _settings_from_reasoning,
         )
 
+        execution_backend = ""
+        if definition.kind.value == "blender":
+            chosen = (blender_mode or definition.blender_mode or "mcp").strip().lower()
+            execution_backend = "script" if chosen == "script" else "mcp"
+
         _record_run(
             model,
             task_id,
@@ -4116,6 +4121,7 @@ async def _run_sandbox_job(
                 max_output_tokens=definition.max_output_tokens,
                 temperature=temperature,
             ),
+            execution_backend=execution_backend,
         )
 
         _sandbox_jobs[job_id] = {

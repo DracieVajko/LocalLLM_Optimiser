@@ -269,6 +269,7 @@ def record_run(
     prompt: str | None = None,
     settings: dict[str, Any] | None = None,
     origin: str = "local",
+    execution_backend: str = "",
 ) -> dict[str, Any]:
     """Append one sandbox run record; returns the stored record.
 
@@ -301,6 +302,9 @@ def record_run(
         "model": model,
         "task": task,
         "origin": clean_origin,
+        # How the model drove the tool: "mcp" or "script" for Blender, empty
+        # for tasks with no execution backend. Never mixed in the reports.
+        "execution_backend": str(execution_backend or ""),
         "status": status,
         "first_pass_success": bool(result.get("first_pass_success")),
         "final_success": bool(result.get("final_success")),

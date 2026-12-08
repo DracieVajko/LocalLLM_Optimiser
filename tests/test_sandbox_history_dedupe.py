@@ -391,3 +391,15 @@ def test_record_run_stores_generation_prefill_and_load_metrics(tmp_path: Path):
     assert row["completion_tokens"] == 40
     assert row["thinking_chars"] == 17
     assert row["thinking_present"] is True
+
+def test_record_run_stores_the_execution_backend(tmp_path: Path):
+    path = tmp_path / "runs.jsonl"
+    sh.record_run(
+        "m",
+        "t",
+        {"status": "measured", "final_success": True, "final_score": 1.0},
+        path=path,
+        execution_backend="mcp",
+    )
+    row = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    assert row["execution_backend"] == "mcp"

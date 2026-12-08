@@ -1461,6 +1461,10 @@ def _run_sandbox_one(
         # served, and the requested load config stays explicitly unverified.
         payload["context_length"] = run_meta.get("context_length")
         payload["config_verification"] = run_meta["config_verification"]
+    execution_backend = ""
+    if definition.kind.value == "blender":
+        chosen = (blender_mode or definition.blender_mode or "mcp").strip().lower()
+        execution_backend = "script" if chosen == "script" else "mcp"
     record_run(
         model or "(none)",
         task_id,
@@ -1470,6 +1474,7 @@ def _run_sandbox_one(
         prompt=definition.prompt,
         settings=run_meta.get("settings"),
         origin=origin,
+        execution_backend=execution_backend,
     )
     payload["workdir"] = str(workdir)
     # Stamp every generated web / blender artifact with the model that made it,

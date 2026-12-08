@@ -205,6 +205,7 @@
       maxTokens: settings.max_output_tokens,
       thinkingEffort: settings.reasoning_effort,
       origin: r.origin || 'local',
+      executionBackend: r.execution_backend || '',
       task: r.task || 'sandbox'
     });
     return {

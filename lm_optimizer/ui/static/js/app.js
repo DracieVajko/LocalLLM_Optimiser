@@ -1,9 +1,9 @@
 // LM Studio Auto Optimizer - Main Application
 
-import { API } from './api.js?v=42';
-import { UI } from './ui.js?v=42';
-import { Charts } from './charts.js?v=42';
-import { WebSocketManager } from './websocket.js?v=42';
+import { API } from './api.js?v=43';
+import { UI } from './ui.js?v=43';
+import { Charts } from './charts.js?v=43';
+import { WebSocketManager } from './websocket.js?v=43';
 
 // Application State
 const App = {
