@@ -42,6 +42,15 @@ for obj in meshes:
 heights = [float(o.dimensions.z) for o in meshes]
 wide = max(mins[0], mins[1])
 size = [maxs[0] - mins[0], maxs[1] - mins[1], maxs[2] - mins[2]] if meshes else [0, 0, 0]
+
+modifier_types = {}
+for obj in bpy.data.objects:
+    for mod in obj.modifiers:
+        modifier_types[mod.type] = modifier_types.get(mod.type, 0) + 1
+actions = list(bpy.data.actions)
+keyframes = sum(len(fc.keyframe_points) for a in actions for fc in a.fcurves)
+scene = bpy.context.scene
+
 payload = {
     "objects": len(bpy.data.objects),
     "meshes": len(meshes),
@@ -52,6 +61,17 @@ payload = {
     "height_max": round(max(heights), 2) if heights else 0.0,
     "height_min": round(min(heights), 2) if heights else 0.0,
     "tall_objects": sum(1 for h in heights if h >= 15.0),
+    "materials": len(bpy.data.materials),
+    "images": len(bpy.data.images),
+    "modifiers": sum(modifier_types.values()),
+    "modifier_types": modifier_types,
+    "collections": [c.name for c in bpy.data.collections],
+    "actions": len(actions),
+    "keyframes": keyframes,
+    "frame_start": int(scene.frame_start),
+    "frame_end": int(scene.frame_end),
+    "fps": int(scene.render.fps),
+    "armatures": sum(1 for o in bpy.data.objects if o.type == "ARMATURE"),
 }
 print("BLEND_JSON " + json.dumps(payload))
 '''
@@ -68,6 +88,18 @@ class BlendStats:
     height_max: float = 0.0
     height_min: float = 0.0
     tall_objects: int = 0
+    # Scene architecture and animation, for the Blender benchmark validators.
+    materials: int = 0
+    images: int = 0
+    modifiers: int = 0
+    modifier_types: dict[str, int] = field(default_factory=dict)
+    collections: list[str] = field(default_factory=list)
+    actions: int = 0
+    keyframes: int = 0
+    frame_start: int = 0
+    frame_end: int = 0
+    fps: int = 0
+    armatures: int = 0
     error: str = ""
 
     @property
@@ -85,6 +117,17 @@ class BlendStats:
             "height_max": self.height_max,
             "height_min": self.height_min,
             "tall_objects": self.tall_objects,
+            "materials": self.materials,
+            "images": self.images,
+            "modifiers": self.modifiers,
+            "modifier_types": self.modifier_types,
+            "collections": self.collections,
+            "actions": self.actions,
+            "keyframes": self.keyframes,
+            "frame_start": self.frame_start,
+            "frame_end": self.frame_end,
+            "fps": self.fps,
+            "armatures": self.armatures,
             "error": self.error,
         }
 

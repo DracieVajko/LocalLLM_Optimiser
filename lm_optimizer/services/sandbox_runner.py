@@ -927,6 +927,9 @@ class SandboxRunner:
                             "city_mesh_count",
                             "city_height_variety",
                             "city_footprint",
+                            "product_mesh_count",
+                            "product_materials",
+                            "product_collections",
                         )
                         for check in self.task.checks
                     )
@@ -954,6 +957,23 @@ class SandboxRunner:
                             max(stats.size) >= 40,
                             f"size={stats.size}",
                         )
+                        wanted = {check.name for check in self.task.checks}
+                        if "product_mesh_count" in wanted:
+                            custom["product_mesh_count"] = (
+                                stats.meshes >= 8,
+                                f"meshes={stats.meshes} (min 8)",
+                            )
+                        if "product_materials" in wanted:
+                            custom["product_materials"] = (
+                                stats.materials >= 3,
+                                f"materials={stats.materials} (min 3)",
+                            )
+                        if "product_collections" in wanted:
+                            custom["product_collections"] = (
+                                len(stats.collections) >= 2,
+                                f"collections={len(stats.collections)} "
+                                f"(min 2): {', '.join(stats.collections)[:120]}",
+                            )
                 else:
                     custom["blend_is_binary"] = (
                         False,

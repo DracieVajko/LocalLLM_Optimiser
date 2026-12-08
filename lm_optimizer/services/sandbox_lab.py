@@ -498,6 +498,66 @@ MINECRAFT_WORLD_TASK = SandboxTask(
     artifacts=("index.html",),
 )
 
+# --- 13.3b Blender: product visualization -----------------------------------
+
+PRODUCT_VISUALIZATION_PROMPT = (
+    "BLENDER BENCHMARK - PRODUCT VISUALIZATION\n\n"
+    "Create a professional product visualization of a premium compact "
+    "wireless desktop speaker in Blender. It must look like a real commercial "
+    "product, not a pile of primitives.\n\n"
+    "DIMENSIONS: enclosure 180 x 80 x 55 mm with realistic rounded edges; "
+    "front grille; two visible circular drivers; top control buttons; rear "
+    "USB-C port; four rubber feet underneath.\n\n"
+    "GEOMETRY: coherent industrial design, one clean enclosure body, separate "
+    "drivers/grille/controls/feet, controlled bevels, no intersecting surfaces "
+    "or visible gaps, corrected shading. The grille may be real geometry or a "
+    "convincing procedural perforation.\n\n"
+    "MATERIALS: graphite anodized aluminium enclosure, black textile grille, "
+    "slightly reflective driver membranes, rubber feet, subtle metal details. "
+    "Procedural textures only - no downloads. Realistic roughness/metallic.\n\n"
+    "LIGHTING: three-point product lighting (large soft key, controlled fill, "
+    "rim light), soft ground contact shadow, neutral studio environment.\n\n"
+    "CAMERA: three-quarter front view, 70-85 mm equivalent, product fills "
+    "about 70% of the frame. Optional secondary top-detail camera.\n\n"
+    "RENDER: 1600 x 1200 into preview.png (Cycles if available, otherwise "
+    "Eevee), antialiasing and denoising, AgX/Filmic, neutral background.\n\n"
+    "QUALITY CONTROL: inspect the scene for missing components, verify "
+    "material assignments, render a preview, inspect the actual image, fix "
+    "visible defects and render the final result.\n\n"
+    "DELIVER: build_scene.py (the Blender Python script), scene.blend and "
+    "preview.png. Use meaningful object names and organize objects into "
+    "collections.\n\n"
+    "Do not substitute a decorated cube for a properly modeled product. "
+    "Output only the Python script that Blender runs."
+)
+
+BLENDER_PRODUCT_TASK = SandboxTask(
+    id="blender_product",
+    kind=SandboxTaskKind.BLENDER,
+    title="Blender: product visualization (wireless speaker)",
+    prompt=PRODUCT_VISUALIZATION_PROMPT,
+    checks=[
+        SandboxCheck("script_defines_scene", "regex", r"(import\s+bpy|bpy\.)", weight=2.0, critical=True),
+        SandboxCheck("saves_blend", "regex", r"save_as_mainfile", weight=1.0, critical=True),
+        SandboxCheck("is_python_code", "custom", None, weight=2.0, critical=True),
+        SandboxCheck("blend_runs", "custom", None, weight=2.0, critical=True),
+        SandboxCheck("blend_is_binary", "custom", None, weight=2.0, critical=True),
+        SandboxCheck("blend_min_size", "custom", None, weight=1.0, critical=True),
+        SandboxCheck("blend_has_camera", "custom", None, weight=1.0),
+        SandboxCheck("blend_has_light", "custom", None, weight=1.0),
+        SandboxCheck("product_mesh_count", "custom", None, weight=1.5),
+        SandboxCheck("product_materials", "custom", None, weight=1.5),
+        SandboxCheck("product_collections", "custom", None, weight=1.0),
+        SandboxCheck("harness_preview_content", "custom", None, weight=2.0),
+    ],
+    max_repair_attempts=1,
+    timeout_s=900.0,
+    max_output_tokens=8192,
+    network_allowed=False,
+    allowed_executables=("blender",),
+    artifacts=("build_scene.py", "scene.blend", "preview.png"),
+)
+
 # --- 13.4 CAD: precision mechanical part -----------------------------------
 
 CAD_MOUNTING_PLATE_PROMPT = (
@@ -1457,6 +1517,7 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
             VISION_DESCRIBE_TASK,
         MULTILINGUAL_TASK,
         CAD_MOUNTING_PLATE_TASK,
+        BLENDER_PRODUCT_TASK,
     )
 }
 

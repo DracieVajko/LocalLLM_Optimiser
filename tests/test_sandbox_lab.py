@@ -39,6 +39,7 @@ def test_all_sandbox_tasks_exist():
         "chaos_notes",
         "security_code_review",
         "cad_mounting_plate",
+        "blender_product",
     }
     kinds = {t.kind for t in SANDBOX_TASKS.values()}
     assert kinds == {
