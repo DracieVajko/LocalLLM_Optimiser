@@ -877,7 +877,7 @@ body.has-compare .content { padding-bottom: 120px; }
 
 </style>
       <link rel="stylesheet" href="/static/css/workspace-components.css" />
-      <script src="/static/js/reference-api.js?v=40"></script>
+      <script src="/static/js/reference-api.js?v=42"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1238,6 +1238,7 @@ body.has-compare .content { padding-bottom: 120px; }
     tidy: false, selected: new Set(), tagMenuOpen: false,
     sandboxModel: null, sandboxRunId: null, sandboxTab: 'output', loadedSig: '',
     sandboxMode: 'model', sandboxTest: '', sandboxTestSort: 'score',
+    sandboxManage: false, sandboxSelected: new Set(), thinkingCache: {},
     showFailedModels: false,
     modelDetailId: null,     drawerId: null, drawerTab: 'output', pageRunId: null, pageTab: 'output', previewArtifactId: null, previewArtifactUrl: '',
     compareA: null, compareB: null, compareModelA: null, compareModelB: null,
@@ -1758,11 +1759,11 @@ body.has-compare .content { padding-bottom: 120px; }
       const group = allGroups.find((g) => g.m.id === state.sandboxModel);
       selected = group && (group.runs.find((r) => r.status === 'success') || group.runs[0]);
     }
-    const row = (r) => `<div class="sandbox-run-row"><button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${esc(r.id)}"><span>${esc(r.name)}</span><small class="sandbox-run-stats">${num(r.decodeTps)} t/s · ${fmtSeconds(r.latencyMs)} · load ${fmtSeconds(r.loadMs)}</small><time>${timeAgo(r.createdAt)}</time></button><button class="icon-btn" type="button" data-action="open-test-preview" data-id="${esc(r.id)}" aria-label="Inspect ${esc(r.name)}" title="Inspect preview">${icon('eye')}</button></div>`;
+    const row = (r) => `<div class="sandbox-run-row">${state.sandboxManage ? `<input type="checkbox" data-action="select-sandbox-run-check" data-id="${esc(r.id)}" ${state.sandboxSelected.has(r.id) ? 'checked' : ''} aria-label="Select ${esc(r.name)}"/>` : ''}<button class="sandbox-run ${selected && r.id === selected.id ? 'is-selected' : ''}" type="button" data-action="select-sandbox-run" data-id="${esc(r.id)}"><span>${esc(r.name)}</span><small class="sandbox-run-stats">${num(r.decodeTps)} t/s · ${fmtSeconds(r.latencyMs)} · load ${fmtSeconds(r.loadMs)}</small><time>${timeAgo(r.createdAt)}</time></button><button class="icon-btn" type="button" data-action="open-test-preview" data-id="${esc(r.id)}" aria-label="Inspect ${esc(r.name)}" title="Inspect preview">${icon('eye')}</button></div>`;
     const openSection = (title, list, cls) => list.length ? `<div class="sandbox-section"><p class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></p>${list.map(row).join('')}</div>` : '';
     const foldedSection = (title, list, cls) => list.length ? `<details class="sandbox-section"><summary class="sandbox-section-head ${cls || ''}">${esc(title)} <span>${list.length}</span></summary>${list.map(row).join('')}</details>` : '';
     const groupHtml = groups.map((g) => {
-      const open = g.m.id === state.sandboxModel;
+      const open = state.sandboxManage || g.m.id === state.sandboxModel;
       const st = stats.get(g.m.id);
       const successByName = new Map(), failedByName = new Map(), notMeasuredByName = new Map(), older = [];
       g.runs.forEach((r) => {
@@ -1793,7 +1794,12 @@ body.has-compare .content { padding-bottom: 120px; }
     if (state.sandboxMode === 'test') return renderSandboxByTest(allRuns, modeToggle);
     return `<div class="view">
       ${viewHead('Sandbox', 'Experiments', 'Runs grouped by model. Failed and not-measured tests stay folded until you open them.', `${modeToggle}${toggle}<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI commands</button>`)}
-      <div class="sandbox-grid"><section class="panel"><div class="panel-head"><div><h2>By model</h2><p>${groups.length} models · ${allRuns.length} tests${hiddenNote}</p></div></div><div class="panel-body"><div class="model-stack">${groupHtml || '<p class="snapshot-note">No sandbox runs for the current filter.</p>'}</div></div></section>
+      <div class="sandbox-grid"><section class="panel"><div class="panel-head"><div><h2>By model</h2><p>${groups.length} models · ${allRuns.length} tests${hiddenNote}</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="toggle-sandbox-manage">${state.sandboxManage ? 'Done managing' : 'Manage tests'}</button></div><div class="panel-body">${state.sandboxManage ? `<div class="bulk-bar"><strong>${state.sandboxSelected.size} selected</strong>
+        <button class="btn btn-danger btn-sm" type="button" data-action="delete-sandbox-selected" ${state.sandboxSelected.size ? '' : 'disabled'}>${icon('trash')} Delete selected</button>
+        <button class="btn btn-danger btn-sm" type="button" data-action="delete-sandbox-status" data-status="failed">Delete all failed</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="delete-sandbox-status" data-status="not_measured">Delete not measured</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="delete-sandbox-status" data-status="success">Delete all success</button>
+      </div>` : ''}<div class="model-stack">${groupHtml || '<p class="snapshot-note">No sandbox runs for the current filter.</p>'}</div></div></section>
       <section class="panel"><div class="panel-body">${preview}</div></section></div>
     </div>`;
   }
@@ -1866,19 +1872,26 @@ body.has-compare .content { padding-bottom: 120px; }
 
   function previewContent(r, tab, scope) {
     const tabs = r.sandbox
-      ? [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['raw', 'Raw JSON'], ['artifacts', 'Artifacts']]
-      : [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['raw', 'Raw JSON'], ['timing', 'Timing'], ['artifacts', 'Artifacts']];
+      ? [['input', 'Input'], ['output', 'Output'], ['thinking', 'Thinking'], ['artifacts', 'Artifacts']].concat(r.logs ? [['logs', 'Logs']] : [])
+      : [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['timing', 'Timing'], ['artifacts', 'Artifacts']];
     let body;
-    if (tab === 'logs') body = `<pre class="code-block">${esc(r.logs)}</pre>`;
-    else if (tab === 'thinking') {
-      const hasThinkingLog = (r.artifacts || []).some((name) => String(name).split('/').pop() === 'thinking.log');
-      body = r.thinking
-        ? `<pre class="code-block">${esc(r.thinking)}</pre>`
-        : (r.thinkingChars || hasThinkingLog
-          ? `<div class="empty">${icon('info')}<h3>Thinking trace captured</h3><p>${r.thinkingChars ? num(r.thinkingChars, 0) + ' characters were' : 'The trace was'} saved as <code>thinking.log</code>. Open the Artifacts tab to view the raw trace.</p></div>`
-          : `<div class="empty">${icon('info')}<h3>No separate thinking trace</h3><p>${r.thinkingEnabled ? 'Thinking was enabled, but this model returned no separate reasoning channel. ' : 'Thinking was disabled for this run. '}The complete raw reply is preserved in <code>model_output.txt</code> (Artifacts tab), including any reasoning the model put in the content.</p></div>`);
+    if (tab === 'input') {
+      const task = (window.__REF_SANDBOX_TASKS || []).find((t) => t.id === r.name);
+      const exact = r.prompt || '';
+      const shown = exact || (task && task.prompt) || '';
+      body = `<div class="section-row mb-3"><h3 class="m-0">Prompt sent to the model</h3><button class="btn btn-secondary btn-sm" type="button" data-action="open-prompt" data-id="${esc(r.id)}">${icon('eye')} Open in a window</button></div><pre class="code-block">${esc(shown || '(no prompt recorded)')}</pre><p class="snapshot-note">${exact ? 'This is exactly what the model received.' : 'The exact prompt of this run was not stored (older run); this is the task default.'} Attached images, when a task has them, are listed under Artifacts.</p>`;
     }
-    else if (tab === 'raw') body = `<pre class="code-block">${esc(r.raw)}</pre>`;
+    else if (tab === 'logs') body = `<pre class="code-block">${esc(r.logs)}</pre>`;
+    else if (tab === 'thinking') {
+      const cached = state.thinkingCache[r.id];
+      const hasThinkingLog = (r.artifacts || []).some((name) => String(name).split('/').pop() === 'thinking.log');
+      const trace = r.thinking || cached || '';
+      body = trace
+        ? `<pre class="code-block">${esc(trace)}</pre>`
+        : hasThinkingLog
+          ? `<div class="empty">${icon('info')}<h3>Thinking.log is stored</h3><p>Open this tab again to load it, or use the button.</p><button class="btn btn-secondary btn-sm" type="button" data-action="load-thinking" data-id="${esc(r.id)}">${icon('eye')} Load thinking.log</button></div>`
+          : `<div class="empty">${icon('info')}<h3>No separate thinking trace</h3><p>${r.thinkingEnabled ? 'Thinking was enabled, but this model returned no separate reasoning channel. ' : 'Thinking was disabled for this run. '}The complete raw reply is preserved in <code>model_output.txt</code> (Artifacts tab), including any reasoning the model put in the content.</p></div>`;
+    }
     else if (tab === 'timing') body = `<div class="timeline">${timelineRow(r, 'This run · ' + modelLabel(r.modelId), Math.max(totalMs(r), 1))}<div class="timeline-legend">${Object.keys(STAGE_CLASS).map((k) => `<span class="legend-item"><span class="legend-swatch ${STAGE_CLASS[k]}"></span>${k}</span>`).join('')}</div></div><div class="mt-4">${timingTable(r)}</div><p class="snapshot-note mt-3">From prompt processing to finish${r.thinkingEnabled ? ', including a ' + esc(r.thinkingEffort || 'medium') + ' thinking step' : '; no thinking trace was captured'}.</p>`;
     else if (tab === 'artifacts') body = artifactList(r);
     else if (r.sandbox && r.noOutput) body = `<div class="empty">${icon('file')}<h3>No viewable output</h3><p>The model reply did not contain a usable answer or artifact, so this run is not a pass. Open the raw response to audit what it produced.</p></div>`;
@@ -1906,7 +1919,7 @@ body.has-compare .content { padding-bottom: 120px; }
       </div>
       <details class="config-details"><summary>Configuration used for this run</summary><div class="config-grid">${Object.entries(r.config || {}).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div></details>
       <div style="display:grid;gap:var(--space-4)"><div><div class="section-row"><h3 style="font-size:var(--text-sm);margin:0">Prompt</h3><button class="btn btn-secondary btn-sm" type="button" data-action="open-prompt" data-id="${esc(r.id)}">${icon('eye')} View prompt</button></div><p class="snapshot-note">${esc((r.prompt || '(no prompt recorded)').slice(0, 160))}${(r.prompt || '').length > 160 ? '…' : ''}</p></div>
-      <div><div class="tabs" role="tablist" aria-label="Run detail sections">${tabs.map(([v, l]) => `<button class="tab ${tab === v ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === v}" data-action="preview-tab" data-scope="${scope}" data-tab="${v}">${l}</button>`).join('')}</div><div style="padding-top:var(--space-4)">${body}</div></div></div>`;
+      <div><div class="tabs" role="tablist" aria-label="Run detail sections">${tabs.map(([v, l]) => `<button class="tab ${tab === v ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === v}" data-action="preview-tab" data-scope="${scope}" data-tab="${v}" data-id="${esc(r.id)}">${l}</button>`).join('')}</div><div style="padding-top:var(--space-4)">${body}</div></div></div>`;
   }
 
   function renderModel() {
@@ -2413,6 +2426,19 @@ body.has-compare .content { padding-bottom: 120px; }
     a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
     document.body.appendChild(a); a.click(); a.remove();
   }
+  // Fetch thinking.log once per run and keep it for this session. It is a
+  // sidecar, so it is read as plain text (raw=1), never as an HTML page.
+  async function ensureThinking(runId) {
+    const run = state.runs.find((x) => x.id === runId);
+    if (!run || run.thinking || state.thinkingCache[run.id]) return;
+    const ref = artifactRef('thinking.log', run);
+    if (!ref) return;
+    try {
+      const res = await fetch(ref.url + '&raw=1');
+      if (res.ok) state.thinkingCache[run.id] = await res.text();
+    } catch (_) { /* leave the empty state */ }
+  }
+
   function renderView() {
     const root = $('#view-root');
     const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, artifacts: renderArtifacts, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule, ladder: renderLadder };
@@ -2573,7 +2599,7 @@ body.has-compare .content { padding-bottom: 120px; }
     } catch (e) { err.textContent = 'Invalid JSON: ' + e.message; err.hidden = false; toast('Invalid JSON', true); }
   }
 
-  function onAction(el) {
+  async function onAction(el) {
     const action = el.dataset.action, id = el.dataset.id;
     if (document.body.classList.contains('standalone-mode') && !['rate', 'clear-rating', 'preview-tab', 'copy-preview', 'open-detail-page', 'preview-artifact', 'copy-artifact-link', 'download-artifact', 'copy-detail-link-modal', 'open-model'].includes(action)) return;
     switch (action) {
@@ -2843,14 +2869,54 @@ body.has-compare .content { padding-bottom: 120px; }
         renderView(); break;
       }
       case 'toggle-failed-models': state.showFailedModels = !state.showFailedModels; renderView(); break;
+      case 'toggle-sandbox-manage':
+        state.sandboxManage = !state.sandboxManage;
+        if (!state.sandboxManage) state.sandboxSelected.clear();
+        renderView();
+        break;
+      case 'select-sandbox-run-check': {
+        if (state.sandboxSelected.has(id)) state.sandboxSelected.delete(id);
+        else state.sandboxSelected.add(id);
+        renderView();
+        break;
+      }
+      case 'delete-sandbox-selected': {
+        const ids = [...state.sandboxSelected];
+        if (!ids.length) break;
+        confirmAction(`Delete ${ids.length} selected sandbox run(s) and their files?`, 'Delete', async () => {
+          const res = await window.__REF_DELETE_SANDBOX({ run_ids: ids });
+          state.sandboxSelected.clear();
+          toast(res ? `Deleted ${res.records_deleted} run(s) and ${res.directories_deleted} folder(s)` : 'Delete failed', !res);
+          if (res) await window.__REF_RELOAD();
+          else renderView();
+        });
+        break;
+      }
+      case 'delete-sandbox-status': {
+        const status = el.dataset.status;
+        const label = status === 'not_measured' ? 'not measured' : status;
+        confirmAction(`Delete all ${label} sandbox runs and their files?`, 'Delete', async () => {
+          const res = await window.__REF_DELETE_SANDBOX({ statuses: [status] });
+          toast(res ? `Deleted ${res.records_deleted} run(s) and ${res.directories_deleted} folder(s)` : 'Delete failed', !res);
+          if (res) await window.__REF_RELOAD();
+          else renderView();
+        });
+        break;
+      }
       case 'set-sandbox-mode': state.sandboxMode = el.dataset.mode === 'test' ? 'test' : 'model'; renderView(); break;
       case 'close-model-group': state.sandboxModel = null; state.sandboxRunId = null; renderView(); break;
       case 'select-sandbox-run': state.sandboxRunId = id; renderView(); break;
       case 'preview-tab': {
         const tab = el.dataset.tab;
+        if (tab === 'thinking') await ensureThinking(el.dataset.id);
         if (el.dataset.scope === 'drawer') { state.drawerTab = tab; refreshDrawer(); }
         else if (el.dataset.scope === 'page') { state.pageTab = tab; renderStandaloneDetail(state.pageRunId); }
         else { state.sandboxTab = tab; renderView(); }
+        break;
+      }
+      case 'load-thinking': {
+        await ensureThinking(id);
+        renderView();
         break;
       }
       case 'copy-preview': {

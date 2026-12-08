@@ -86,6 +86,9 @@
   }
   const getJSON = (p) => req(p);
 
+  // Delete sandbox history rows (and their files) by verdict or run id.
+  window.__REF_DELETE_SANDBOX = (payload) => req('/api/sandbox/runs/clear', 'POST', payload);
+
   function mapModel(m, i) {
     const name = m.name || m.id;
     return {
@@ -236,7 +239,7 @@
       thinkingEffort: settings.reasoning_effort || '',
       promptTokens: r.prompt_tokens == null ? null : Number(r.prompt_tokens),
       completionTokens: r.completion_tokens == null ? null : Number(r.completion_tokens),
-      prompt: '', output: '', logs: r.error || '',
+      prompt: r.prompt_text || '', output: '', logs: r.error || '',
       thinking: '', raw: '', config,
       tags: r.origin === 'frontier' ? ['frontier'] : [],
       favorite: false, sandbox: true,

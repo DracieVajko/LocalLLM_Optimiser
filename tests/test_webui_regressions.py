@@ -98,6 +98,35 @@ def test_workspace_shows_a_loading_placeholder_before_data_arrives():
     assert 'id="view-root" tabindex="-1"><div class="view"><div class="empty"><p class="snapshot-note">Loading workspace data…</p></div></div></main>' in html
 
 
+def test_run_preview_has_input_output_thinking_tabs():
+    html = _read("templates/workspace.html")
+    assert (
+        "[['input', 'Input'], ['output', 'Output'], ['thinking', 'Thinking'], ['artifacts', 'Artifacts']]"
+        in html
+    )
+    assert "async function ensureThinking" in html
+    assert "raw=1" in html
+    assert 'data-action="load-thinking"' in html
+    assert "['raw', 'Raw JSON']" not in html
+
+
+def test_sandbox_manage_mode_has_selection_and_bulk_delete():
+    html = _read("templates/workspace.html")
+    for needle in (
+        'data-action="toggle-sandbox-manage"',
+        'data-action="select-sandbox-run-check"',
+        'data-action="delete-sandbox-selected"',
+        'data-action="delete-sandbox-status"',
+        "Delete all failed",
+        "Delete not measured",
+        "Delete all success",
+    ):
+        assert needle in html
+    js = _read("static/js/reference-api.js")
+    assert "__REF_DELETE_SANDBOX" in js
+    assert "/api/sandbox/runs/clear" in js
+
+
 def test_sandbox_by_test_mode_compares_models_per_test():
     html = _read("templates/workspace.html")
     assert "function renderSandboxByTest" in html

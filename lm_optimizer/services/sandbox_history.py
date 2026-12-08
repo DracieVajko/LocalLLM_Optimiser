@@ -327,6 +327,9 @@ def record_run(
         "run_key": run_key,
         "settings": clean_settings,
         "prompt_sha": prompt_sha,
+        # The exact input is part of the evidence: the Input tab shows it.
+        # Capped so a pathological custom prompt cannot bloat the history.
+        "prompt_text": (prompt or "")[:20000],
     }
     target = _history_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -543,15 +546,36 @@ def find_run(identifier: str, *, path: Path | None = None) -> dict[str, Any] | N
     return None
 
 
-def clear_failed_sandbox_runs() -> dict[str, int]:
-    """Delete all failed single-model sandbox runs.
+def verdict_of(row: dict[str, Any]) -> str:
+    """UI-style verdict for one history row: success, failed or not_measured.
 
-    Removes both the JSONL history records with final_success=False and the
-    corresponding directories under results/sandbox/.
-
-    Returns a dict with counts of deleted records and directories.
+    Mirrors the status mapping in the reference UI (a measured row with
+    ``final_success`` true is a success; everything else measured is failed).
     """
-    target = _history_path()
+    status = str(row.get("status") or "measured").lower()
+    if status != "measured":
+        return "not_measured"
+    return "success" if row.get("final_success") is True else "failed"
+
+
+def clear_sandbox_runs(
+    *,
+    statuses: list[str] | None = None,
+    identifiers: list[str] | None = None,
+    path: Path | None = None,
+) -> dict[str, int]:
+    """Delete sandbox history rows and their artifact directories.
+
+    ``identifiers`` are the stable ``run_id`` values from ``list_runs``;
+    ``statuses`` are UI verdicts (``success``, ``failed``, ``not_measured``).
+    With neither filter nothing is deleted - callers must say what they want
+    gone. Returns counts of deleted records and directories.
+    """
+    wanted = {str(s).strip().lower() for s in (statuses or []) if str(s).strip()}
+    ids = {str(i) for i in (identifiers or []) if str(i).strip()}
+    if not wanted and not ids:
+        return {"records_deleted": 0, "directories_deleted": 0}
+    target = _history_path(path)
     if not target.exists():
         return {"records_deleted": 0, "directories_deleted": 0}
 
@@ -563,14 +587,25 @@ def clear_failed_sandbox_runs() -> dict[str, int]:
         if item is None:
             kept.append(line)
             continue
-        if item.get("final_success") is False:
+        matched = run_id(item) in ids if ids else False
+        if not matched and wanted:
+            matched = verdict_of(item) in wanted
+        if matched:
             deleted_records += 1
             if delete_workdir(item.get("workdir")):
                 deleted_dirs += 1
         else:
             kept.append(line)
 
-    # Rewrite the JSONL file without failed records.
-    target.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+    _write_entries(target, kept)
 
     return {"records_deleted": deleted_records, "directories_deleted": deleted_dirs}
+
+
+def clear_failed_sandbox_runs() -> dict[str, int]:
+    """Delete all failed and not-measured single-model sandbox runs.
+
+    Kept as the named endpoint for the WebUI's original button; the general
+    path is :func:`clear_sandbox_runs`.
+    """
+    return clear_sandbox_runs(statuses=["failed", "not_measured"])

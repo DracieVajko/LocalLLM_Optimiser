@@ -345,6 +345,20 @@ def test_mark_origin_relabels_only_matching_rows(tmp_path, monkeypatch):
     assert report["changed"] == 1
     assert [sh.origin_of(r) for r in rows] == ["frontier", "local"]
 
+def test_record_run_stores_the_prompt_text(tmp_path: Path):
+    path = tmp_path / "runs.jsonl"
+    sh.record_run(
+        "m",
+        "t",
+        {"status": "measured", "final_success": True, "final_score": 1.0},
+        path=path,
+        prompt="hello model",
+        settings={"temperature": 0.0},
+    )
+    row = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    assert row["prompt_text"] == "hello model"
+
+
 def test_record_run_stores_generation_prefill_and_load_metrics(tmp_path: Path):
     history = tmp_path / "sandbox_runs.jsonl"
     sh.record_run(

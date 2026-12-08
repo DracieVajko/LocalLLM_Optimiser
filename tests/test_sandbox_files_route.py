@@ -100,6 +100,20 @@ def test_html_artifact_stays_raw(tmp_path, monkeypatch):
     assert '<div class="bar">' not in response.text  # the browser renders it
 
 
+def test_raw_query_returns_plain_text(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "results" / "sandbox" / "task" / "run" / "thinking.log"
+    target.parent.mkdir(parents=True)
+    target.write_text("Let me think...", encoding="utf-8")
+    response = TestClient(app).get(
+        "/api/sandbox/files",
+        params={"file_path": "task/run/thinking.log", "raw": "true"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/plain")
+    assert response.text == "Let me think..."
+
+
 def test_image_artifact_is_served_as_png_bytes(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     target = tmp_path / "results" / "sandbox" / "vision" / "run" / "frames" / "frame_0001.png"

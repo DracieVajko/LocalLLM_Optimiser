@@ -2587,6 +2587,26 @@ def clear_failed_sandbox_task_runs() -> dict[str, Any]:
     return clear_failed_sandbox_runs()
 
 
+@router.post("/sandbox/runs/clear")
+def clear_sandbox_task_runs(payload: dict | None = None) -> dict[str, Any]:
+    """Delete selected sandbox runs by verdict or stable run id.
+
+    Body: ``{"statuses": ["failed", "not_measured"], "run_ids": ["..."]}``.
+    At least one filter is required; the artifact directories are removed too.
+    """
+
+    from lm_optimizer.services.sandbox_history import clear_sandbox_runs
+
+    data = payload or {}
+    statuses = [str(s) for s in (data.get("statuses") or [])]
+    run_ids = [str(i) for i in (data.get("run_ids") or [])]
+    if not statuses and not run_ids:
+        raise HTTPException(
+            status_code=400, detail="statuses or run_ids is required"
+        )
+    return clear_sandbox_runs(statuses=statuses, identifiers=run_ids)
+
+
 @router.get("/sandbox/image")
 def get_sandbox_image(file_path: str) -> Response:
     """Serve an image artifact (PNG/JPG/GIF/WEBP) as raw bytes.
@@ -2636,7 +2656,7 @@ def _artifact_headers() -> dict[str, str]:
 
 
 @router.get("/sandbox/files")
-def get_sandbox_file(file_path: str) -> Response:
+def get_sandbox_file(file_path: str, raw: bool = False) -> Response:
     """Serve a file produced by a sandbox task (HTML, JSON, TXT, PY, etc.).
 
 
@@ -2675,19 +2695,24 @@ def get_sandbox_file(file_path: str) -> Response:
     # is embedded in a small dark/light viewer page (JSON pretty-printed).
 
     suffix = target.suffix.lower()
-    raw = target.read_text(encoding="utf-8", errors="replace")
+    text = target.read_text(encoding="utf-8", errors="replace")
+
+    # ``raw=1`` is for in-app text tabs (thinking, prompt, logs): plain text
+    # without the HTML viewer wrapper.
+    if raw:
+        return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
 
     if suffix in (".html", ".htm"):
-        return PlainTextResponse(raw, media_type="text/html", headers=_artifact_headers())
+        return PlainTextResponse(text, media_type="text/html", headers=_artifact_headers())
 
     import html as _html
     import json as _json
 
-    body = raw
+    body = text
     note = ""
     if suffix == ".json":
         try:
-            body = _json.dumps(_json.loads(raw), indent=2, ensure_ascii=False)
+            body = _json.dumps(_json.loads(text), indent=2, ensure_ascii=False)
         except _json.JSONDecodeError:
             note = " · invalid JSON"
     page = (
@@ -2701,7 +2726,7 @@ def get_sandbox_file(file_path: str) -> Response:
         "background:#1b1f27;color:#9aa4b2;border-bottom:1px solid #2a3040}"
         "pre{margin:0;padding:10px;white-space:pre-wrap;word-break:break-word}"
         "</style>"
-        f'<div class="bar">{_html.escape(target.name)} · {len(raw)} B{note}</div>'
+        f'<div class="bar">{_html.escape(target.name)} · {len(text)} B{note}</div>'
         f"<pre>{_html.escape(body)}</pre>"
     )
     return PlainTextResponse(page, media_type="text/html", headers=_artifact_headers())
