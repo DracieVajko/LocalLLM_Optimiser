@@ -91,6 +91,13 @@ def test_workspace_uses_shared_component_classes():
     assert 'style="margin-top:var(--space-3)"' not in html
 
 
+def test_workspace_shows_a_loading_placeholder_before_data_arrives():
+    # __REF_LOAD is async; without a placeholder the content area looks
+    # blank/broken for the first seconds.
+    html = _read("templates/workspace.html")
+    assert 'id="view-root" tabindex="-1"><div class="view"><div class="empty"><p class="snapshot-note">Loading workspace data…</p></div></div></main>' in html
+
+
 def test_sandbox_by_test_mode_compares_models_per_test():
     html = _read("templates/workspace.html")
     assert "function renderSandboxByTest" in html
