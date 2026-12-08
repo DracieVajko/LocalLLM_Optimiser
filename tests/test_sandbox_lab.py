@@ -683,3 +683,14 @@ def test_cad_geometry_rejects_a_wrong_size():
     }
     score, failing, _ = score_attempt(SANDBOX_TASKS["cad_mounting_plate"], files)
     assert "stl_geometry" in [c.name for c in failing]
+
+def test_blender_backend_defaults_to_mcp_and_script_stays_optional():
+    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
+
+    task = SANDBOX_TASKS["blender_city"]
+    assert task.blender_mode == "mcp"
+    assert "MCP" in (blender_mode_refusal(task) or "")
+    assert "MCP" in (blender_mode_refusal(task, "mcp") or "")
+    assert blender_mode_refusal(task, "script") is None
+    # Non-Blender tasks are unaffected.
+    assert blender_mode_refusal(SANDBOX_TASKS["email_write"]) is None

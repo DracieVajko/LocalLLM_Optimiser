@@ -87,6 +87,24 @@ def effective_max_output_tokens(task: "SandboxTask", override: int | None = None
     return int(task.max_output_tokens)
 
 
+def blender_mode_refusal(task: "SandboxTask", mode: str = "") -> str | None:
+    """Reason the Blender task cannot run, or None.
+
+    MCP is the default mode, but the sandbox has no MCP bridge yet: a tool
+    loop and a Blender MCP server are a separate project. Script mode (the
+    Blender CLI executing the model's Python) stays available explicitly.
+    """
+    if task.kind.value != "blender":
+        return None
+    chosen = (mode or getattr(task, "blender_mode", "") or "mcp").strip().lower()
+    if chosen == "script":
+        return None
+    return (
+        "Blender MCP mode is the default, but no MCP bridge is configured in "
+        "the sandbox yet; run with --blender-mode script to use the Blender CLI."
+    )
+
+
 def with_output_cap(task: "SandboxTask", override: int | None = None) -> "SandboxTask":
     """Return the task with its effective output budget applied."""
     cap = effective_max_output_tokens(task, override)
@@ -106,6 +124,9 @@ class SandboxTask:
     checks: list[SandboxCheck] = field(default_factory=list)
     max_repair_attempts: int = 2
     timeout_s: float = 300.0
+    #: Blender only: "mcp" (default, agentic tool loop) or "script" (the CLI
+    #: runs the model's Python). MCP needs the bridge, which is not built yet.
+    blender_mode: str = "mcp"
     network_allowed: bool = False
     allowed_executables: tuple[str, ...] = ()
     artifacts: tuple[str, ...] = ()

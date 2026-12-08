@@ -3899,6 +3899,8 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     max_output_tokens = _parse_max_output_tokens(payload)
 
+    blender_mode = str(payload.get("blender_mode") or "")
+
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
 
@@ -3910,11 +3912,12 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
     _sandbox_jobs[job_id] = {
         "status": "pending", "result": None, "error": None, "reasoning": reasoning,
         "min_speed": min_speed, "max_output_tokens": max_output_tokens,
+        "blender_mode": blender_mode,
     }
 
     background.add_task(
         _run_sandbox_job, job_id, task_id, model, reasoning, min_speed,
-        max_output_tokens,
+        max_output_tokens, blender_mode,
     )
 
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
@@ -3934,7 +3937,7 @@ def lab_sandbox_status(job_id: str) -> dict[str, Any]:
 
 async def _run_sandbox_job(
     job_id: str, task_id: str, model: str, reasoning: str = "off",
-    min_speed: float = 1.0, max_output_tokens: int = 0,
+    min_speed: float = 1.0, max_output_tokens: int = 0, blender_mode: str = "",
 ) -> None:
     """Background worker: run the sandbox task with the repair loop."""
 
@@ -3959,6 +3962,14 @@ async def _run_sandbox_job(
         from lm_optimizer.services.sandbox_lab import with_output_cap
 
         definition = with_output_cap(definition, max_output_tokens)
+    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
+
+    refusal = blender_mode_refusal(definition, blender_mode)
+    if refusal:
+        _sandbox_jobs[job_id] = {
+            "status": "failed", "result": None, "error": refusal,
+        }
+        return
     temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.2
 
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")

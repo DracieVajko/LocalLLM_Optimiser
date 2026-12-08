@@ -1189,6 +1189,7 @@ def _run_sandbox_one(
     watchdog_priority: bool = False,
     min_speed: float = 1.0,
     max_output_tokens: int = 0,
+    blender_mode: str = "",
 ) -> dict:
     """Execute one sandbox task for one model and return the result dict."""
     from dataclasses import replace as _replace
@@ -1253,6 +1254,11 @@ def _run_sandbox_one(
         from lm_optimizer.services.sandbox_lab import with_output_cap
 
         definition = with_output_cap(definition, max_output_tokens)
+    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
+
+    refusal = blender_mode_refusal(definition, blender_mode)
+    if refusal:
+        raise ValueError(refusal)
 
     from datetime import datetime
     import time
@@ -1515,6 +1521,11 @@ def sandbox(
         "--max-output-tokens",
         help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
     ),
+    blender_mode: str = typer.Option(
+        "",
+        "--blender-mode",
+        help="Blender execution backend: mcp (default) or script",
+    ),
     threads: str = typer.Option(
         "",
         "--threads",
@@ -1571,6 +1582,8 @@ def sandbox(
         watchdog_priority=watchdog_priority,
         min_speed=min_speed,
         max_output_tokens=_output_override(max_output_tokens),
+
+        blender_mode=blender_mode,
     )
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
@@ -1831,6 +1844,11 @@ def sandbox_all(
         "--max-output-tokens",
         help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
     ),
+    blender_mode: str = typer.Option(
+        "",
+        "--blender-mode",
+        help="Blender execution backend: mcp (default) or script",
+    ),
 ):
     """Run every sandbox task (or a subset) for one model.
 
@@ -1865,6 +1883,8 @@ def sandbox_all(
                 context_length=context_length,
                 reasoning=reasoning,
                 max_output_tokens=_output_override(max_output_tokens),
+
+                blender_mode=blender_mode,
             )
         except Exception as exc:  # noqa: BLE001
             failed += 1
@@ -1912,6 +1932,11 @@ def sandbox_matrix(
         0,
         "--max-output-tokens",
         help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
+    ),
+    blender_mode: str = typer.Option(
+        "",
+        "--blender-mode",
+        help="Blender execution backend: mcp (default) or script",
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print the matrix without running anything"
@@ -1991,6 +2016,8 @@ def sandbox_matrix(
                         context_length=context_length,
                         reasoning=reasoning,
                         max_output_tokens=_output_override(max_output_tokens),
+
+                        blender_mode=blender_mode,
                     )
                     entry.update(
                         {
