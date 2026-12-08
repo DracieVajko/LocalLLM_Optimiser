@@ -177,7 +177,7 @@ def get_client(base_url: str | None = None) -> "LMStudioClient | OllamaClient | 
     return _lm_studio_client(base_url)
 
 
-_VALID_BACKENDS = ("lm-studio", "ollama", "llama-cpp", "unsloth")
+_VALID_BACKENDS = ("lm-studio", "ollama", "llama-cpp", "unsloth", "unsloth-managed")
 
 
 def _require_backend(backend: str) -> str:
@@ -227,6 +227,11 @@ def get_backend_client(
         from lm_optimizer.services.host.unsloth import UnslothClient
 
         return UnslothClient(base_url=base_url or config.unsloth_base_url)
+
+    if resolved == "unsloth-managed":
+        from lm_optimizer.services.host.unsloth_managed import UnslothManagedClient
+
+        return UnslothManagedClient()
 
     raise NotImplementedError("llama.cpp backend is phase 2")
 

@@ -35,6 +35,9 @@ _PROVIDER_ALIASES = {
     "unsloth-desktop": "unsloth",
     "unsloth desktop": "unsloth",
     "unsloth_studio": "unsloth",
+    "unsloth-managed": "unsloth-managed",
+    "unsloth_managed": "unsloth-managed",
+    "unslothmanaged": "unsloth-managed",
 }
 
 
@@ -43,7 +46,13 @@ def normalize_provider(provider: str | None) -> str:
 
     raw = (provider or "").strip().lower()
     resolved = _PROVIDER_ALIASES.get(raw, raw)
-    if resolved not in ("lm-studio", "ollama", "llama-cpp", "unsloth"):
+    if resolved not in (
+        "lm-studio",
+        "ollama",
+        "llama-cpp",
+        "unsloth",
+        "unsloth-managed",
+    ):
         raise ValueError(f"Unsupported inference provider: {provider!r}")
     return resolved
 
@@ -82,6 +91,13 @@ async def create_backend_client(
 
     if resolved == "unsloth":
         client = UnslothClient(base_url=base_url)
+        await client.connect(echo_probe=echo_probe)
+        return client
+
+    if resolved == "unsloth-managed":
+        from lm_optimizer.services.host.unsloth_managed import UnslothManagedClient
+
+        client = UnslothManagedClient(base_url=base_url)
         await client.connect(echo_probe=echo_probe)
         return client
 

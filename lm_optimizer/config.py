@@ -238,7 +238,7 @@ class Config(BaseSettings):
     model_gate: ModelGateConfig = Field(default_factory=ModelGateConfig)
     watchdog: WatchdogConfig = Field(default_factory=WatchdogConfig)
 
-    backend: Literal["lm-studio", "ollama", "llama-cpp", "unsloth"] = Field(
+    backend: Literal["lm-studio", "ollama", "llama-cpp", "unsloth", "unsloth-managed"] = Field(
         default="lm-studio",
         description="Inference backend (llama-cpp is phase 2; Unsloth is inference-only)",
     )
