@@ -216,6 +216,7 @@ def test_blender_scoring_accepts_valid_artifacts():
         "city_mesh_count": (True, "meshes=80 (min 60), vertices=900"),
         "city_height_variety": (True, "tall(>=15m)=6, max=31.2m"),
         "city_footprint": (True, "size=[48.0, 48.0, 32.0]"),
+        "harness_preview_content": (True, "preview.png: 800x600 mean=90 sd=25 tones=200 verdict=ok"),
     }
     score, failing, critical = score_attempt(
         task, files, custom_results=custom, exit_code=0
@@ -233,6 +234,7 @@ def test_blender_scoring_vetoes_when_command_or_artifacts_fail():
         "blend_is_binary": (False, "scene.blend not created"),
         "blend_min_size": (False, "no .blend file"),
         "city_mesh_count": (False, "meshes=0"),
+        "harness_preview_content": (False, "preview.png: 1920x1080 mean=58 sd=0 tones=4 verdict=flat"),
     }
     score, failing, critical = score_attempt(
         task, files, custom_results=custom, exit_code=1

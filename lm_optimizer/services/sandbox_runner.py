@@ -34,8 +34,22 @@ from pathlib import Path
 
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.png_stats import measure_png
 
 logger = get_logger(__name__)
+
+
+def judge_preview(path: Path) -> tuple[bool, str]:
+    """Judge a rendered preview by its pixels, not its file size.
+
+    A grey 1920x1080 frame is a valid, tens-of-KB PNG that proves nothing;
+    the shared classifier rejects blank and flat frames.
+    """
+    try:
+        stats = measure_png(path)
+    except (OSError, ValueError) as exc:
+        return False, f"{path.name}: unreadable ({exc})"
+    return stats.verdict == "ok", f"{path.name}: {stats.detail()}"
 
 _FENCE_LINE = re.compile(r"^\s*```[a-zA-Z0-9_+.-]*\s*$")
 _CODE_START = re.compile(
@@ -873,6 +887,7 @@ class SandboxRunner:
                     # produce a preview.png, render one from the produced .blend
                     # so the pixel check can still judge the scene visually.
                     preview_path = self.workdir / "preview.png"
+                    harness_preview: Path | None = None
                     if not preview_path.exists() and looks_like_blend(data):
                         from lm_optimizer.services.blender_locate import find_blender
 
@@ -881,13 +896,16 @@ class SandboxRunner:
                             try:
                                 import subprocess
 
+                                # Blender appends the frame number, so render to
+                                # a prefix and pick up the produced file.
+                                prefix = self.workdir / "harness_preview_"
                                 subprocess.run(
                                     [
                                         exe,
                                         str(blend_path),
                                         "--background",
                                         "--render-output",
-                                        str(preview_path),
+                                        str(prefix),
                                         "--render-frame",
                                         "1",
                                     ],
@@ -895,6 +913,10 @@ class SandboxRunner:
                                     text=True,
                                     timeout=120,
                                 )
+                                produced = sorted(
+                                    self.workdir.glob("harness_preview_*.png")
+                                )
+                                harness_preview = produced[-1] if produced else None
                             except Exception:  # noqa: BLE001
                                 pass
                     needs_stats = any(
@@ -950,14 +972,15 @@ class SandboxRunner:
                         "no frames directory",
                     )
                 preview_path = self.workdir / "preview.png"
-                if preview_path.exists() and preview_path.is_file():
-                    preview_size = preview_path.stat().st_size
-                    custom["preview_rendered"] = (
-                        preview_size > 1000,
-                        f"preview.png size={preview_size}",
-                    )
+                candidates = [
+                    p for p in (preview_path, harness_preview) if p and p.is_file()
+                ]
+                if candidates:
+                    # Prefer the model's own preview, else the harness render.
+                    best = max(candidates, key=lambda p: p.stat().st_size)
+                    custom["harness_preview_content"] = judge_preview(best)
                 else:
-                    custom["preview_rendered"] = (False, "no preview.png")
+                    custom["harness_preview_content"] = (False, "no preview.png")
                 # Merge execution result into score too
                 if not exec_result.ok:
                     custom["blender_command_failed"] = (

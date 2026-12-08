@@ -659,6 +659,9 @@ BLENDER_CITY_TASK = SandboxTask(
         SandboxCheck("city_mesh_count", "custom", None, weight=2.0, critical=True),
         SandboxCheck("city_height_variety", "custom", None, weight=1.5),
         SandboxCheck("city_footprint", "custom", None, weight=1.0),
+        # A structurally valid .blend can still render an empty flat frame;
+        # the harness render is checked for real pixel content.
+        SandboxCheck("harness_preview_content", "custom", None, weight=1.5),
     ],
     max_repair_attempts=1,
     timeout_s=600.0,
