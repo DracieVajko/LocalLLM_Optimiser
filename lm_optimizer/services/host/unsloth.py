@@ -139,6 +139,26 @@ class _StreamUnsupported(Exception):
     """The server rejected streaming; fall back to the plain request."""
 
 
+_THINK_LOOP_MIN_CHARS = 400
+
+
+def is_looping_thinking(text: str) -> bool:
+    """True when the thinking tail repeats one block at least four times.
+
+    Same heuristic as ``is_looping`` in Claude's sandbox_thinkguard module: a
+    reasoning loop is cut before it burns the whole output budget, and the
+    answer is then forced with a second request.
+    """
+    tail = text[-3000:]
+    if len(tail) < _THINK_LOOP_MIN_CHARS:
+        return False
+    for size in (60, 120, 240, 480):
+        unit = tail[-size:]
+        if unit.strip() and tail.count(unit) >= 4:
+            return True
+    return False
+
+
 class UnslothClient:
     """Inference-only client for Unsloth Desktop's authenticated API."""
 
@@ -564,7 +584,11 @@ class UnslothClient:
         max_tokens = int(payload.get("max_tokens") or 0)
         finish = choices[0].get("finish_reason")
         spent = int(stats.get("total_output_tokens") or 0)
-        hit_cap = finish == "length" or (max_tokens > 0 and spent >= max_tokens)
+        hit_cap = (
+            finish == "length"
+            or (max_tokens > 0 and spent >= max_tokens)
+            or result.get("_cut_reason") == "loop"
+        )
         if content.strip() or not thinking.strip() or not hit_cap:
             return None
         messages = list(payload.get("messages") or [])
@@ -610,6 +634,7 @@ class UnslothClient:
         usage: dict = {}
         chunk_tokens = 0
         finish_reason: str | None = None
+        cut_reason: str | None = None
         raw_lines: list[str] = []
         saw_data = False
         try:
@@ -657,6 +682,13 @@ class UnslothClient:
                         chunk_tokens += 1
                     if think:
                         thinking_parts.append(str(think))
+                        # A repeated reasoning block will never end on its
+                        # own: stop reading now and answer from what we have.
+                        if not content_parts and is_looping_thinking(
+                            "".join(thinking_parts)
+                        ):
+                            cut_reason = "loop"
+                            break
                 if not saw_data:
                     # The server ignored ``stream`` and sent one plain JSON
                     # reply: normalise it exactly like the non-streaming path.
@@ -706,6 +738,7 @@ class UnslothClient:
                 "total_tokens": int((input_tokens or 0) + (output_tokens or 0)),
             },
             "_stats": stats,
+            "_cut_reason": cut_reason,
             "thinking_text": "".join(thinking_parts),
         }
 

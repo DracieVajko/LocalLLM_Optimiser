@@ -282,6 +282,60 @@ def test_cap_hit_with_thinking_triggers_answer_handoff():
     assert response["_stats"]["total_output_tokens"] == 18
 
 
+def test_looping_thinking_is_cut_and_answered():
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            loop = "Step: re-check the same wall coordinates. " * 8
+            return httpx.Response(
+                200,
+                content=_sse(
+                    {"choices": [{"delta": {"reasoning_content": loop * 5}}]},
+                    {"choices": [{"delta": {"reasoning_content": loop * 5}}]},
+                    {"choices": [{"delta": {"reasoning_content": loop * 5}}]},
+                    {"choices": [{"delta": {"reasoning_content": loop * 5}}]},
+                ),
+            )
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"content": "final answer"}}]},
+                {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 2}},
+            ),
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "build it", max_output_tokens=4096))
+    assert response["choices"][0]["message"]["content"] == "final answer"
+    # The cut happened before the stream ended, and the handoff carried the
+    # reasoning back as an assistant turn.
+    assert len(requests) == 2
+    assert requests[1]["messages"][-2]["role"] == "assistant"
+    assert "Stop reasoning now" in requests[1]["messages"][-1]["content"]
+
+
+def test_short_repetition_does_not_cut():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"choices": [{"delta": {"reasoning_content": "check wall. " * 12}}]},
+                {"choices": [{"delta": {"content": "ok"}}]},
+            ),
+        )
+
+    client = _client(handler)
+    response = asyncio.run(client.chat_completion("qwen4", "hello", max_output_tokens=4096))
+    assert response["choices"][0]["message"]["content"] == "ok"
+    assert len(calls) == 1
+
+
 def test_no_handoff_when_content_present():
     calls = []
 
