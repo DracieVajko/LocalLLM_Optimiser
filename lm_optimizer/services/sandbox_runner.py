@@ -873,6 +873,7 @@ class SandboxRunner:
                     )
                 except OSError as exc:
                     log_best_effort("best-effort operation failed", exc)
+                harness_preview: Path | None = None
                 if blend_path.exists() and blend_path.is_file():
                     data = blend_path.read_bytes()
                     custom["blend_is_binary"] = (
@@ -887,7 +888,6 @@ class SandboxRunner:
                     # produce a preview.png, render one from the produced .blend
                     # so the pixel check can still judge the scene visually.
                     preview_path = self.workdir / "preview.png"
-                    harness_preview: Path | None = None
                     if not preview_path.exists() and looks_like_blend(data):
                         from lm_optimizer.services.blender_locate import find_blender
 
