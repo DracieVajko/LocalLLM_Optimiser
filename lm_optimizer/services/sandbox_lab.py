@@ -364,6 +364,10 @@ MINECRAFT_BASE_PROMPT = (
     "- At least 2 trees (log + leaves blocks).\n"
     "- A small cabin with walls, door and roof.\n"
     "- A camera that always looks AT the island (camera.lookAt on center).\n"
+    "- An orbitable camera: dragging the mouse rotates the view around the\n"
+    "  skyblock. Use THREE.OrbitControls (with controls.update() in the render\n"
+    "  loop) or update camera.position from pointer movement. A camera that\n"
+    "  never moves is a failure even if the island renders.\n"
     "- Smooth rendering with requestAnimationFrame. No animated sky needed.\n\n"
     "Output ONLY the complete HTML in a markdown code fence starting with "
     "```html and ending with ```. Do not include any other text."
@@ -430,6 +434,14 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             hint="Aim the camera at a point inside the island, for example (0, 0, 0).",
         ),
         SandboxCheck("has_render_loop", "regex", r"(requestAnimationFrame\s*\(|function\s+animate\s*\()", weight=1.5),
+        SandboxCheck(
+            "camera_orbit",
+            "regex",
+            r"(OrbitControls|controls\s*\.\s*update\s*\(|"
+            r"camera\.position\.[xyz]\s*[+\-]?=|camera\.rotation\.[xy]\s*[+\-]?=)",
+            weight=1.5,
+            hint="Let the user orbit the camera around the island: THREE.OrbitControls with controls.update() in the render loop, or update camera.position from mouse drag. A static camera fails this check.",
+        ),
         SandboxCheck("no_external_assets", "regex", r'(src=["\x27][^"\x27]*\.(png|jpg|jpeg|gif|zip)|url\([^)]*\.(png|jpg|jpeg|gif))', weight=1.0, negate=True),
         SandboxCheck(
             "js_parses",
@@ -1648,8 +1660,11 @@ def build_repair_feedback(
             "",
             "Minecraft-specific hint: use __MINECRAFT_ATLAS_URI__ as the atlas "
             "placeholder and never paste base64. The page needs a Three.js "
-            "WebGL surface, a PerspectiveCamera aimed at the island, and a "
-            "requestAnimationFrame render loop. Finish with a complete </html> "
+            "WebGL surface, a PerspectiveCamera aimed at the island, a "
+            "requestAnimationFrame render loop, and an orbitable camera "
+            "(OrbitControls with controls.update(), or camera position "
+            "updated from pointer movement) so dragging rotates around the "
+            "skyblock. Finish with a complete </html> "
             "and do not add apologies or prose.",
             "",
             "Complete working template (use this as the base; keep its structure "

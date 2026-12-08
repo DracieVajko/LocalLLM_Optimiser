@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import urllib.request
 
 from fastapi import APIRouter
@@ -9,6 +10,7 @@ from fastapi import APIRouter
 from lm_optimizer.config import config
 from lm_optimizer.database.repositories import settings_repo
 from lm_optimizer.services.backend_factory import (
+    PROVIDER_PROBE_TIMEOUT_S,
     create_backend_client,
     loaded_model_ids,
     normalize_provider,
@@ -46,7 +48,19 @@ async def loaded_models() -> dict:
     provider = _provider()
     url = _backend_url(provider)
     try:
-        client = await create_backend_client(provider, url, echo_probe=False)
+        # The status card is best-effort: an offline backend retries for
+        # ~24 s inside the client, which makes the whole page feel broken.
+        client = await asyncio.wait_for(
+            create_backend_client(provider, url, echo_probe=False),
+            timeout=PROVIDER_PROBE_TIMEOUT_S,
+        )
+    except TimeoutError:
+        return {
+            "provider": provider,
+            "url": url,
+            "models": [],
+            "error": f"provider probe timed out after {PROVIDER_PROBE_TIMEOUT_S:g}s",
+        }
     except Exception as exc:
         return {"provider": provider, "url": url, "models": [], "error": str(exc)[:200]}
 

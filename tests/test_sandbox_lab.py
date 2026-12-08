@@ -582,3 +582,22 @@ def test_minecraft_requires_a_strong_render():
     task = SANDBOX_TASKS["minecraft_world"]
     check = next(c for c in task.checks if c.name == "renders_content")
     assert check.value == "canvas"
+
+def test_minecraft_requires_an_orbitable_camera():
+    import re
+
+    task = SANDBOX_TASKS["minecraft_world"]
+    check = next(c for c in task.checks if c.name == "camera_orbit")
+    pattern = re.compile(str(check.value))
+    assert "orbit" in task.prompt.lower()
+    static = (
+        "const camera = new THREE.PerspectiveCamera();"
+        "camera.position.set(20, 15, 20); camera.lookAt(0, 0, 0);"
+    )
+    assert not pattern.search(static)
+    orbit = (
+        "const controls = new THREE.OrbitControls(camera, renderer.domElement);"
+        "function animate(){ requestAnimationFrame(animate); controls.update(); }"
+    )
+    assert pattern.search(orbit)
+    assert pattern.search("camera.position.x = Math.sin(angle) * radius;")

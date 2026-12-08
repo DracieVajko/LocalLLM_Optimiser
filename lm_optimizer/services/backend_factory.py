@@ -13,6 +13,11 @@ from typing import Any
 from lm_optimizer.backends.llamacpp.client import LlamaCppClient
 from lm_optimizer.backends.ollama.client import OllamaClient
 from lm_optimizer.services.host.lm_studio import LMStudioClient
+
+#: Hard cap on provider probes that feed the UI (inventory, loaded models).
+#: An offline backend retries for ~24 s inside its client; the page must not
+#: wait that long for a best-effort status card.
+PROVIDER_PROBE_TIMEOUT_S = 2.0
 from lm_optimizer.services.host.unsloth import UnslothClient
 
 _PROVIDER_ALIASES = {

@@ -704,7 +704,10 @@ body.has-compare .content { padding-bottom: 120px; }
 .artifact-card-big h3 { font-size: var(--text-lg); margin-block: 2px; }
 .artifact-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .model-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
-.model-card { display: grid; gap: var(--space-3); padding: var(--space-5); text-align: left; color: var(--fg); transition: border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard); }
+.model-card { position: relative; display: grid; gap: var(--space-3); padding: var(--space-5); text-align: left; color: var(--fg); transition: border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard); }
+/* The whole card opens the model; the rating controls stay above the hit area. */
+.model-card-open-btn::after { content: ''; position: absolute; inset: 0; }
+.model-card .rating-line, .model-card .model-card-open { position: relative; z-index: 1; }
 .model-card:hover { border-color: var(--accent); transform: translateY(-2px); }
 .model-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .model-card h3 { font-size: var(--text-lg); }
@@ -1042,13 +1045,19 @@ body.has-compare .content { padding-bottom: 120px; }
 
     <dialog class="modal modal-wide" id="artifact-dialog" aria-labelledby="artifact-title">
       <div class="modal-head"><div><p class="eyebrow">Browser preview</p><h2 id="artifact-title">Artifact</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <div class="modal-body"><iframe id="artifact-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Artifact preview"></iframe></div>
+      <div class="modal-body"><iframe id="artifact-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Artifact preview"></iframe><pre id="artifact-text" class="code-block" hidden></pre></div>
       <div class="modal-foot"><button class="btn btn-secondary btn-sm" type="button" data-action="copy-artifact-link"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg> Copy link</button><a class="btn btn-secondary btn-sm" id="artifact-open" href="#" target="_blank" rel="noopener">Open in browser</a><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
+    </dialog>
+
+    <dialog class="modal" id="prompt-dialog" aria-labelledby="prompt-title">
+      <div class="modal-head"><div><p class="eyebrow">Input</p><h2 id="prompt-title">Prompt sent to the model</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="modal-body"><pre class="code-block" id="prompt-text"></pre></div>
+      <div class="modal-foot"><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
     </dialog>
 
     <dialog class="modal modal-sm" id="link-dialog" aria-labelledby="link-title">
       <div class="modal-head"><div><p class="eyebrow">Open detail</p><h2 id="link-title">Your browser blocked the popup</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <div class="modal-body"><p class="confirm-copy">Copy this link and open it in your browser.</p><input class="field-input" id="link-url" readonly /><a class="btn btn-primary btn-sm" id="link-anchor" href="index.html" target="_blank" rel="noopener">Open in browser</a></div>
+      <div class="modal-body"><p class="confirm-copy">Copy this link and open it in your browser.</p><input class="field-input" id="link-url" readonly /><a class="btn btn-primary btn-sm" id="link-anchor" href="/" target="_blank" rel="noopener">Open in browser</a></div>
       <div class="modal-foot"><button class="btn btn-secondary btn-sm" type="button" data-action="copy-detail-link">Copy link</button><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
     </dialog>
 
@@ -1443,12 +1452,13 @@ body.has-compare .content { padding-bottom: 120px; }
   function decodeSpeedChart(runs) {
     const byModel = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, v: avg(runs.filter((r) => r.modelId === m.id && r.decodeTps != null), 'decodeTps') })).filter((x) => x.v != null).sort((a, b) => b.v - a.v);
     if (!byModel.length) return emptyChart('No decode speed measurements in this range');
-    const W = 420, rowH = 34, H = byModel.length * rowH + 26, l = 58, r = 54;
+    const W = 560, rowH = 34, H = byModel.length * rowH + 26, l = 150, r = 54;
+    const shortName = (s) => { const t = String(s || ''); return t.length > 20 ? t.slice(0, 19) + '…' : t; };
     const max = Math.max(...byModel.map((x) => x.v)) * 1.05;
     const rows = byModel.map((x, i) => {
       const y = 16 + i * rowH;
       const w = (x.v / max) * (W - l - r);
-      return `<text class="chart-axis" x="${l - 8}" y="${y + 15}" text-anchor="end">${esc(x.m.chart)}</text><rect x="${l}" y="${y + 2}" width="${W - l - r}" height="16" rx="4" fill="var(--border-soft)"/><rect x="${l}" y="${y + 2}" width="${w.toFixed(1)}" height="16" rx="4" style="fill:${x.m.color}" data-tip="${esc(x.m.name)} · ${num(x.v, 1)} tok/s decode"/><text class="chart-axis" x="${W - r + 8}" y="${y + 15}">${num(x.v, 1)}</text>`;
+      return `<text class="chart-axis" x="${l - 8}" y="${y + 15}" text-anchor="end">${esc(shortName(x.m.chart))}</text><rect x="${l}" y="${y + 2}" width="${W - l - r}" height="16" rx="4" fill="var(--border-soft)"/><rect x="${l}" y="${y + 2}" width="${w.toFixed(1)}" height="16" rx="4" style="fill:${x.m.color}" data-tip="${esc(x.m.name)} · ${num(x.v, 1)} tok/s decode"/><text class="chart-axis" x="${W - r + 8}" y="${y + 15}">${num(x.v, 1)}</text>`;
     }).join('');
     return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average decode speed by model">${rows}</svg></div>`;
   }
@@ -1651,7 +1661,6 @@ body.has-compare .content { padding-bottom: 120px; }
         ${bulk}
         <div class="table-wrap"><table><thead><tr><th class="cell-check"></th><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Latency</th><th></th></tr></thead><tbody>${grouped || `<tr><td colspan="8"><div class="empty">${icon('search')}<h3>No runs match</h3><p>Try a different search or clear the filters.</p><button class="btn btn-secondary btn-sm" type="button" data-action="clear-filters">Clear filters</button></div></td></tr>`}</tbody></table></div>
         <div class="panel-foot">Showing ${runs.length} of ${state.runs.length} runs</div></section>
-      ${endpointOutputsPanel()}
     </div>`;
   }
 
@@ -1800,7 +1809,8 @@ body.has-compare .content { padding-bottom: 120px; }
     const cards = r.artifacts.map((id) => {
       const ref = artifactRef(id, r);
       if (!ref) return '';
-      return `<div class="artifact-card"><span class="artifact-type">${esc(ref.type)}</span><strong>${icon(ref.icon)} ${esc(ref.name)}</strong><small>${esc(ref.desc)}</small><span class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-artifact" data-artifact="${esc(ref.name)}" data-run="${esc(r.id)}">${icon('eye')} Preview</button><a class="btn btn-ghost btn-sm" href="${esc(ref.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a></span></div>`;
+      const outside = opensInNewTab(ref.name) ? `<a class="btn btn-ghost btn-sm" href="${esc(ref.url)}" target="_blank" rel="noopener">${icon('arrowRight')} New tab</a>` : '';
+      return `<div class="artifact-card"><span class="artifact-type">${esc(ref.type)}</span><strong>${icon(ref.icon)} ${esc(ref.name)}</strong><small>${esc(ref.desc)}</small><span class="artifact-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="preview-artifact" data-artifact="${esc(ref.name)}" data-run="${esc(r.id)}">${icon('eye')} Preview</button>${outside}</span></div>`;
     });
     return `<div class="artifact-grid">${cards.join('')}</div>`;
   }
@@ -1895,7 +1905,7 @@ body.has-compare .content { padding-bottom: 120px; }
         <div><span>When</span><b>${fmtDate(r.createdAt)} ${fmtTime(r.createdAt)}</b></div><div><span>Tokens</span><b>${r.promptTokens == null && r.completionTokens == null ? 'not recorded' : num(r.promptTokens, 0) + ' / ' + num(r.completionTokens, 0)}</b></div>
       </div>
       <details class="config-details"><summary>Configuration used for this run</summary><div class="config-grid">${Object.entries(r.config || {}).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div></details>
-      <div style="display:grid;gap:var(--space-4)"><div><h3 style="font-size:var(--text-sm);margin-bottom:var(--space-2)">Prompt</h3><div class="prompt-box">${esc(r.prompt)}</div></div>
+      <div style="display:grid;gap:var(--space-4)"><div><div class="section-row"><h3 style="font-size:var(--text-sm);margin:0">Prompt</h3><button class="btn btn-secondary btn-sm" type="button" data-action="open-prompt" data-id="${esc(r.id)}">${icon('eye')} View prompt</button></div><p class="snapshot-note">${esc((r.prompt || '(no prompt recorded)').slice(0, 160))}${(r.prompt || '').length > 160 ? '…' : ''}</p></div>
       <div><div class="tabs" role="tablist" aria-label="Run detail sections">${tabs.map(([v, l]) => `<button class="tab ${tab === v ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === v}" data-action="preview-tab" data-scope="${scope}" data-tab="${v}">${l}</button>`).join('')}</div><div style="padding-top:var(--space-4)">${body}</div></div></div>`;
   }
 
@@ -2015,6 +2025,7 @@ body.has-compare .content { padding-bottom: 120px; }
       <section class="panel"><div class="panel-head"><div><h2>Custom commands</h2><p>Define your own operation; the command is copied to the CLI, not executed here</p></div><button class="btn btn-primary btn-sm" type="button" data-action="toggle-custom-test">${icon('plus')} Add test</button></div>
         ${state.configOpen === 'test' ? `<div class="panel-body"><div class="form-grid"><label class="field"><span>Name</span><input class="field-input" id="ct-name" placeholder="My image test"/></label><label class="field"><span>Kind</span><select class="field-select" id="ct-kind"><option>image</option><option>audio</option><option>file</option></select></label><label class="field"><span>Input</span><input class="field-input" id="ct-input" placeholder="PNG / JPG"/></label><label class="field"><span>Output</span><input class="field-input" id="ct-output" placeholder="PNG"/></label><label class="field field-wide"><span>Command</span><input class="field-input" id="ct-cmd" placeholder="llm-optimiser tool my-test --input …"/></label></div><div class="form-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="cancel-custom-test">Cancel</button><button class="btn btn-primary btn-sm" type="button" data-action="save-custom-test">Save test</button></div></div>` : ''}
         <div class="table-wrap"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>State</th><th>Duration</th><th></th></tr></thead><tbody>${custom || `<tr><td colspan="6"><div class="empty">${icon('flask')}<h3>No custom tests</h3><p>Add one to copy its command to the CLI.</p></div></td></tr>`}</tbody></table></div></section>
+      ${endpointOutputsPanel()}
     </div>`;
   }
 
@@ -2391,6 +2402,12 @@ body.has-compare .content { padding-bottom: 120px; }
     const items = errs.slice(-4).map((e) => `<li><code>${esc(e.path)}</code> — ${esc(e.message)}</li>`).join('');
     return `<div class="notice is-error" role="alert" style="margin-bottom:var(--space-4)">${icon('info')}<span><strong>API request failed.</strong> Only data that could be loaded is shown.<ul style="margin:var(--space-2) 0 0 var(--space-5)">${items}</ul><div class="mt-2"><button class="btn btn-secondary btn-sm" type="button" data-action="reload-data">${icon('refresh')} Retry</button></div></span></div>`;
   }
+  // Only a rendered page or an image belongs in its own tab. Everything else
+  // (markdown, logs, text, json) stays in the in-app preview.
+  function opensInNewTab(name) {
+    const ext = String(name || '').split('.').pop().toUpperCase();
+    return ext === 'HTML' || ext === 'HTM' || REAL_IMAGE_EXTS.has(ext);
+  }
   function openInNewTab(url) {
     const a = document.createElement('a');
     a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -2416,10 +2433,10 @@ body.has-compare .content { padding-bottom: 120px; }
     const r = state.runs.find((x) => x.id === id);
     document.body.classList.add('standalone-mode');
     const root = $('#view-root');
-    if (!r) { root.innerHTML = `<div class="empty">${icon('info')}<h3>Run not found</h3><p><a href="index.html">Back to workspace</a></p></div>`; return; }
+    if (!r) { root.innerHTML = `<div class="empty">${icon('info')}<h3>Run not found</h3><p><a href="/">Back to workspace</a></p></div>`; return; }
     state.pageRunId = id;
     $('#crumb-current').textContent = 'Run detail';
-    root.innerHTML = `<div class="view"><div class="standalone-head"><a class="btn btn-secondary btn-sm" href="index.html">${icon('arrowRight')} Back to workspace</a><span class="eyebrow">Run ${esc(r.id)} · ${esc(r.kind || 'sandbox')}</span></div>${previewContent(r, state.pageTab, 'page')}</div>`;
+    root.innerHTML = `<div class="view"><div class="standalone-head"><a class="btn btn-secondary btn-sm" href="/">${icon('arrowRight')} Back to workspace</a><span class="eyebrow">Run ${esc(r.id)} · ${esc(r.kind || 'sandbox')}</span></div>${previewContent(r, state.pageTab, 'page')}</div>`;
   }
   function rerenderCurrent() {
     if (document.body.classList.contains('standalone-mode')) renderStandaloneDetail(state.pageRunId);
@@ -2641,14 +2658,42 @@ body.has-compare .content { padding-bottom: 120px; }
         break;
       }
 
-      case 'nav': rememberView(); state.view = el.dataset.view; state.navOpen = false; document.body.classList.remove('nav-open'); renderView(); window.scrollTo(0, 0); break;
+      case 'nav': {
+        rememberView();
+        state.view = el.dataset.view;
+        state.navOpen = false;
+        document.body.classList.remove('nav-open');
+        // Overview shows live hardware/RAM: refresh it on every visit, not
+        // only on F5.
+        if (state.view === 'overview' && typeof window.__REF_RELOAD === 'function') window.__REF_RELOAD();
+        else renderView();
+        window.scrollTo(0, 0);
+        break;
+      }
       case 'go-back': {
+        // A real back: close the open run page first, then the previous view,
+        // and never leave the user on a dead end.
+        if (state.pageRunId) {
+          state.pageRunId = null;
+          document.body.classList.remove('standalone-mode');
+          renderView();
+          window.scrollTo(0, 0);
+          break;
+        }
         const previous = state.viewHistory.pop();
-        state.view = previous || 'overview';
-        state.pageRunId = null;
-        document.body.classList.remove('standalone-mode');
+        if (previous && previous !== state.view) state.view = previous;
+        else if (state.view !== 'overview') state.view = 'overview';
+        state.drawerId = null;
         renderView();
         window.scrollTo(0, 0);
+        break;
+      }
+      case 'open-prompt': {
+        const run = state.runs.find((x) => x.id === id);
+        const pre = $('#prompt-text');
+        if (pre) pre.textContent = (run && run.prompt) ? run.prompt : '(no prompt recorded for this run)';
+        const dlg = $('#prompt-dialog');
+        if (dlg) dlg.showModal();
         break;
       }
       case 'open-detail': openDrawer(id); break;
@@ -2692,8 +2737,21 @@ body.has-compare .content { padding-bottom: 120px; }
         if (!ref) { toast('Artifact file not found', true); break; }
         state.previewArtifactId = ref.id;
         state.previewArtifactUrl = ref.url;
-        openInNewTab(ref.url);
-        toast('Opened artifact in a new tab');
+        const title = $('#artifact-title');
+        if (title) title.textContent = ref.name;
+        const open = $('#artifact-open');
+        if (open) open.href = ref.url;
+        if (opensInNewTab(ref.name)) {
+          openInNewTab(ref.url);
+          toast('Opened ' + ref.name + ' in a new tab');
+        } else {
+          // Text-ish artifact: readable HTML viewer, inside the app.
+          const frame = $('#artifact-frame');
+          const text = $('#artifact-text');
+          if (text) { text.hidden = true; text.textContent = ''; }
+          if (frame) { frame.hidden = false; frame.src = ref.url; }
+          $('#artifact-dialog').showModal();
+        }
         break;
       }
       case 'preview-url': {
@@ -2722,6 +2780,7 @@ body.has-compare .content { padding-bottom: 120px; }
       case 'open-model': {
         rememberView();
         state.modelDetailId = el.dataset.model;
+        rememberView();
         state.view = 'model';
         document.body.classList.remove('standalone-mode');
         renderView(); window.scrollTo(0, 0); break;

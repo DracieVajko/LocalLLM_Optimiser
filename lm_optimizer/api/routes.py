@@ -81,6 +81,7 @@ from lm_optimizer.services.joblock import JobBusyError, acquire_lock, release_lo
 
 from lm_optimizer.config import config
 from lm_optimizer.services.backend_factory import (
+    PROVIDER_PROBE_TIMEOUT_S,
     create_backend_client,
     loaded_model_ids,
     normalize_provider,
@@ -658,14 +659,28 @@ async def _read_inventory() -> tuple[list, str | None]:
 
     """
 
+    client = None
+    timeout_note = f"provider probe timed out after {PROVIDER_PROBE_TIMEOUT_S:g}s"
+
     try:
-        client = await get_lm_client(echo_probe=False)
+        client = await asyncio.wait_for(
+            get_lm_client(echo_probe=False), timeout=PROVIDER_PROBE_TIMEOUT_S
+        )
+
+    except TimeoutError:
+        return [], timeout_note
 
     except Exception as e:
         return [], f"{type(e).__name__}: {e}"[:160]
 
     try:
-        return list(await client.list_models()), None
+        models = await asyncio.wait_for(
+            client.list_models(), timeout=PROVIDER_PROBE_TIMEOUT_S
+        )
+        return list(models), None
+
+    except TimeoutError:
+        return [], timeout_note
 
     except Exception as e:
         return [], f"{type(e).__name__}: {e}"[:160]

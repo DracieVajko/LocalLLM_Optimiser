@@ -110,6 +110,9 @@
   letter-spacing: .04em;
 }
 
+/* One row that pairs a section title with its action button. */
+.section-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+
 /* Utilities */
 .mt-1 { margin-top: var(--space-1); }
 .mt-2 { margin-top: var(--space-2); }
