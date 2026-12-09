@@ -190,6 +190,8 @@ CRAFT (from professional Blender agent workflows):
   Loops of bpy.ops.mesh.* are slow and can freeze Blender.
 - Reuse one mesh for repeated objects (link the same mesh data) instead of
   rebuilding identical geometry.
+- Never delete objects you made in an earlier block: add, modify or move them.
+  The harness reports the mesh count after every block and flags a drop.
 - Scripts written with `if __name__ == "__main__":` run as a program: the
   harness sets that up for you.
 - Never render inside the session; the harness renders the final preview.

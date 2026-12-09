@@ -424,6 +424,8 @@ async def run_mcp_session(
     finish_refusals = 0
     #: code fingerprint -> whether it ran successfully before
     repeated_code: dict[str, bool] = {}
+    #: The last scene summary, to notice a block that deleted geometry.
+    previous_scene: dict = {}
 
     # Relative paths in model code would otherwise land in Blender's own
     # working directory (on Windows often a read-only Program Files path,
@@ -632,9 +634,20 @@ async def run_mcp_session(
         if tool == "execute_code":
             # Ground truth after every code block: a model that only creates
             # collections and a plane must see that the scene is still empty.
-            _state, scene_call, scene_text = _scene_state(mcp, call_timeout)
+            state, scene_call, scene_text = _scene_state(mcp, call_timeout)
             result.tool_calls.append(scene_call)
             exchange += f"\n[HARNESS SCENE] {scene_text}"
+            if state:
+                before = int(previous_scene.get("meshes") or 0)
+                after = int(state.get("meshes") or 0)
+                if before and after < before:
+                    exchange += (
+                        f"\n[HARNESS] The mesh count dropped from {before} to "
+                        f"{after}: this block deleted geometry you had already "
+                        "made. Rebuild it, and do not delete objects from "
+                        "earlier blocks."
+                    )
+                previous_scene = state
         exchanges.append(exchange)
         if len(exchanges) > MAX_EXCHANGES * 2:
             exchanges = exchanges[-(MAX_EXCHANGES * 2) :]

@@ -113,9 +113,11 @@ class _FakeMCPClient:
         connected: bool,
         workdir: Path | None = None,
         scene: dict | None = None,
+        scene_sequence: list[dict] | None = None,
     ) -> None:
         self.connected = connected
         self.workdir = workdir
+        self.scene_sequence = list(scene_sequence or [])
         self.scene = scene if scene is not None else {
             "objects": {"MESH": 3, "CAMERA": 1, "LIGHT": 1},
             "meshes": 3,
@@ -145,12 +147,15 @@ class _FakeMCPClient:
     def execute_code(self, code: str, *, timeout: float = 120.0) -> MCPReply:
         self.calls.append(("execute_code", code))
         if "SCENE_JSON" in code:
+            scene = (
+                self.scene_sequence.pop(0) if self.scene_sequence else self.scene
+            )
             return MCPReply(
                 ok=True,
                 status="success",
                 result={
                     "executed": True,
-                    "result": f"SCENE_JSON{json.dumps(self.scene)}\n",
+                    "result": f"SCENE_JSON{json.dumps(scene)}\n",
                 },
             )
         if self.workdir is not None and "MCP_SAVED" in code:
@@ -400,3 +405,43 @@ def test_plain_code_is_sent_unchanged():
 
     plain = "import bpy\nbpy.ops.mesh.primitive_cube_add()"
     assert _as_main_program(plain) == plain
+
+
+def test_mesh_drop_is_reported_to_the_model(tmp_path: Path):
+    """A block that deletes earlier geometry is called out, not silently kept."""
+    scene = lambda meshes: {
+        "objects": {"MESH": meshes, "CAMERA": 1, "LIGHT": 1},
+        "meshes": meshes,
+        "cameras": 1,
+        "lights": 1,
+        "camera_visible": meshes,
+        "empty_collections": [],
+        "materials": 2,
+    }
+    client = _FakeMCPClient(
+        connected=True,
+        workdir=tmp_path,
+        scene_sequence=[scene(5), scene(2)],
+    )
+    replies = [
+        '{"tool": "execute_code", "code": "import bpy\\nmake_five()"}',
+        '{"tool": "execute_code", "code": "import bpy\\nkeep_only_two()"}',
+        '{"tool": "finish"}',
+    ]
+    seen: list[str] = []
+
+    def generate(feedback: str) -> str:
+        seen.append(feedback)
+        return replies.pop(0) if replies else '{"tool": "finish"}'
+
+    asyncio.run(
+        run_mcp_session(
+            generate=generate,
+            workdir=tmp_path,
+            max_turns=6,
+            timeout_s=30,
+            client=client,
+        )
+    )
+
+    assert any("mesh count dropped from 5 to 2" in text for text in seen)
