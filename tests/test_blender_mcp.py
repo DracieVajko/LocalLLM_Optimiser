@@ -445,3 +445,13 @@ def test_mesh_drop_is_reported_to_the_model(tmp_path: Path):
     )
 
     assert any("mesh count dropped from 5 to 2" in text for text in seen)
+
+def test_viewport_screenshot_round_trip():
+    reply = {"status": "success", "result": {"image": "iVBORw0KGgo="}}
+    with _FakeServer(reply) as server:
+        client = BlenderMCPClient(port=server.port)
+        result = client.get_viewport_screenshot(filepath="C:/run/viewport.png")
+    assert result.ok is True
+    assert result.result == {"image": "iVBORw0KGgo="}
+    assert server.received[0]["type"] == "get_viewport_screenshot"
+    assert server.received[0]["params"] == {"filepath": "C:/run/viewport.png"}

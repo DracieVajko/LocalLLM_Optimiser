@@ -215,6 +215,21 @@ class BlenderMCPClient:
     def execute_code(self, code: str, *, timeout: float = 120.0) -> MCPReply:
         return self.call("execute_code", {"code": code}, timeout=timeout)
 
+    def get_viewport_screenshot(
+        self, *, filepath: str = "", timeout: float = 30.0
+    ) -> MCPReply:
+        """Capture the Blender viewport as a PNG (base64 in the reply).
+
+        With ``filepath`` the add-on writes the image to that path on the
+        Blender machine, which is what lets the agent read it back as an
+        image instead of parsing a base64 blob.
+        """
+        return self.call(
+            "get_viewport_screenshot",
+            {"filepath": filepath} if filepath else {},
+            timeout=timeout,
+        )
+
     def probe(self, *, timeout: float = 8.0) -> MCPProbe:
         """Read-only health check: can we see the live scene?"""
         reply = self.get_scene_info(timeout=timeout)
