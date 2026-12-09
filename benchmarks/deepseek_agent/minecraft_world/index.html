@@ -583,16 +583,94 @@
     const radius = 26;
     let angle = Math.PI / 4;
 
+    // --- Interactive building: the world is data, the meshes follow it. ---
+    const palette = ["grass", "stone", "wood"];
+    let selectedBlock = 0;
+    let cameraMode = "orbit"; // "orbit" | "freecam" (toggled with C)
+    const placedBlocks = new Map(); // "x,y,z" -> mesh
+    const placedGeo = new THREE.BoxGeometry(1, 1, 1);
+    const placedMats = {
+      grass: new THREE.MeshLambertMaterial({ color: 0x4caf50 }),
+      stone: new THREE.MeshLambertMaterial({ color: 0x9e9e9e }),
+      wood: new THREE.MeshLambertMaterial({ color: 0x795548 }),
+    };
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const keys = new Set();
+    let yaw = 0;
+    let pitch = 0;
+
+    function blockKey(v) {
+      return `${Math.round(v.x)},${Math.round(v.y)},${Math.round(v.z)}`;
+    }
+
+    function addBlock(type, position) {
+      const key = blockKey(position);
+      if (placedBlocks.has(key)) return null;
+      const mesh = new THREE.Mesh(placedGeo, placedMats[type]);
+      mesh.position.copy(position);
+      scene.add(mesh);
+      placedBlocks.set(key, mesh);
+      return mesh;
+    }
+
+    function removeBlock(mesh) {
+      if (!mesh || !mesh.parent) return;
+      scene.remove(mesh);
+      placedBlocks.delete(blockKey(mesh.position));
+    }
+
+    renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
+    renderer.domElement.addEventListener("pointerdown", (event) => {
+      pointer.set(
+        (event.clientX / window.innerWidth) * 2 - 1,
+        -(event.clientY / window.innerHeight) * 2 + 1
+      );
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects([...placedBlocks.values(), scene.children], true);
+      if (!hits.length) return;
+      const hit = hits[0];
+      if (event.button === 2) {
+        removeBlock(hit.object);
+      } else if (hit.face) {
+        const target = hit.point.clone().addScaledVector(hit.face.normal, 0.5).round();
+        addBlock(palette[selectedBlock], target);
+      }
+    });
+    renderer.domElement.addEventListener("pointermove", (event) => {
+      if (cameraMode !== "freecam" || event.buttons !== 1) return;
+      yaw -= event.movementX * 0.003;
+      pitch = Math.max(-1.4, Math.min(1.4, pitch - event.movementY * 0.003));
+      camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
+    });
+    window.addEventListener("keydown", (event) => {
+      const key = event.key.toLowerCase();
+      keys.add(key);
+      if (key === "c") cameraMode = cameraMode === "orbit" ? "freecam" : "orbit";
+      if (["1", "2", "3"].includes(key)) selectedBlock = Number(key) - 1;
+    });
+    window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
+
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
-      angle += dt * 0.18;
-      camera.position.set(
-        Math.cos(angle) * radius,
-        13 + Math.sin(angle * 0.8) * 1.5,
-        Math.sin(angle) * radius
-      );
-      camera.lookAt(0, 3, 0);
+      if (cameraMode === "freecam") {
+        const speed = 12 * dt;
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward);
+        if (keys.has("w")) camera.position.addScaledVector(forward, speed);
+        if (keys.has("s")) camera.position.addScaledVector(forward, -speed);
+        if (keys.has("a")) camera.position.x -= speed;
+        if (keys.has("d")) camera.position.x += speed;
+      } else {
+        angle += dt * 0.18;
+        camera.position.set(
+          Math.cos(angle) * radius,
+          13 + Math.sin(angle * 0.8) * 1.5,
+          Math.sin(angle) * radius
+        );
+        camera.lookAt(0, 3, 0);
+      }
       clouds.rotation.y += dt * 0.015;
       renderer.render(scene, camera);
     }

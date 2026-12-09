@@ -1015,6 +1015,9 @@ CAD_SHOVEL_HANDLE_TASK = SandboxTask(
                 "z_min": -1.0,
                 "z_min_max": 1.0,
                 "z_max": 400.0,
+                # 100 mm of socket plus a grip above it: a bare socket is not
+                # the requested handle.
+                "min_height": 140.0,
             },
             weight=3.0,
             critical=True,
@@ -2319,9 +2322,12 @@ def score_attempt(
     Returns (score, failing_checks, critical_checks). A critical failure
     zeroes the score: it vetoes the attempt instead of merely lowering the
     aggregate.
+
+    The weighted aggregate and the critical veto come from the one scoring
+    system in ``lm_optimizer.benchmarks.scoring`` (ScoringEngine +
+    HardGateEngine); the checks themselves are the per-metric evaluators.
     """
-    total = 0.0
-    weight_sum = 0.0
+    outcomes: list[tuple[SandboxCheck, bool]] = []
     failing: list[SandboxCheck] = []
     critical: list[SandboxCheck] = []
 
@@ -2631,6 +2637,16 @@ def score_attempt(
                             f"z_min {stats.bbox_min[2]:.2f} > {spec['z_min_max']} "
                             "(the part must start at Z=0)"
                         )
+                    height = stats.bbox_max[2] - stats.bbox_min[2]
+                    if spec.get("min_height") is not None and height < float(
+                        spec["min_height"]
+                    ):
+                        # A socket alone is not a handle: the grip above it is
+                        # part of the deliverable.
+                        problems.append(
+                            f"height {height:.2f} < {spec['min_height']} "
+                            "(socket plus grip)"
+                        )
                     if spec.get("z_max") is not None and stats.bbox_max[2] > float(
                         spec["z_max"]
                     ):
@@ -2761,18 +2777,32 @@ def score_attempt(
         else:
             ok = False
             detail = f"unknown check kind {check.kind}"
-        total += check.weight if ok else 0.0
-        weight_sum += check.weight
+        outcomes.append((check, ok))
         if not ok:
             check.detail = detail
             failing.append(check)
             if check.critical:
                 critical.append(check)
-    score = (total / weight_sum) if weight_sum else 0.0
-    if critical:
-        # A critical check is a veto, not a partial deduction: an artifact
-        # that cannot be used must not keep a high aggregate score.
-        score = 0.0
+    from lm_optimizer.benchmarks.scoring import (
+        HardGate,
+        HardGateEngine,
+        weighted_ratio,
+    )
+
+    # 0..1 in the sandbox result, unrounded to keep the historical values
+    # bit-identical; a critical check is a hard gate, not a deduction.
+    score = weighted_ratio([(check.weight, ok) for check, ok in outcomes])
+    score = HardGateEngine.apply(
+        score,
+        [
+            HardGate(
+                name="critical check failed",
+                passed=not critical,
+                max_score_if_failed=0.0,
+            )
+        ],
+        digits=None,
+    )
     return score, failing, critical
 
 

@@ -192,6 +192,19 @@ def test_shovel_handle_rejects_a_part_that_floats_above_the_origin():
     assert "must start at Z=0" in detail
 
 
+def test_shovel_handle_rejects_a_bare_socket():
+    """The grip above the socket is part of the deliverable."""
+    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, score_attempt
+
+    task = SANDBOX_TASKS["cad_shovel_handle"]
+    # A 120 mm tall socket: fits the shaft, but there is no handle above it.
+    _score, failing, _critical = score_attempt(
+        task, _shovel_files(_tube(outer=32.0, inner=26.0, height=120.0))
+    )
+    detail = next(c.detail for c in failing if c.name == "stl_geometry")
+    assert "height 120.00 < 140.0" in detail
+
+
 def test_binary_stl_survives_the_text_pipeline():
     """build123d exports binary STL; the checks must not corrupt it."""
     from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, score_attempt
