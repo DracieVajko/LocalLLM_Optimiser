@@ -2809,6 +2809,116 @@ def runs(
     console.print(table)
 
 
+@app.command()
+def pareto(
+    run_id: str = typer.Argument(..., help="Run id"),
+):
+    """Show the Pareto frontier configurations of one run."""
+
+    setup_logging()
+
+    run = run_repo.get(run_id)
+
+    if not run:
+        console.print(f"[red]Run not found: {run_id}[/red]")
+
+        raise typer.Exit(2)
+
+    frontier = run.get_pareto_configs()
+
+    if not frontier:
+        console.print("[yellow]No configurations on the Pareto frontier[/yellow]")
+
+        return
+
+    table = Table(title=f"Pareto frontier - {run_id[:12]}")
+
+    table.add_column("Config", style="cyan")
+
+    table.add_column("Context", justify="right")
+
+    table.add_column("Score", justify="right")
+
+    table.add_column("Decode t/s", justify="right")
+
+    table.add_column("Status", justify="center")
+
+    for config in frontier:
+        metrics = config.metrics[0] if config.metrics else None
+
+        table.add_row(
+            str(config.id)[:12],
+            str(config.context_length),
+            f"{config.score:.3f}" if config.score is not None else "-",
+            f"{metrics.tokens_per_second:.1f}"
+            if metrics is not None and getattr(metrics, "tokens_per_second", None)
+            else "-",
+            config.status.value,
+        )
+
+    console.print(table)
+
+
+@app.command()
+def abandon(
+    run_id: str = typer.Argument(..., help="Run id to abandon"),
+    force: bool = typer.Option(
+        False, "--force", help="Abandon a live or already finished run too"
+    ),
+):
+    """Mark a dead non-terminal run INTERRUPTED (history and checkpoint kept).
+
+    Refuses live runs (fresh checkpoint) and terminal states unless --force.
+    The checkpoint is intentionally preserved: abandon is not deletion.
+    """
+
+    setup_logging()
+
+    from datetime import datetime
+
+    from lm_optimizer.domain.models import RunStatus
+
+    from lm_optimizer.services.run_liveness import is_stale_run
+
+    run = run_repo.get(run_id)
+
+    if not run:
+        console.print(f"[red]Run not found: {run_id}[/red]")
+
+        raise typer.Exit(2)
+
+    status_value = str(getattr(getattr(run, "status", None), "value", "")).lower()
+
+    terminal = status_value not in ("running", "resumed", "paused", "pending")
+
+    if terminal and not force:
+        console.print(
+            f"[yellow]Run is already {status_value} (use --force to override)[/yellow]"
+        )
+
+        raise typer.Exit(1)
+
+    if not force and not terminal and not is_stale_run(run_id, status_value):
+        console.print(
+            "[yellow]Run looks alive (fresh checkpoint); pause it first or use "
+            "--force[/yellow]"
+        )
+
+        raise typer.Exit(1)
+
+    run.status = RunStatus.INTERRUPTED
+
+    run.completed_at = datetime.now()
+
+    run.error = (
+        run.error + "; " if getattr(run, "error", None) else ""
+    ) + "abandoned: process gone, no fresh checkpoint"
+
+    run_repo.save(run)
+
+    console.print(f"[green]Abandoned[/green] {run_id} -> interrupted")
+
+
 TEST_MODEL_IDS = {"m", "resume-model-x", "isolation-probe", "iso-ckpt"}
 
 

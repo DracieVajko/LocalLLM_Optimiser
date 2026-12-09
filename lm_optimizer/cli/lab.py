@@ -1392,7 +1392,7 @@ def _run_sandbox_one(
                 from lm_optimizer.services.sandbox_runner import GeneratedText
 
                 produced = str(first)
-                last_stats = getattr(first, "stats", {}) or {}
+                segments = [getattr(first, "stats", {}) or {}]
                 thinking = getattr(first, "thinking", "") or ""
                 # Continuation: if the reply looks truncated, keep asking.
                 # Carry the original task and the full prior output; a tail-only
@@ -1428,12 +1428,18 @@ def _run_sandbox_one(
                         )
                         if not extra.strip() or _is_continuation_refusal(extra):
                             break
-                        last_stats = getattr(extra, "stats", {}) or last_stats
+                        extra_stats = getattr(extra, "stats", {}) or {}
+                        if extra_stats:
+                            segments.append(extra_stats)
                         thinking += getattr(extra, "thinking", "") or ""
                         produced = produced + str(extra)
                     except Exception:
                         break
-                return GeneratedText(produced, thinking=thinking, stats=last_stats)
+                from lm_optimizer.services.sandbox_runner import merge_generation_stats
+
+                return GeneratedText(
+                    produced, thinking=thinking, stats=merge_generation_stats(segments)
+                )
 
             try:
                 return await runner.run_async(_generate)

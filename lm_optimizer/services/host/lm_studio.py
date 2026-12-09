@@ -730,10 +730,14 @@ class LMStudioClient:
 
         def _trigger() -> None:
             self._watchdog_triggered = True
+            coro = self.unload_all()
             try:
-                asyncio.run_coroutine_threadsafe(self.unload_all(), loop)
+                asyncio.run_coroutine_threadsafe(coro, loop)
             except Exception:
-                pass
+                # The loop may already be closed (shutdown, tests): close the
+                # coroutine instead of leaving it to be garbage-collected
+                # un-awaited.
+                coro.close()
 
         wd = RamWatchdog(
             threshold_pct=self._ram_watchdog_threshold,

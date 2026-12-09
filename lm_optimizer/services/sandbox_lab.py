@@ -727,10 +727,14 @@ CAD_MOUNTING_PLATE_PROMPT = (
     "# ///\n"
     "- Use build123d for the geometry (Box, Cylinder, Pos, fillet, chamfer, "
     "boolean operators).\n"
+    "- Apply fillets to the part you keep: `part = part.fillet(radius, edges)` "
+    "or `fillet(part.edges()..., radius)` on the FINAL part. A free "
+    "`fillet(edges_of_a_subpart, r)` returns only that subpart, silently "
+    "dropping everything else.\n"
     "- Export the finished solid at the end: export_stl(part, \"part.stl\") "
     "(export_step(part, \"part.step\") as well if you like).\n"
     "- The harness runs `cad run model.py`: a script that raises an exception "
-    "or writes no part.stl scores zero.\n"
+    "or writes no part.stl scores zero - part.step alone is not accepted.\n"
     "- Keep the mesh reasonable: export_stl defaults are fine, no ultra-fine "
     "tessellation.\n\n"
     "VALIDATION (print it from the script so the run log shows it)\n"
@@ -770,6 +774,7 @@ CAD_MOUNTING_PLATE_TASK = SandboxTask(
                 "min_volume": 18_000,
                 "max_volume": 32_000,
                 "z_min": -3.4,
+                "z_min_max": -2.6,
                 "z_max": 11.4,
             },
             weight=5.0,
@@ -802,7 +807,10 @@ CAD_SHOVEL_HANDLE_PROMPT = (
     "UNITS: millimeters.\n"
     "COORDINATE SYSTEM: the shaft axis is Z, centered at X=0, Y=0. The shaft "
     "enters from below: the socket opening is at Z=0 and the handle grows "
-    "upward (+Z).\n\n"
+    "upward (+Z).\n"
+    "build123d primitives are CENTERED on their origin: write\n"
+    "  Pos(0, 0, height / 2) * Cylinder(radius, height)\n"
+    "to get a cylinder that spans Z=0..height. Check every placement this way.\n\n"
     "1. SHAFT SOCKET (the fit is critical)\n"
     "- The wooden shaft is 50 mm in diameter.\n"
     "- The socket is a cylindrical bore centered on the Z axis, nominal "
@@ -847,10 +855,14 @@ CAD_SHOVEL_HANDLE_PROMPT = (
     "boolean operators). Use the documented API: shapes are placed with "
     "Pos(...) * shape or Rot(...) * shape; constructors take align/rotation, "
     "not center/orientation, and there is no Z0 symbol.\n"
+    "- Apply fillets to the part you keep: `part = part.fillet(radius, edges)` "
+    "or `fillet(part.edges()..., radius)` on the FINAL part. A free "
+    "`fillet(edges_of_a_subpart, r)` returns only that subpart, silently "
+    "dropping everything else.\n"
     "- Export the finished solid at the end: export_stl(part, \"part.stl\") "
     "(export_step(part, \"part.step\") as well if you like).\n"
     "- The harness runs `cad run model.py`: a script that raises an exception "
-    "or writes no part.stl scores zero.\n"
+    "or writes no part.stl scores zero - part.step alone is not accepted.\n"
     "- Keep the mesh reasonable: export_stl defaults are fine, no ultra-fine "
     "tessellation.\n\n"
     "VALIDATION (print it from the script so the run log shows it)\n"
@@ -891,6 +903,7 @@ CAD_SHOVEL_HANDLE_TASK = SandboxTask(
                 "min_volume": 80_000,
                 "max_volume": 3_500_000,
                 "z_min": -1.0,
+                "z_min_max": 1.0,
                 "z_max": 400.0,
             },
             weight=3.0,
@@ -2500,6 +2513,14 @@ def score_attempt(
                         spec["z_min"]
                     ):
                         problems.append(f"z_min {stats.bbox_min[2]:.2f}")
+                    if spec.get("z_min_max") is not None and stats.bbox_min[2] > float(
+                        spec["z_min_max"]
+                    ):
+                        # The part must START at the origin, not float above it.
+                        problems.append(
+                            f"z_min {stats.bbox_min[2]:.2f} > {spec['z_min_max']} "
+                            "(the part must start at Z=0)"
+                        )
                     if spec.get("z_max") is not None and stats.bbox_max[2] > float(
                         spec["z_max"]
                     ):
@@ -2727,8 +2748,16 @@ class SandboxResult:
             "first_pass_success": self.first_pass_success,
             "final_success": self.final_success,
             "repair_count": self.repair_count,
-            "final_score": round(self.final_score, 4),
-            "penalized_score": round(self.penalized_score, 4),
+            # A run that never scored (load failure) has no score: report the
+            # absence instead of crashing in round(None).
+            "final_score": (
+                round(self.final_score, 4) if self.final_score is not None else None
+            ),
+            "penalized_score": (
+                round(self.penalized_score, 4)
+                if self.penalized_score is not None
+                else None
+            ),
             "generation_tok_s": generation,
             "prefill_tok_s": prefill,
             "load_s": self.load_s,

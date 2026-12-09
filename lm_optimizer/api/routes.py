@@ -213,31 +213,11 @@ def _convert_config(c: LoadConfiguration) -> LoadConfigSchema:
     return LoadConfigSchema.model_validate(c)
 
 
-STALE_NONTERMINAL = frozenset({"running", "resumed"})
-
-STALE_AFTER_SECONDS = 2 * 3600
-
-
 def _is_stale_run(run_id, status_value: str) -> bool:
     """A running/resumed run with no fresh checkpoint is dead (killed process)."""
+    from lm_optimizer.services.run_liveness import is_stale_run
 
-    if str(status_value or "").lower() not in STALE_NONTERMINAL:
-        return False
-
-    try:
-        from lm_optimizer.storage.run_checkpoint import checkpoint_path as _cp
-
-        p = _cp(str(run_id))
-
-        if not p.exists():
-            return True
-
-        import time as _time
-
-        return (_time.time() - p.stat().st_mtime) > STALE_AFTER_SECONDS
-
-    except Exception:
-        return False
+    return is_stale_run(str(run_id), status_value)
 
 
 def _winner_metrics(r) -> dict:

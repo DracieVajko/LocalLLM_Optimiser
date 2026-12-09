@@ -437,6 +437,20 @@ def test_sandbox_result_serializes():
     assert "attempts" in payload
 
 
+def test_unmeasured_result_reports_no_score():
+    """A load failure is not a 0.0 score - and it must still serialize."""
+    result = SandboxResult(task_id="company_website")
+    result.status = "not_measured"
+    result.final_score = None
+    result.error = "model gate: load failed"
+
+    payload = result.as_dict()
+
+    assert payload["final_score"] is None
+    assert payload["status"] == "not_measured"
+    assert payload["error"] == "model gate: load failed"
+
+
 # --- security policy ---
 
 def test_policy_blocks_unlisted_executables(tmp_path):

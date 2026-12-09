@@ -79,3 +79,6 @@ data/
 # Local AI agent workspaces (never part of a release)
 .opencode/
 .claude/
+
+# Rust build output of the desktop shell
+desktop/target/

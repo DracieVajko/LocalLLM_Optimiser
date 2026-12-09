@@ -446,12 +446,16 @@ def collect_blend(
 
 
 def read_workdir_files(workdir: Path, limit: int = 50) -> dict[str, str]:
-    """Read the text files the model produced (best effort, size limited).
+    """Read the files the model produced (best effort, size limited).
 
-    ``.stl`` files are decoded as latin-1: it maps bytes 1:1 to code points, so
-    a binary STL survives the text round trip in the checks (a UTF-8 decode
-    with replacement characters destroys it). ASCII STL is unaffected.
+    ``.stl`` files are meshes: they are decoded as latin-1 (byte-exact, so a
+    binary STL survives the text round trip in the checks) and allowed to be
+    much larger than a text artifact - a real CAD export is easily above
+    512 KB, and dropping it silently made the checks report "no .stl
+    artifact" for a part that existed.
     """
+    max_text_bytes = 512_000
+    max_stl_bytes = 64 * 1024 * 1024
     out: dict[str, str] = {}
     if not workdir.exists():
         return out
@@ -462,11 +466,12 @@ def read_workdir_files(workdir: Path, limit: int = 50) -> dict[str, str]:
         if not path.is_file():
             continue
         try:
-            if path.stat().st_size > 512_000:
+            is_stl = path.suffix.lower() == ".stl"
+            if path.stat().st_size > (max_stl_bytes if is_stl else max_text_bytes):
                 continue
             # POSIX-style relative paths so reports are platform independent.
             rel = path.relative_to(workdir).as_posix()
-            if path.suffix.lower() == ".stl":
+            if is_stl:
                 out[rel] = path.read_bytes().decode("latin-1")
             else:
                 out[rel] = path.read_text(encoding="utf-8", errors="replace")
@@ -618,6 +623,17 @@ class SandboxRunner:
         if self.task.kind.value == "blender" and mode == "mcp":
             return await self._run_blender_mcp(generate)
         result = SandboxResult(task_id=self.task.id)
+        if self.task.kind.value == "cad" and self.command:
+            # The cad CLI needs its engine server. Without it the model is not
+            # what failed - report the backend as unavailable, never 0.0.
+            cad_error = _cad_server_error()
+            if cad_error:
+                result.status = "not_measured"
+                result.error = cad_error
+                result.execution_backend = "cad"
+                result.backend_connection_status = "BACKEND_UNAVAILABLE"
+                logger.warning("cad backend unavailable", error=cad_error)
+                return result
         feedback = ""
         debug_attempts: list[dict] = []
         render_unverified = ""
@@ -1478,6 +1494,30 @@ def build_command_for(task: SandboxTask, blender_path: str | None = None) -> str
     return ""
 
 
+def _cad_server_error() -> str:
+    """Return a clear reason when the cad engine server is not running.
+
+    ``cad run`` fails with "the cad server is not running" - that is an
+    environment problem, not a model failure, so the caller reports the
+    backend as unavailable instead of scoring the attempt.
+    """
+    try:
+        proc = subprocess.run(
+            ["cad", "server", "status"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"cad CLI unavailable: {exc}"
+    output = ((proc.stdout or "") + (proc.stderr or "")).lower()
+    if proc.returncode != 0 or "not running" in output:
+        return "cad server is not running: run 'cad server start'"
+    return ""
+
+
 async def run_manual_prompt(
     client,
     model_id: str,
@@ -1564,6 +1604,33 @@ async def run_manual_prompt(
         "error": error,
         "unloaded": unloaded,
     }
+
+
+def merge_generation_stats(segments: list[dict]) -> dict:
+    """Combine the stats of one logical generation split over several requests.
+
+    A continuation is a new request: its TTFT is not the task's first token and
+    its token count is only its own share. Keep the first TTFT, sum the output
+    tokens and derive one decode speed from total tokens over total decode
+    time. Without this, a continued reply reported only its last segment
+    (13,979 characters of HTML reported as 36 completion tokens).
+    """
+    segments = [stats for stats in segments if stats]
+    if not segments:
+        return {}
+    merged = dict(segments[0])
+    total_tokens = 0
+    total_decode = 0.0
+    for stats in segments:
+        tokens = int(stats.get("total_output_tokens") or 0)
+        total_tokens += tokens
+        tps = stats.get("tokens_per_second")
+        if tps and tokens:
+            total_decode += tokens / float(tps)
+    merged["total_output_tokens"] = total_tokens
+    if total_decode > 0:
+        merged["tokens_per_second"] = round(total_tokens / total_decode, 4)
+    return merged
 
 
 def _is_continuation_refusal(text: str) -> bool:
@@ -1706,7 +1773,7 @@ async def run_sandbox_task(
                     temperature=temperature,
                     max_output_tokens=max_output_tokens,
                 )
-                last_stats = response.get("_stats") or {}
+                segments = [response.get("_stats") or {}]
                 choices = response.get("choices") or []
                 if not choices:
                     return ""
@@ -1744,9 +1811,12 @@ async def run_sandbox_task(
                         if not cont_text.strip() or _is_continuation_refusal(cont_text):
                             break
                         produced = produced + cont_text
+                        cont_stats = cont.get("_stats") or {}
+                        if cont_stats:
+                            segments.append(cont_stats)
                     except Exception:
                         break
-                return GeneratedText(produced, stats=last_stats)
+                return GeneratedText(produced, stats=merge_generation_stats(segments))
 
             result = await runner.run_async(_generate)
             result.load_s = load_s

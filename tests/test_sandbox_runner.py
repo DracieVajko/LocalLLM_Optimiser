@@ -44,6 +44,52 @@ def test_run_command_blocks_non_allowlisted(tmp_path):
     assert str(tmp_path) not in result.error
 
 
+def test_large_stl_artifact_is_read(tmp_path):
+    """A real CAD export is easily above the text cap - it must not vanish."""
+    stl = tmp_path / "part.stl"
+    stl.write_bytes(b"solid big\n" + b"facet normal 0 0 0\n" * 40_000 + b"endsolid\n")
+    assert stl.stat().st_size > 512_000
+
+    files = read_workdir_files(tmp_path)
+
+    assert "part.stl" in files
+    assert len(files["part.stl"]) == stl.stat().st_size
+
+
+def test_large_text_artifact_is_still_skipped(tmp_path):
+    (tmp_path / "notes.md").write_text("x" * 600_000, encoding="utf-8")
+
+    assert "notes.md" not in read_workdir_files(tmp_path)
+
+
+def test_continuation_stats_are_merged_not_overwritten():
+    """A continued reply must report all its tokens, not only the last part."""
+    from lm_optimizer.services.sandbox_runner import merge_generation_stats
+
+    first = {
+        "time_to_first_token_seconds": 0.4,
+        "tokens_per_second": 10.0,
+        "total_output_tokens": 100,
+        "input_tokens": 300,
+    }
+    continuation = {
+        "time_to_first_token_seconds": 9.0,
+        "tokens_per_second": 5.0,
+        "total_output_tokens": 50,
+        "input_tokens": 800,
+    }
+
+    merged = merge_generation_stats([first, continuation])
+
+    assert merged["total_output_tokens"] == 150
+    # 100 tokens at 10 t/s + 50 at 5 t/s = 20 s -> 7.5 t/s overall.
+    assert merged["tokens_per_second"] == 7.5
+    # The first token belongs to the task's first request.
+    assert merged["time_to_first_token_seconds"] == 0.4
+    assert merged["input_tokens"] == 300
+    assert merge_generation_stats([]) == {}
+
+
 def test_run_command_runs_allowlisted(tmp_path):
     policy = SandboxPolicy(workdir=tmp_path, allowed_executables=("python",))
     result = run_command(
@@ -344,6 +390,44 @@ def test_blender_mcp_without_bridge_is_not_measured_and_never_runs_python(tmp_pa
     assert "not reachable" in result.error
     assert result.final_score == 0.0
     assert not (workdir / "build_scene.py").exists()
+
+
+def test_cad_without_the_engine_server_is_not_measured(tmp_path, monkeypatch):
+    """A missing cad server is an environment failure, never a model 0.0."""
+    from lm_optimizer.services import sandbox_runner
+
+    task = _task(
+        kind=SandboxTaskKind.CAD,
+        artifacts=("model.py", "part.stl"),
+        max_repair_attempts=0,
+        checks=[
+            SandboxCheck("model_runs", "exit_code", None, weight=1.0, critical=True)
+        ],
+    )
+    workdir = tmp_path / "wd"
+    runner = SandboxRunner(
+        task=task,
+        policy=SandboxPolicy(workdir=workdir),
+        workdir=workdir,
+        command="cad run model.py",
+    )
+    monkeypatch.setattr(
+        sandbox_runner,
+        "_cad_server_error",
+        lambda: "cad server is not running: run 'cad server start'",
+    )
+
+    def generate(feedback: str):  # pragma: no cover - must never run
+        raise AssertionError("the model must not be called without cad")
+
+    result = runner.run(generate)
+
+    assert result.status == "not_measured"
+    assert result.backend_connection_status == "BACKEND_UNAVAILABLE"
+    assert result.execution_backend == "cad"
+    assert "cad server is not running" in result.error
+    assert result.final_score is None or result.final_score == 0.0
+
 
 def test_minecraft_atlas_is_injected_before_the_artifact_is_written(tmp_path):
     """The runner, not the caller, must own atlas injection for every path."""

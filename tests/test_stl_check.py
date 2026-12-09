@@ -175,6 +175,23 @@ def _binary_stl_text(tris) -> str:
     return bytes(data).decode("latin-1")
 
 
+def test_shovel_handle_rejects_a_part_that_floats_above_the_origin():
+    """A solid that starts at Z=125 cannot take a shaft at Z=0..50."""
+    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, score_attempt
+
+    task = SANDBOX_TASKS["cad_shovel_handle"]
+    tris = [
+        [(x, y, z) for x, y, z in tri]
+        for tri in _tube(outer=32.0, inner=26.0, height=120.0)
+    ]
+    lifted = [tuple((x, y, z + 125.0) for x, y, z in tri) for tri in tris]
+    _score, failing, _critical = score_attempt(task, _shovel_files(lifted))
+    names = {check.name for check in failing}
+    assert "stl_geometry" in names
+    detail = next(c.detail for c in failing if c.name == "stl_geometry")
+    assert "must start at Z=0" in detail
+
+
 def test_binary_stl_survives_the_text_pipeline():
     """build123d exports binary STL; the checks must not corrupt it."""
     from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, score_attempt

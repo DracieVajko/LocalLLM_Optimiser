@@ -594,6 +594,10 @@ Studio is down, the read-only pages still render and show an error banner.
 |---|---|
 | ![Sandbox by test](docs/screenshots/sandbox-by-test-2026-12-08.png) | ![Run detail](docs/screenshots/run-detail-2026-12-08.png) |
 
+A native desktop window is available as a Rust shell: [`desktop/`](desktop/)
+starts the local server if needed and shows this same UI in a WebView window
+(`llm-optimiser-desktop.exe`). The CLI stays a separate, optional interface.
+
 **Security model:** the UI has no user accounts and is meant for loopback use.
 It binds `127.0.0.1` by default. Binding to another interface requires both
 `LM_OPTIMIZER_ALLOW_REMOTE=1` and `LM_OPTIMIZER_API_TOKEN`; mutating

@@ -1,0 +1,17 @@
+[package]
+name = "llm-optimiser-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Native desktop shell for the LocalLLM Optimiser Web UI"
+
+[[bin]]
+name = "llm-optimiser-desktop"
+path = "src/main.rs"
+
+[dependencies]
+wry = "0.47"
+tao = "0.30"
+
+[profile.release]
+lto = true
+strip = true
