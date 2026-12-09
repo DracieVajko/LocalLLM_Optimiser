@@ -21,6 +21,7 @@ harness step and is not counted as a model tool call or a capability score.
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import re
@@ -418,6 +419,8 @@ async def run_mcp_session(
     last_text = ""
     call_timeout = max(30.0, min(float(timeout_s), 180.0))
     finish_refusals = 0
+    #: code fingerprint -> whether it ran successfully before
+    repeated_code: dict[str, bool] = {}
 
     # Relative paths in model code would otherwise land in Blender's own
     # working directory (on Windows often a read-only Program Files path,
@@ -560,11 +563,22 @@ async def run_mcp_session(
                     '[HARNESS] execute_code requires a "code" field with Python.'
                 )
                 continue
+            fingerprint = hashlib.sha1(code.encode("utf-8")).hexdigest()
+            if repeated_code.get(fingerprint) is True:
+                # The same block already ran successfully and changed nothing
+                # new: re-running it only burns the turn budget.
+                result.tool_call_errors += 1
+                exchanges.append(
+                    "[HARNESS] You already ran this exact code block successfully. "
+                    "Write a DIFFERENT block that adds the missing geometry."
+                )
+                continue
             # The addon executes the source in its own namespace, where
             # ``__name__`` is not ``'__main__'``: a script written with a main
             # guard would do nothing. Run it as a program when it has one.
             to_run = _as_main_program(code)
             reply = mcp.execute_code(to_run, timeout=call_timeout)
+            repeated_code[fingerprint] = reply.ok
             call = MCPCall(
                 tool="execute_code",
                 ok=reply.ok,

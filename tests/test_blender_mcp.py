@@ -241,6 +241,32 @@ def test_mcp_session_never_calls_the_model_when_backend_is_unavailable(tmp_path:
     assert result.tool_call_count == 0
 
 
+def test_repeated_code_block_is_not_executed_twice(tmp_path: Path):
+    """A model stuck in a loop must be told, not given more turns to repeat."""
+    client = _FakeMCPClient(connected=True, workdir=tmp_path)
+    block = '{"tool": "execute_code", "code": "import bpy\\nprint(1)"}'
+    replies = [block, block, '{"tool": "finish"}']
+    seen: list[str] = []
+
+    def generate(feedback: str) -> str:
+        seen.append(feedback)
+        return replies.pop(0) if replies else '{"tool": "finish"}'
+
+    asyncio.run(
+        run_mcp_session(
+            generate=generate,
+            workdir=tmp_path,
+            max_turns=6,
+            timeout_s=30,
+            client=client,
+        )
+    )
+
+    executed = [code for tool, code in client.calls if tool == "execute_code" and "print(1)" in code]
+    assert len(executed) == 1
+    assert any("already ran this exact code block" in text for text in seen)
+
+
 def test_mcp_session_counts_invalid_replies_as_errors(tmp_path: Path):
     client = _FakeMCPClient(connected=True, workdir=tmp_path)
     replies = [
