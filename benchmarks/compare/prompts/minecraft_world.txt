@@ -8,28 +8,24 @@ The harness replaces __MINECRAFT_ATLAS_URI__ with the real data URI.
 Keep the scene robust: declare every variable before use, add an AmbientLight and a DirectionalLight, and do not mutate meshes from inside a texture-load callback. Build the blocks immediately with a placeholder material and update it when the texture arrives; never skip the scene while waiting for the texture.
 
 The scene must contain:
-- A floating skyblock island of textured grass/dirt/stone blocks.
-- A pond with a waterfall flowing off the edge.
+- A floating skyblock island of textured grass/dirt/stone blocks, with
+  more than one layer - never a single block in the air.
 - At least 2 trees (log + leaves blocks).
-- A small cabin with walls, door and roof.
+- Blocks textured with the provided atlas: every block face should sample
+  the atlas texture instead of a flat colour. A scene without the atlas
+  still scores, but lower.
 - A camera that always looks AT the island (camera.lookAt on center).
 - An orbitable camera: dragging the mouse rotates the view around the
-  skyblock. THREE.OrbitControls is NOT included in three.min.js, so
-  either import it as a module (examples/jsm plus an importmap) or
-  implement the orbit yourself: pointerdown/pointermove update yaw and
-  pitch, then recompute camera.position around the island each frame and
-  camera.lookAt it. A camera that never moves is a failure even if the
-  island renders.
+  skyblock (yaw and pitch). THREE.OrbitControls is NOT included in
+  three.min.js, so either import it as a module (examples/jsm plus an
+  importmap) or implement the orbit yourself: pointerdown/pointermove
+  update yaw and pitch, then recompute camera.position around the island
+  each frame and camera.lookAt it. A camera that never moves is a failure
+  even if the island renders.
 - Smooth rendering with requestAnimationFrame. No animated sky needed.
 
 The page must be a playable skyblock builder, not only a static diorama:
 - DESTROY a block: clicking (or a key) removes the targeted block from the world - the mesh disappears and the block is gone from the world data.
 - PLACE a block: clicking a face of an existing block adds the selected block type next to it, at the right grid position.
-- A block palette / hotbar with at least 3 block types, selectable with keys 1-3.
-- TWO camera modes, toggled with a key (for example C):
-  1. orbit mode: drag rotates around the island,
-  2. FREECAM mode: WASD moves the camera and the mouse looks around independently (yaw/pitch), not constrained to the island.
-- A small on-screen HUD listing the controls.
-- The island already contains terrain, trees, a pond and a cabin at startup: never a single block floating in the air.
 
 Output ONLY the complete HTML in a markdown code fence starting with ```html and ending with ```. Do not include any other text.

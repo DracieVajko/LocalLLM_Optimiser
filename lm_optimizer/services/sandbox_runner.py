@@ -623,9 +623,10 @@ class SandboxRunner:
         if self.task.kind.value == "blender" and mode == "mcp":
             return await self._run_blender_mcp(generate)
         result = SandboxResult(task_id=self.task.id)
-        if self.task.kind.value == "cad" and self.command:
+        if self.task.kind.value == "cad" and self.command.startswith("cad "):
             # The cad CLI needs its engine server. Without it the model is not
             # what failed - report the backend as unavailable, never 0.0.
+            # (The sculta engine is a standalone binary and needs no server.)
             cad_error = _cad_server_error()
             if cad_error:
                 result.status = "not_measured"
@@ -1486,8 +1487,8 @@ def build_command_for(task: SandboxTask, blender_path: str | None = None) -> str
     if task.kind.value == "cad":
         # The model writes a parametric script; the harness runs it through
         # the engine, which provides the library, and the script exports
-        # part.stl itself.
-        if (getattr(task, "cad_engine", "") or "build123d").strip().lower() == "sculta":
+        # part.stl itself. Sculta is the default engine.
+        if (getattr(task, "cad_engine", "") or "sculta").strip().lower() == "sculta":
             primary = task.artifacts[0] if task.artifacts else "part.sculta"
             return f"sculta eval --strict --out part.stl {primary}"
         primary = task.artifacts[0] if task.artifacts else "model.py"

@@ -2726,6 +2726,57 @@ def get_sandbox_file(file_path: str, raw: bool = False) -> Response:
     return PlainTextResponse(page, media_type="text/html", headers=_artifact_headers())
 
 
+@router.post("/sandbox/save-artifact")
+def save_sandbox_artifact(payload: dict) -> dict[str, Any]:
+    """Copy one sandbox artifact to a folder the user chooses.
+
+    The source must be an artifact of a sandbox/bakeoff run (the same roots
+    and traversal guard as /sandbox/files); the target must be an existing
+    absolute directory. Returns the saved path so the UI can show it.
+    """
+    import shutil
+
+    from pathlib import Path
+
+    file_path = str(payload.get("file_path") or "")
+
+    target_dir = str(payload.get("target_dir") or "").strip().strip('"')
+
+    bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
+
+    normalized = file_path.replace("\\", "/")
+
+    source = None
+    for base in bases:
+        resolved_base = base.resolve()
+        candidate = (resolved_base / normalized).resolve()
+        try:
+            candidate.relative_to(resolved_base)
+        except ValueError:
+            raise HTTPException(status_code=403, detail="Forbidden path")
+        if candidate.is_file():
+            source = candidate
+            break
+
+    if source is None:
+        raise HTTPException(status_code=404, detail="Sandbox file not found")
+
+    target = Path(target_dir).expanduser() if target_dir else None
+    if target is None or not target.is_absolute() or not target.is_dir():
+        raise HTTPException(
+            status_code=400,
+            detail="target_dir must be an existing absolute folder",
+        )
+
+    destination = target / source.name
+    try:
+        shutil.copy2(source, destination)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"cannot save: {exc}"[:200])
+
+    return {"saved": str(destination), "size": destination.stat().st_size}
+
+
 @router.get("/sandbox/workdir-files")
 def get_sandbox_workdir_files(workdir: str) -> dict[str, Any]:
     """List files that actually exist in a recorded sandbox run workdir.

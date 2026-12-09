@@ -149,6 +149,70 @@ def quiet(
     console.print(f"Quiet hours: {state['quiet']}")
 
 
+STARTUP_FILE_NAME = "lm-optimizer-scheduler.cmd"
+
+
+def _startup_dir() -> Path:
+    """The per-user Startup folder (Windows)."""
+    import os
+
+    return (
+        Path(os.environ.get("APPDATA", str(Path.home())))
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "Startup"
+    )
+
+
+@scheduler_app.command("startup")
+def startup(
+    install: bool = typer.Option(
+        False, "--install", help="Start the scheduler daemon when the user logs in"
+    ),
+    uninstall: bool = typer.Option(
+        False, "--uninstall", help="Remove the startup entry"
+    ),
+):
+    """Show or change whether the scheduler daemon starts with the PC.
+
+    Windows writes a small .cmd into the user's Startup folder, so the daemon
+    is running after login and scheduled jobs (including outside working
+    hours) fire. Quiet hours are separate: `schedule quiet --enable`.
+    """
+    import os
+    import sys
+
+    if os.name != "nt":
+        console.print("[yellow]Autostart is automated on Windows only.[/yellow]")
+        console.print(
+            "Add this to cron or a systemd user unit: "
+            f"{sys.executable} -m lm_optimizer.cli.main schedule daemon"
+        )
+        raise typer.Exit(1)
+
+    path = _startup_dir() / STARTUP_FILE_NAME
+    if install:
+        _startup_dir().mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "@echo off\r\n"
+            "rem Start the LocalLLM Optimiser scheduler with the user session.\r\n"
+            f'"{sys.executable}" -m lm_optimizer.cli.main schedule daemon\r\n',
+            encoding="utf-8",
+        )
+        console.print(f"[green]Installed[/green] {path}")
+    elif uninstall:
+        if path.exists():
+            path.unlink()
+            console.print(f"[green]Removed[/green] {path}")
+        else:
+            console.print("[yellow]No startup entry to remove[/yellow]")
+    else:
+        state = "installed" if path.exists() else "not installed"
+        console.print(f"Scheduler autostart: {state} ({path})")
+
+
 @scheduler_app.command("status")
 def status():
     state = load_state(STATE_PATH)

@@ -46,3 +46,16 @@ Posledné dve sú vždy explicitnou voľbou, nikdy predvolené. Medzi úlohami s
 ## API
 
 Nový router: `GET/POST/DELETE /api/schedule/jobs`, `GET/POST /api/schedule/quiet`, `GET /api/schedule/status`, `POST /api/schedule/run-now/{id}`. Slúži pre budúcu WebUI kartu.
+
+## Automatické spustenie s počítačom
+
+```bash
+python -m lm_optimizer schedule startup            # stav
+python -m lm_optimizer schedule startup --install  # zapnúť pri prihlásení
+python -m lm_optimizer schedule startup --uninstall
+```
+
+Na Windows sa vytvorí malý `.cmd` v používateľskom priečinku Startup, ktorý po
+prihlásení spustí `schedule daemon`. Na Linuxe/macOS príkaz vypíše riadok pre
+cron/systemd. Nočné hodiny („hodiny bez úloh") sa nastavujú zvlášť cez
+`schedule quiet --enable`.

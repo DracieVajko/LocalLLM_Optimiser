@@ -4,7 +4,17 @@
 //! a native Rust shell that starts the local web server when it is not already
 //! running and shows it in an embedded WebView window. Closing the window
 //! stops only the server this app started. The CLI remains a separate,
-//! optional interface - nothing here replaces it.
+//! optional interface - nothing here replaces it, and the Web UI keeps working
+//! in a normal browser.
+//!
+//! Double-clicking the release exe opens the window with no console, no popup
+//! and no admin prompt. It looks for our server on ports 8080-8099, starts one
+//! on the first free port when none is running, and never shows a foreign
+//! program that happens to own a port.
+
+// Release builds are GUI apps: no console window. Debug builds keep the
+// console so `--probe` can print.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -18,34 +28,31 @@ use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
 const HOST: &str = "127.0.0.1";
+const FIRST_PORT: u16 = 8080;
+const LAST_PORT: u16 = 8099;
 
-fn port() -> u16 {
-    std::env::var("WEB_UI_PORT")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(8080)
-}
-
-fn address() -> Option<SocketAddr> {
-    format!("{HOST}:{}", port()).parse().ok()
-}
-
-/// True when something accepts connections on the port.
-fn port_open() -> bool {
-    match address() {
-        Some(address) => TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok(),
-        None => false,
+fn port_range() -> Vec<u16> {
+    // WEB_UI_PORT pins one port (used by the tests and by people who care).
+    match std::env::var("WEB_UI_PORT").ok().and_then(|v| v.parse().ok()) {
+        Some(port) => vec![port],
+        None => (FIRST_PORT..=LAST_PORT).collect(),
     }
 }
 
-/// The version body of *our* server, or None when the port is free or served
-/// by a different program. Another app on the same port must never be shown
-/// as if it were this UI.
-fn probe_version() -> Option<String> {
-    let mut stream = TcpStream::connect_timeout(&address()?, Duration::from_millis(500)).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .ok()?;
+fn port_open(port: u16) -> bool {
+    match format!("{HOST}:{port}").parse::<SocketAddr>() {
+        Ok(address) => TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// The version body of *our* server on this port, or None when the port is
+/// free or served by a different program. Another app on the same port must
+/// never be shown as if it were this UI.
+fn probe_version(port: u16) -> Option<String> {
+    let address: SocketAddr = format!("{HOST}:{port}").parse().ok()?;
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(400)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
     stream
         .write_all(b"GET /api/version HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
         .ok()?;
@@ -59,32 +66,60 @@ fn probe_version() -> Option<String> {
     }
 }
 
-/// Start the web server unless our server already serves the port.
-///
-/// `python` is the usual launcher; `py` (the Windows launcher) is the
-/// fallback. The returned child is the server we own and may stop.
-fn start_server() -> Option<Child> {
+/// Start the web server on `port`; returns the child we own.
+fn start_server(port: u16) -> Option<Child> {
     for launcher in ["python", "py"] {
-        let child = Command::new(launcher)
+        let mut command = Command::new(launcher);
+        command
             .args(["-m", "lm_optimizer.web_main"])
-            .env("WEB_UI_PORT", port().to_string())
-            .spawn();
-        if let Ok(child) = child {
+            .env("WEB_UI_PORT", port.to_string());
+        // A GUI app must not flash a console window for its server.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        if let Ok(child) = command.spawn() {
             return Some(child);
         }
     }
     None
 }
 
-fn wait_until_ready(deadline: Duration) -> bool {
+fn wait_until_ready(port: u16, deadline: Duration) -> bool {
     let started = Instant::now();
     while started.elapsed() < deadline {
-        if probe_version().is_some() {
+        if probe_version(port).is_some() {
             return true;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
     false
+}
+
+/// Which port the app uses, and the server it had to start (if any).
+fn resolve_port() -> (Option<u16>, Option<Child>) {
+    let ports = port_range();
+    // An already running instance of our UI wins, on whatever port it uses.
+    for port in &ports {
+        if probe_version(*port).is_some() {
+            return (Some(*port), None);
+        }
+    }
+    // Otherwise start on the first port nothing else owns.
+    for port in &ports {
+        if port_open(*port) {
+            continue;
+        }
+        if let Some(child) = start_server(*port) {
+            if wait_until_ready(*port, Duration::from_secs(90)) {
+                return (Some(*port), Some(child));
+            }
+            return (None, Some(child));
+        }
+    }
+    (None, None)
 }
 
 fn error_page(message: &str) -> String {
@@ -97,17 +132,19 @@ fn error_page(message: &str) -> String {
 }
 
 fn main() {
-    // Headless self-check: which server owns the port?
+    // Headless self-check: which server owns which port?
     //   llm-optimiser-desktop --probe
     if std::env::args().any(|arg| arg == "--probe") {
-        let ours = probe_version();
-        println!("port={} open={} ours={:?}", port(), port_open(), ours);
+        for port in port_range() {
+            let ours = probe_version(port);
+            if ours.is_some() || port_open(port) {
+                println!("port={port} open=true ours={ours:?}");
+            }
+        }
         return;
     }
 
-    let foreign = probe_version().is_none() && port_open();
-    let mut child = if foreign { None } else { start_server() };
-    let ready = !foreign && (probe_version().is_some() || wait_until_ready(Duration::from_secs(90)));
+    let (port, mut child) = resolve_port();
 
     let event_loop = EventLoopBuilder::new().build();
     let window = WindowBuilder::new()
@@ -116,15 +153,9 @@ fn main() {
         .build(&event_loop)
         .expect("window");
 
-    let url = if foreign {
-        error_page(&format!(
-            "Port {} is used by another program - refusing to show it as this UI.",
-            port()
-        ))
-    } else if ready {
-        format!("http://{HOST}:{}/", port())
-    } else {
-        error_page("The local server did not start.")
+    let url = match port {
+        Some(port) => format!("http://{HOST}:{port}/"),
+        None => error_page("No free port in 8080-8099 and no running server found."),
     };
 
     let _webview = WebViewBuilder::new()

@@ -1173,6 +1173,24 @@ def _gate_failure_result(task_id: str, error: str, load_s: float):
     return failed
 
 
+def _apply_custom_prompt(definition, custom_prompt: str):
+    """Replace the task body of a prompt, keeping any protocol header.
+
+    Backend variants prepend a protocol (MCP / Sculta) followed by
+    ``--- TASK ---``; a custom prompt must replace only the task, not the
+    protocol that makes the model use the tool.
+    """
+    from dataclasses import replace as _replace
+
+    marker = "\n\n--- TASK ---\n\n"
+    prefix = (
+        definition.prompt.split(marker, 1)[0] + marker
+        if marker in definition.prompt
+        else ""
+    )
+    return _replace(definition, prompt=prefix + custom_prompt)
+
+
 def _run_sandbox_one(
     task_id: str,
     model: str,
@@ -1236,7 +1254,9 @@ def _run_sandbox_one(
             ),
         )
     elif custom_prompt:
-        definition = _replace(definition, prompt=custom_prompt)
+        # Kept for the non-backend tasks below: the override is applied after
+        # the backend variant so a protocol header (MCP / Sculta) survives.
+        pass
     if image:
         definition = _replace(definition, image_path=image)
     if image_description:
@@ -1266,6 +1286,8 @@ def _run_sandbox_one(
         raise ValueError(refusal)
     definition = mcp_variant(definition, blender_mode)
     definition = cad_variant(definition, cad_engine)
+    if custom_prompt and task_id != "company_website" and not image_description:
+        definition = _apply_custom_prompt(definition, custom_prompt)
 
     from datetime import datetime
     import time

@@ -111,7 +111,12 @@ def main() -> int:
     print(f"prompt_tokens with skills:    {with_skills}")
     print(f"prompt_tokens without skills: {without_skills}")
     if with_skills == without_skills:
-        print("MATCH - the skill catalog is not part of the API request")
+        print(
+            "MATCH - token-count parity: the catalog is not counted into the "
+            "request. (Equal counts alone do not prove equal content; the "
+            "content-level proof is scripts/verify_prompt_tokens.py, which "
+            "compares against the server's own rendered template.)"
+        )
         return 0
     print(f"DIFFERENCE {without_skills - with_skills:+d} tokens - the skills are injected")
     return 1

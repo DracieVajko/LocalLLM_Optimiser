@@ -184,6 +184,48 @@ def test_stl_artifact_is_served_as_a_3d_html_preview(tmp_path, monkeypatch):
     assert "<pre>" not in response.text
 
 
+def test_save_artifact_copies_to_a_chosen_folder(tmp_path, monkeypatch):
+    """The UI can save an artifact somewhere specific (e.g. the Desktop)."""
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "results" / "sandbox" / "cad" / "run" / "part.stl"
+    source.parent.mkdir(parents=True)
+    source.write_text("solid x\nendsolid x\n", encoding="utf-8")
+    target = tmp_path / "Desktop"
+    target.mkdir()
+
+    response = TestClient(app).post(
+        "/api/sandbox/save-artifact",
+        json={"file_path": "cad/run/part.stl", "target_dir": str(target)},
+    )
+
+    assert response.status_code == 200, response.text
+    saved = response.json()["saved"]
+    assert saved == str(target / "part.stl")
+    assert (target / "part.stl").read_text(encoding="utf-8") == "solid x\nendsolid x\n"
+
+
+def test_save_artifact_rejects_traversal_and_missing_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "results" / "sandbox").mkdir(parents=True)
+    (tmp_path / "results" / "secret.txt").write_text("secret", encoding="utf-8")
+    client = TestClient(app)
+
+    traversal = client.post(
+        "/api/sandbox/save-artifact",
+        json={"file_path": "../secret.txt", "target_dir": str(tmp_path)},
+    )
+    assert traversal.status_code == 403
+
+    source = tmp_path / "results" / "sandbox" / "task" / "run" / "index.html"
+    source.parent.mkdir(parents=True)
+    source.write_text("<h1>x</h1>", encoding="utf-8")
+    missing = client.post(
+        "/api/sandbox/save-artifact",
+        json={"file_path": "task/run/index.html", "target_dir": str(tmp_path / "nope")},
+    )
+    assert missing.status_code == 400
+
+
 def test_unreadable_stl_falls_back_to_the_text_viewer(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     target = tmp_path / "results" / "sandbox" / "cad" / "run" / "broken.stl"

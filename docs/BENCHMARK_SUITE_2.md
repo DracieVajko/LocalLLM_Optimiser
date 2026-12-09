@@ -124,10 +124,12 @@ from the mean.
 
 ### 5.2 Engines
 
-1. **build123d through the `cad` CLI** - the default (`cad run model.py`).
-2. **Sculta** - pure Rust, milliseconds per eval, exports STL/STEP/3MF
-   (`sculta eval --strict --out part.stl part.sculta`). Selected with
-   `--cad-engine sculta`.
+1. **Sculta** - pure Rust, milliseconds per eval, exports STL/STEP/3MF
+   (`sculta eval --strict --out part.stl part.sculta`). **The default engine**
+   for every CAD benchmark. Install or update with
+   `npm install -g sculta-3d@latest`.
+2. **build123d through the `cad` CLI** - selectable with
+   `--cad-engine build123d` (`cad run model.py`, needs `cad server start`).
 3. **FreeCAD MCP** (optional, interactive) - only if a FreeCAD instance is
    available; treat it like Blender MCP (own the process, verify the bridge).
 

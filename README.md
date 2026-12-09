@@ -536,17 +536,23 @@ preview checked for real content.
 
 ### CAD tasks (`cad_mounting_plate`, `cad_shovel_handle`)
 
-The model writes one file, `model.py` - a parametric build123d script with a
-PEP 723 header. The harness runs it with `cad run model.py` (the installed
-[cad](https://github.com/earthtojake/text-to-cad) CLI provides the library) and
-the script exports `part.stl`, which is then measured with the standard
-library, never from the model's claims:
+The model writes one file - by default `part.sculta`, a
+[Sculta-Pipe](https://github.com/wrong-nebula/sculta) script (the prompt carries
+the engine's own language reference). The harness runs
+`sculta eval --strict --out part.stl part.sculta`, and the result is measured
+with the standard library, never from the model's claims:
 
 * watertightness, connected components, winding, volume, bounding box, genus,
   and a 100-point quality breakdown,
 * for parts that take a shaft, the radial bore clearance at several depths
   (ray casting from the axis: the 50 mm shovel shaft must fit 100 mm deep, and
-  a solid block fails).
+  a solid block fails),
+* the part must start at Z=0, not float above it, and a socket without a grip
+  above it is not a handle.
+
+`--cad-engine build123d` switches to the Python route instead: the model writes
+`model.py` (build123d, PEP 723 header) and the harness runs it with the `cad`
+CLI, which needs a running `cad server`.
 
 Binary STLs are read byte-exactly. An STL artifact opens in the Web UI as an
 isometric 3D SVG preview with its measured stats, not as raw text.

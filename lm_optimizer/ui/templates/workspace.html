@@ -877,7 +877,7 @@ body.has-compare .content { padding-bottom: 120px; }
 
 </style>
       <link rel="stylesheet" href="/static/css/workspace-components.css" />
-      <script src="/static/js/reference-api.js?v=44"></script>
+      <script src="/static/js/reference-api.js?v=45"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1047,7 +1047,7 @@ body.has-compare .content { padding-bottom: 120px; }
     <dialog class="modal modal-wide" id="artifact-dialog" aria-labelledby="artifact-title">
       <div class="modal-head"><div><p class="eyebrow">Browser preview</p><h2 id="artifact-title">Artifact</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="modal-body"><iframe id="artifact-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Artifact preview"></iframe><pre id="artifact-text" class="code-block" hidden></pre></div>
-      <div class="modal-foot"><button class="btn btn-secondary btn-sm" type="button" data-action="copy-artifact-link"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg> Copy link</button><a class="btn btn-secondary btn-sm" id="artifact-open" href="#" target="_blank" rel="noopener">Open in browser</a><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
+      <div class="modal-foot"><input class="field-input" id="artifact-save-dir" placeholder="Save to folder (absolute path, e.g. Desktop)" style="max-width:280px" aria-label="Target folder"/><button class="btn btn-secondary btn-sm" type="button" data-action="save-artifact">Save file</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-artifact-link"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg> Copy link</button><a class="btn btn-secondary btn-sm" id="artifact-open" href="#" target="_blank" rel="noopener">Open in browser</a><button class="btn btn-primary btn-sm" type="button" data-close-dialog>Done</button></div>
     </dialog>
 
     <dialog class="modal" id="prompt-dialog" aria-labelledby="prompt-title">
@@ -1194,6 +1194,7 @@ body.has-compare .content { padding-bottom: 120px; }
     const isImage = REAL_IMAGE_EXTS.has(ext);
     return {
       id: name, name, type: ext, desc: 'Real sandbox output', icon: isImage ? 'image' : 'file', real: true,
+      path: rel,
       url: isImage
         ? `/api/sandbox/image?file_path=${encodeURIComponent(rel)}`
         : `/api/sandbox/files?file_path=${encodeURIComponent(rel)}`
@@ -2767,6 +2768,7 @@ body.has-compare .content { padding-bottom: 120px; }
         if (!ref) { toast('Artifact file not found', true); break; }
         state.previewArtifactId = ref.id;
         state.previewArtifactUrl = ref.url;
+        state.previewArtifactPath = ref.path || '';
         const title = $('#artifact-title');
         if (title) title.textContent = ref.name;
         const open = $('#artifact-open');
@@ -2782,6 +2784,18 @@ body.has-compare .content { padding-bottom: 120px; }
           if (frame) { frame.hidden = false; frame.src = ref.url; }
           $('#artifact-dialog').showModal();
         }
+        break;
+      }
+      case 'save-artifact': {
+        const target = ($('#artifact-save-dir') || {}).value || '';
+        if (!state.previewArtifactPath) { toast('No artifact selected', true); break; }
+        if (!target.trim()) { toast('Enter the folder to save into', true); break; }
+        const saved = await window.__REF_SAVE_ARTIFACT({
+          file_path: state.previewArtifactPath,
+          target_dir: target.trim(),
+        });
+        if (saved && saved.saved) toast('Saved to ' + saved.saved);
+        else toast('Save failed', true);
         break;
       }
       case 'preview-url': {

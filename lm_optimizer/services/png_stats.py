@@ -159,7 +159,12 @@ def read_png(path: Path) -> tuple[int, int, int, bytes]:
 
 
 def measure_png(path: Path) -> ImageStats:
-    """Compute luminance and colour-distribution statistics for a PNG file."""
+    """Compute luminance and colour-distribution statistics for a PNG file.
+
+    RGBA pixels are composited over white first: a transparent pixel is
+    background, and its hidden RGB values must not make an empty render look
+    like a picture.
+    """
     width, height, channels, pixels = read_png(path)
     total = width * height
     step = max(1, total // SAMPLE_PIXELS)
@@ -169,6 +174,12 @@ def measure_png(path: Path) -> ImageStats:
     for index in range(0, total, step):
         offset = index * channels
         red, green, blue = pixels[offset], pixels[offset + 1], pixels[offset + 2]
+        if channels == 4:
+            alpha = pixels[offset + 3]
+            if alpha != 255:
+                red = (red * alpha + 255 * (255 - alpha)) // 255
+                green = (green * alpha + 255 * (255 - alpha)) // 255
+                blue = (blue * alpha + 255 * (255 - alpha)) // 255
         luminance.append((red * 299 + green * 587 + blue * 114) // 1000)
         buckets[
             ((red >> shift) << (2 * QUANT_BITS))

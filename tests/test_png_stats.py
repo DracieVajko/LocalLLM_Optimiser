@@ -10,8 +10,10 @@ from lm_optimizer.services import render_check
 from lm_optimizer.services.png_stats import measure_png
 
 
-def _png(path: Path, width: int, height: int, pixels: list[tuple[int, int, int]]) -> None:
-    """Write a colour-type-2 PNG from a row-major pixel list."""
+def _png(path: Path, width: int, height: int, pixels: list[tuple[int, ...]]) -> None:
+    """Write an 8-bit PNG from a row-major pixel list (RGB or RGBA)."""
+    channels = len(pixels[0])
+    color_type = 2 if channels == 3 else 6
     raw = b""
     for y in range(height):
         raw += b"\x00"  # filter type 0
@@ -26,7 +28,7 @@ def _png(path: Path, width: int, height: int, pixels: list[tuple[int, int, int]]
             + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
         )
 
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
     path.write_bytes(
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", header)
@@ -104,6 +106,23 @@ def test_almost_uniform_frame_is_covered(tmp_path):
     assert stats.sd >= 2.0
     assert stats.verdict == "covered"
     assert stats.has_content is False
+
+
+def test_transparent_png_is_not_content(tmp_path):
+    """Hidden RGB under alpha=0 must not pass: alpha is composited over white."""
+    pixels = []
+    for y in range(8):
+        for x in range(8):
+            band = (x // 2) * 30
+            pixels.append((band, 255 - band, band, 0))
+    path = tmp_path / "transparent.png"
+    _png(path, 8, 8, pixels)
+
+    stats = measure_png(path)
+
+    assert stats.verdict == "flat"
+    assert stats.has_content is False
+    assert stats.mean == 255.0  # everything composited to white
 
 
 def test_real_scene_reports_colour_distribution(tmp_path):

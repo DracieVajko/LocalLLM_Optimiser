@@ -91,6 +91,9 @@ python scripts/verify_prompt_tokens.py       # served prompt == local template
    `usage.prompt_tokens` of a real completion. Measured with a dated system
    prompt: 53 served vs 53 rendered with thinking (server default), and 51 vs
    51 with `--reasoning off`. Nothing is injected or dropped.
+   `scripts/check_unsloth_skills_in_prompt.py` is the weaker companion check:
+   it compares token counts with and without the skill catalog present, so a
+   match is token-count parity, not proof of identical content.
 
 The checks are manual because they need a live server and a loaded model; they
 are not part of `pytest`. A real reasoning loop is not forced live (the

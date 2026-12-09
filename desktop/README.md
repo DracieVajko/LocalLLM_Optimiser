@@ -9,7 +9,12 @@ It is deliberately a **shell**, not a second implementation:
 - the engine stays the Python package (`lm_optimizer`) - one source of truth,
 - the CLI stays a separate, optional interface and is not replaced,
 - the shell starts `python -m lm_optimizer.web_main` when no server is
-  running, shows it, and stops only the server it started.
+  running, shows it, and stops only the server it started,
+- it scans ports 8080-8099: a running instance of this UI is reused on
+  whatever port it uses, otherwise a free port is chosen (so another program
+  on 8080 cannot block it), and a foreign program is never shown as this UI,
+- release builds have no console window (`windows_subsystem`), and the server
+  child is spawned with `CREATE_NO_WINDOW` - no popup, no admin prompt.
 
 It refuses to show a foreign program that happens to own the port: it asks
 `GET /api/version` first and only accepts a server that answers like this UI.

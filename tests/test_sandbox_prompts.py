@@ -76,7 +76,7 @@ def test_continuation_refusal_is_rejected():
 
 def test_minecraft_prompt_requirements():
     p = lab.MINECRAFT_BASE_PROMPT
-    for token in ("waterfall", "tree", "cabin", "lookAt", "camera"):
+    for token in ("tree", "lookAt", "camera", "orbit", "DESTROY", "PLACE"):
         assert token in p, token
     assert "cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" in p
     # Animated sky / day-night is explicitly no longer required.
@@ -85,8 +85,15 @@ def test_minecraft_prompt_requirements():
 
 def test_minecraft_checks_require_texture_and_content():
     names = {c.name for c in lab.MINECRAFT_WORLD_TASK.checks}
-    assert {"uses_texture_atlas", "has_waterfall", "has_trees", "has_house",
-            "camera_aimed_at_island", "renders_content"} <= names
+    assert {"uses_texture_atlas", "has_trees", "can_place_blocks",
+            "can_destroy_blocks", "camera_aimed_at_island", "renders_content"} <= names
+    # Dropped from the spec on purpose: they asked for a simple builder.
+    assert not {"has_water", "has_waterfall", "has_house", "has_block_palette",
+                "has_freecam"} & names
+    # Textures matter for the score, but a missing atlas is not a hard gate.
+    atlas = next(c for c in lab.MINECRAFT_WORLD_TASK.checks
+                 if c.name == "uses_texture_atlas")
+    assert atlas.critical is False
 
 
 def test_deep_research_asks_for_markdown():

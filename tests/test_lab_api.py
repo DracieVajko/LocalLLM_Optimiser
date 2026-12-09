@@ -80,6 +80,7 @@ def test_lab_sandbox_tasks_endpoint(client):
         "security_code_review",
         "cad_mounting_plate",
         "cad_shovel_handle",
+        "cad_text_plate",
         "blender_product",
     } == ids
     for task in tasks:

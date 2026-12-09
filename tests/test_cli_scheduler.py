@@ -45,3 +45,25 @@ def test_quiet(monkeypatch, tmp_path):
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
     assert state["quiet"]["enabled"] is True
     assert state["quiet"]["start"] == "23:00"
+
+def test_startup_install_and_uninstall(monkeypatch, tmp_path):
+    """Autostart is a Startup-folder entry; install writes it, uninstall removes it."""
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    cli = CliRunner()
+
+    out = cli.invoke(sched.scheduler_app, ["startup", "--install"])
+    assert out.exit_code == 0, out.output
+    entry = (
+        tmp_path / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        / sched.STARTUP_FILE_NAME
+    )
+    assert entry.exists()
+    text = entry.read_text(encoding="utf-8")
+    assert "schedule daemon" in text
+
+    shown = cli.invoke(sched.scheduler_app, ["startup"])
+    assert "installed" in shown.output
+
+    removed = cli.invoke(sched.scheduler_app, ["startup", "--uninstall"])
+    assert removed.exit_code == 0
+    assert not entry.exists()

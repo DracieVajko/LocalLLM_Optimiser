@@ -275,14 +275,15 @@ def mcp_variant(task: "SandboxTask", mode: str = "") -> "SandboxTask":
 def cad_variant(task: "SandboxTask", engine: str = "") -> "SandboxTask":
     """Return the CAD task configured for the requested engine.
 
-    ``build123d`` (default) keeps the original prompt: the model writes
-    ``model.py`` and the harness runs it with the cad CLI. ``sculta`` swaps in
-    the Sculta-Pipe prompt and artifact names; the STL checks are the same,
+    ``sculta`` is the default: the pure-Rust engine evaluates in
+    milliseconds and its declarative language has far fewer API traps than a
+    full Python CAD library. ``build123d`` stays selectable and runs
+    ``model.py`` through the cad CLI. The STL checks are the same for both,
     because both engines only have to produce a real mesh.
     """
     if task.kind.value != "cad":
         return task
-    chosen = (engine or task.cad_engine or "build123d").strip().lower()
+    chosen = (engine or task.cad_engine or "sculta").strip().lower()
     if chosen != "sculta":
         return replace(task, cad_engine="build123d")
     return replace(
@@ -546,33 +547,26 @@ MINECRAFT_BASE_PROMPT = (
     "material and update it when the texture arrives; never skip the scene "
     "while waiting for the texture.\n\n"
     "The scene must contain:\n"
-    "- A floating skyblock island of textured grass/dirt/stone blocks.\n"
-    "- A pond with a waterfall flowing off the edge.\n"
+    "- A floating skyblock island of textured grass/dirt/stone blocks, with\n"
+    "  more than one layer - never a single block in the air.\n"
     "- At least 2 trees (log + leaves blocks).\n"
-    "- A small cabin with walls, door and roof.\n"
+    "- Blocks textured with the provided atlas: every block face should sample\n"
+    "  the atlas texture instead of a flat colour. A scene without the atlas\n"
+    "  still scores, but lower.\n"
     "- A camera that always looks AT the island (camera.lookAt on center).\n"
     "- An orbitable camera: dragging the mouse rotates the view around the\n"
-    "  skyblock. THREE.OrbitControls is NOT included in three.min.js, so\n"
-    "  either import it as a module (examples/jsm plus an importmap) or\n"
-    "  implement the orbit yourself: pointerdown/pointermove update yaw and\n"
-    "  pitch, then recompute camera.position around the island each frame and\n"
-    "  camera.lookAt it. A camera that never moves is a failure even if the\n"
-    "  island renders.\n"
+    "  skyblock (yaw and pitch). THREE.OrbitControls is NOT included in\n"
+    "  three.min.js, so either import it as a module (examples/jsm plus an\n"
+    "  importmap) or implement the orbit yourself: pointerdown/pointermove\n"
+    "  update yaw and pitch, then recompute camera.position around the island\n"
+    "  each frame and camera.lookAt it. A camera that never moves is a failure\n"
+    "  even if the island renders.\n"
     "- Smooth rendering with requestAnimationFrame. No animated sky needed.\n\n"
     "The page must be a playable skyblock builder, not only a static diorama:\n"
     "- DESTROY a block: clicking (or a key) removes the targeted block from the "
     "world - the mesh disappears and the block is gone from the world data.\n"
     "- PLACE a block: clicking a face of an existing block adds the selected "
-    "block type next to it, at the right grid position.\n"
-    "- A block palette / hotbar with at least 3 block types, selectable with "
-    "keys 1-3.\n"
-    "- TWO camera modes, toggled with a key (for example C):\n"
-    "  1. orbit mode: drag rotates around the island,\n"
-    "  2. FREECAM mode: WASD moves the camera and the mouse looks around "
-    "independently (yaw/pitch), not constrained to the island.\n"
-    "- A small on-screen HUD listing the controls.\n"
-    "- The island already contains terrain, trees, a pond and a cabin at "
-    "startup: never a single block floating in the air.\n\n"
+    "block type next to it, at the right grid position.\n\n"
     "Output ONLY the complete HTML in a markdown code fence starting with "
     "```html and ending with ```. Do not include any other text."
 )
@@ -615,13 +609,10 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             critical=True,
             hint="Build the terrain from BoxGeometry or InstancedMesh blocks, not flat planes.",
         ),
-        SandboxCheck("uses_texture_atlas", "regex", r"(ATLAS_URI|TextureLoader|NearestFilter|base64,)", weight=1.5, critical=True),
+        SandboxCheck("uses_texture_atlas", "regex", r"(ATLAS_URI|TextureLoader|NearestFilter|base64,)", weight=2.0),
         SandboxCheck("has_grass", "regex", r"(grassTop|grassSide|grass\s*[:=]|tile\s*\(|atlas)", weight=1.0),
         SandboxCheck("has_stone", "regex", r"(stone|dirt|gravel)", weight=1.0),
-        SandboxCheck("has_water", "regex", r"(water|pond|waterfall)", weight=1.0),
-        SandboxCheck("has_waterfall", "regex", r"(waterfall|falling|flow|cascade|waterFall)", weight=1.0),
         SandboxCheck("has_trees", "regex", r"(tree|trunk|leaves|log)", weight=1.0),
-        SandboxCheck("has_house", "regex", r"(cabin|house|roof|door|wall)", weight=1.0),
         SandboxCheck(
             "has_camera",
             "regex",
@@ -651,20 +642,6 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             r"(?i)(removeBlock|breakBlock|destroyBlock|blocks\.delete\(|scene\.remove\(|world\.delete\()",
             weight=1.5,
             hint="Clicking must REMOVE the targeted block from both the scene and the world data.",
-        ),
-        SandboxCheck(
-            "has_block_palette",
-            "regex",
-            r"(?i)(palette|hotbar|blockTypes|selectedBlock|currentBlock|inventory)",
-            weight=1.0,
-            hint="Provide a palette/hotbar with at least 3 block types and a way to select them.",
-        ),
-        SandboxCheck(
-            "has_freecam",
-            "regex",
-            r"(?i)(freecam|free_cam|freeCam|flyMode|fly_mode|cameraMode|camera_mode|toggleCamera|orbitMode)",
-            weight=1.5,
-            hint="Two camera modes: orbit around the island, and a FREECAM where WASD moves and the mouse looks around independently.",
         ),
         SandboxCheck(
             "camera_orbit",
@@ -991,6 +968,29 @@ CAD_SHOVEL_HANDLE_TASK = SandboxTask(
     kind=SandboxTaskKind.CAD,
     title="CAD: shovel handle grip (50 mm shaft socket)",
     prompt=CAD_SHOVEL_HANDLE_PROMPT,
+    sculta_prompt=(
+        "Create a functional grip handle for a shovel or spade.\n"
+        "It is a real, usable part: it slides onto a wooden shaft, clamps "
+        "with two screws and feels good in the hand.\n\n"
+        "UNITS: millimeters. COORDINATE SYSTEM: the shaft axis is Z, centered "
+        "at X=0, Y=0; the socket opening is at Z=0 and the handle grows up "
+        "(+Z). Sculta primitives are CENTERED on their origin, so place them "
+        "with move(): cyl(30, 110) | move(0, 0, 55) spans Z=0..110.\n\n"
+        "1. SHAFT SOCKET (the fit is critical)\n"
+        "- The wooden shaft is 50 mm in diameter: the bore is at least 50 mm "
+        "across (nominal 50.5), centered on the Z axis.\n"
+        "- Insertion depth: at least 100 mm measured from Z=0.\n"
+        "- The wall around the shaft is at least 4 mm.\n\n"
+        "2. SCREW HOLES\n"
+        "- Two 5 mm through-holes through the collar into the socket, "
+        "perpendicular to Z, at different heights between Z=15 and Z=90.\n\n"
+        "3. TOP DESIGN (free)\n"
+        "- Above the socket: your design (knob, grip, pattern...). Keep it "
+        "printable and do not close the socket.\n\n"
+        "DELIVER: part.sculta only. End with the finished part expression - "
+        "the last part is exported. The harness runs "
+        "`sculta eval --strict --out part.stl part.sculta`."
+    ),
     checks=[
         SandboxCheck(
             "model_script_exists", "files", ["model.py"], weight=1.0, critical=True
@@ -1035,6 +1035,103 @@ CAD_SHOVEL_HANDLE_TASK = SandboxTask(
             critical=True,
             hint="The 50 mm shaft must fit 100 mm deep: bore radius >= 25 mm "
             "at Z=10, 30 and 50, centered on the Z axis.",
+        ),
+    ],
+    max_repair_attempts=1,
+    timeout_s=600.0,
+    max_output_tokens=8192,
+    network_allowed=False,
+    allowed_executables=("cad",),
+    artifacts=("model.py", "part.stl"),
+)
+
+# --- 13.4c CAD: name plate with exact text -----------------------------------
+
+#: The text to model. Read from the environment so a personal identifier (a
+#: licence plate, a name) never has to be committed: run with
+#: ``LM_TEXT_PLATE="..."`` and the repository keeps only this placeholder.
+CAD_TEXT_PLATE_TEXT = __import__("os").environ.get("LM_TEXT_PLATE", "SAMPLE-123")
+
+CAD_TEXT_PLATE_SPEC = (
+    "Build a thin rectangular base plate with the exact text "
+    f"{CAD_TEXT_PLATE_TEXT!r} raised on it, and export it as an STL mesh.\n\n"
+    "THE PLATE\n"
+    "- About 160 x 40 x 3 mm, centered on X and Y, bottom face at Z=0.\n"
+    "- Flat, printable, no other decoration.\n\n"
+    "THE TEXT\n"
+    f"- Exactly {CAD_TEXT_PLATE_TEXT!r}: every character, in order, nothing "
+    "added, nothing dropped (letters, digits, the hyphen).\n"
+    "- Extruded as readable 3D letters on TOP of the plate, about 2 mm deep,\n"
+    "  large enough to read from above.\n"
+    "- Letters must sit on the plate: the result is ONE connected solid.\n"
+)
+
+CAD_TEXT_PLATE_PROMPT = (
+    CAD_TEXT_PLATE_SPEC
+    + "\nWrite a parametric build123d script (model.py) that builds it.\n"
+    "- Start with the PEP 723 header:\n"
+    "# /// script\n"
+    "# dependencies = [\"cad[build123d]\"]\n"
+    "# ///\n"
+    "- Place shapes with Pos(...) * shape; primitives are centered.\n"
+    "- Build the text with Text(...) or text3d-style extrusion, convert it to a\n"
+    "  solid and fuse it onto the plate.\n"
+    "- Export at the end: export_stl(part, \"part.stl\").\n"
+    "- The harness runs `cad run model.py`; a script that raises or writes no\n"
+    "  part.stl scores zero.\n"
+)
+
+CAD_TEXT_PLATE_SCULTA_PROMPT = (
+    CAD_TEXT_PLATE_SPEC
+    + "\nThe last expression is exported. End with the finished part.\n"
+    "- Use text3d(\"TEXT\", height=, depth=) for the letters and a box for the\n"
+    "  plate, placed with move()/align() (primitives are centered).\n"
+    "- Fuse them with add() so the result is one watertight solid.\n"
+)
+
+CAD_TEXT_PLATE_TASK = SandboxTask(
+    id="cad_text_plate",
+    kind=SandboxTaskKind.CAD,
+    title="CAD: name plate with exact text",
+    prompt=CAD_TEXT_PLATE_PROMPT,
+    sculta_prompt=CAD_TEXT_PLATE_SCULTA_PROMPT,
+    checks=[
+        SandboxCheck(
+            "model_script_exists", "files", ["model.py"], weight=1.0, critical=True
+        ),
+        SandboxCheck("model_runs", "exit_code", None, weight=2.0, critical=True),
+        SandboxCheck(
+            "part_stl_exists", "files", ["part.stl"], weight=1.0, critical=True
+        ),
+        # The exact string is the requirement: the geometry alone cannot be
+        # OCR-ed reliably, so the source must contain it verbatim.
+        SandboxCheck(
+            "text_present",
+            "regex",
+            CAD_TEXT_PLATE_TEXT,
+            weight=2.0,
+            critical=True,
+            hint="The script must contain the requested text verbatim, "
+            "character for character.",
+        ),
+        SandboxCheck(
+            "stl_geometry",
+            "custom",
+            {
+                "size": [160, 40, 5],
+                "tol": 8.0,
+                "solids": 1,
+                "watertight": True,
+                "min_volume": 5_000,
+                "max_volume": 200_000,
+                "z_min": -0.5,
+                "z_min_max": 0.5,
+                "z_max": 30.0,
+                "min_height": 2.0,
+            },
+            weight=4.0,
+            critical=True,
+            hint="One watertight solid: a thin plate at Z=0 with the raised text on top.",
         ),
     ],
     max_repair_attempts=1,
@@ -1951,6 +2048,7 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
         MULTILINGUAL_TASK,
         CAD_MOUNTING_PLATE_TASK,
         CAD_SHOVEL_HANDLE_TASK,
+        CAD_TEXT_PLATE_TASK,
         BLENDER_PRODUCT_TASK,
     )
 }

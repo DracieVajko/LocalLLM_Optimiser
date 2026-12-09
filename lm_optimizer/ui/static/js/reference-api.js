@@ -88,6 +88,8 @@
 
   // Delete sandbox history rows (and their files) by verdict or run id.
   window.__REF_DELETE_SANDBOX = (payload) => req('/api/sandbox/runs/clear', 'POST', payload);
+  // Copy one artifact to a folder the user chose; returns {saved, size}.
+  window.__REF_SAVE_ARTIFACT = (payload) => req('/api/sandbox/save-artifact', 'POST', payload);
 
   function mapModel(m, i) {
     const name = m.name || m.id;

@@ -454,7 +454,29 @@ async def run_mcp_session(
 
     # Start from an empty scene. Blender keeps the previous run's objects, so
     # without this a run would be scored against leftovers (and an "empty
-    # folders plus one plane" scene would carry into the next run).
+    # folders plus one plane" scene would carry into the next run). The open
+    # scene is first saved aside, so a user's unsaved work is never lost.
+    backup_path = (workdir / "pre_run_scene.blend").resolve()
+    backup_code = (
+        "import bpy\n"
+        "try:\n"
+        f"    bpy.ops.wm.save_as_mainfile(filepath={str(backup_path)!r}, copy=True)\n"
+        f"    print('MCP_BACKUP', {str(backup_path)!r})\n"
+        "except Exception as exc:\n"
+        "    print('MCP_BACKUP_FAILED', repr(exc))\n"
+    )
+    backup_reply = mcp.execute_code(backup_code, timeout=call_timeout)
+    result.tool_calls.append(
+        MCPCall(
+            tool="scene_backup",
+            ok=backup_reply.ok,
+            duration_s=backup_reply.duration_s,
+            error=backup_reply.error,
+            code_chars=len(backup_code),
+            result_chars=backup_reply.result_chars,
+            harness=True,
+        )
+    )
     reset_reply = mcp.execute_code(_RESET_SCENE_CODE, timeout=call_timeout)
     result.tool_calls.append(
         MCPCall(
