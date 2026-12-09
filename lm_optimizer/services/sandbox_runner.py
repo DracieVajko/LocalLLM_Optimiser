@@ -1484,9 +1484,12 @@ def build_command_for(task: SandboxTask, blender_path: str | None = None) -> str
             exe = f'"{exe}"'
         return f"{exe} --background --python {primary}"
     if task.kind.value == "cad":
-        # The model writes a parametric build123d script; the harness runs it
-        # through the cad CLI, which provides the library, and the script
-        # exports part.stl itself.
+        # The model writes a parametric script; the harness runs it through
+        # the engine, which provides the library, and the script exports
+        # part.stl itself.
+        if (getattr(task, "cad_engine", "") or "build123d").strip().lower() == "sculta":
+            primary = task.artifacts[0] if task.artifacts else "part.sculta"
+            return f"sculta eval --strict --out part.stl {primary}"
         primary = task.artifacts[0] if task.artifacts else "model.py"
         return f"cad run {primary}"
     if task.kind.value == "web":

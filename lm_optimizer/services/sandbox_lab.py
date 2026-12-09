@@ -128,6 +128,11 @@ class SandboxTask:
     #: Blender only: "mcp" (agentic tool loop, the default) or "script"
     #: (the CLI runs the model's Python). Empty for every other task kind.
     blender_mode: str = ""
+    #: CAD only: "build123d" (default; `cad run model.py`) or "sculta"
+    #: (the pure-Rust engine: `sculta eval ... part.sculta`).
+    cad_engine: str = ""
+    #: CAD only: prompt used by the Sculta engine. Falls back to ``prompt``.
+    sculta_prompt: str = ""
     #: Blender only: prompt used by the MCP backend. Falls back to ``prompt``.
     mcp_prompt: str = ""
     #: Blender only: maximum model/MCP turns in one session.
@@ -190,6 +195,37 @@ CRAFT (from professional Blender agent workflows):
 - Never render inside the session; the harness renders the final preview.
 """
 
+#: Language reference prepended to every Sculta CAD prompt. The text is the
+#: tool's own `sculta spec` output, so the model sees the real grammar.
+SCULTA_SYSTEM_SPEC = """\
+SCULTA-PIPE SESSION
+
+You write ONE Sculta-Pipe script (the pure-Rust 3D engine, Z-up, default
+metres - start with units("mm")). The full language reference:
+
+Sculta-Pipe (Z-up, watertight, default m; scalars persist):
+name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr;
+[e for i in range(n)]; math +-*/ sqrt sin cos tan asin acos atan atan2 abs pi;
+last exports; pass --scene (CLI) or scene=true (MCP) to export/render ALL parts).
+Prims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):
+box(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h) sphere(r) torus(R,r) pipe(ro,ri,h)
+revolve([(r,z),...],segs=32) extrude2d([(x,y),...],z0,z1,holes=) loft([(z,[(x,y),...]),...],t=0) sheet([[(x,y,z),...],...],t=0.02,closed=false) gear(z,m=,h=,bore=)
+arc_tube(center=,rx=,rz=,start=-90,end=90,r=) tube([(x,y,z),...],r=) thread(r0,r1,pitch,turns) text3d("T",height=,depth=)
+Ops (| or op(m,...); add/cut take at=):
+add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=z) shell(t,open_top=true) subsurf(levels=1,crease=false)
+bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
+move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
+mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
+
+Rules:
+- The harness runs `sculta eval --strict --out part.stl part.sculta`.
+  A script that errors or writes no part.stl scores zero.
+- The last expression is what gets exported: end with the finished part.
+- Units are millimetres: `units("mm")` first, and all numbers in mm.
+- Keep it watertight: cut real holes, do not merely place overlapping parts.
+"""
+
+
 #: Checks that only make sense for a model-written Python script. The MCP
 #: backend is scored on the scene it actually produced, not on source text.
 SCRIPT_ONLY_CHECKS = frozenset(
@@ -233,6 +269,38 @@ def mcp_variant(task: "SandboxTask", mode: str = "") -> "SandboxTask":
         # The MCP session itself iterates (inspect -> build -> fix), so the
         # script repair loop is not run on top of it.
         max_repair_attempts=0,
+    )
+
+
+def cad_variant(task: "SandboxTask", engine: str = "") -> "SandboxTask":
+    """Return the CAD task configured for the requested engine.
+
+    ``build123d`` (default) keeps the original prompt: the model writes
+    ``model.py`` and the harness runs it with the cad CLI. ``sculta`` swaps in
+    the Sculta-Pipe prompt and artifact names; the STL checks are the same,
+    because both engines only have to produce a real mesh.
+    """
+    if task.kind.value != "cad":
+        return task
+    chosen = (engine or task.cad_engine or "build123d").strip().lower()
+    if chosen != "sculta":
+        return replace(task, cad_engine="build123d")
+    return replace(
+        task,
+        cad_engine="sculta",
+        prompt=SCULTA_SYSTEM_SPEC + "\n\n--- TASK ---\n\n"
+        + (task.sculta_prompt or task.prompt),
+        artifacts=tuple(
+            "part.sculta" if name == "model.py" else name for name in task.artifacts
+        ),
+        # The script check follows the engine's file name.
+        checks=[
+            replace(check, value=["part.sculta"])
+            if check.name == "model_script_exists" and check.kind == "files"
+            else check
+            for check in task.checks
+        ],
+        allowed_executables=("sculta",),
     )
 
 
@@ -491,6 +559,20 @@ MINECRAFT_BASE_PROMPT = (
     "  camera.lookAt it. A camera that never moves is a failure even if the\n"
     "  island renders.\n"
     "- Smooth rendering with requestAnimationFrame. No animated sky needed.\n\n"
+    "The page must be a playable skyblock builder, not only a static diorama:\n"
+    "- DESTROY a block: clicking (or a key) removes the targeted block from the "
+    "world - the mesh disappears and the block is gone from the world data.\n"
+    "- PLACE a block: clicking a face of an existing block adds the selected "
+    "block type next to it, at the right grid position.\n"
+    "- A block palette / hotbar with at least 3 block types, selectable with "
+    "keys 1-3.\n"
+    "- TWO camera modes, toggled with a key (for example C):\n"
+    "  1. orbit mode: drag rotates around the island,\n"
+    "  2. FREECAM mode: WASD moves the camera and the mouse looks around "
+    "independently (yaw/pitch), not constrained to the island.\n"
+    "- A small on-screen HUD listing the controls.\n"
+    "- The island already contains terrain, trees, a pond and a cabin at "
+    "startup: never a single block floating in the air.\n\n"
     "Output ONLY the complete HTML in a markdown code fence starting with "
     "```html and ending with ```. Do not include any other text."
 )
@@ -556,6 +638,34 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             hint="Aim the camera at a point inside the island, for example (0, 0, 0).",
         ),
         SandboxCheck("has_render_loop", "regex", r"(requestAnimationFrame\s*\(|function\s+animate\s*\()", weight=1.5),
+        SandboxCheck(
+            "can_place_blocks",
+            "regex",
+            r"(?i)(addBlock|placeBlock|setBlock|blocks\.set\(|blocks\.push\(|world\.set\()",
+            weight=1.5,
+            hint="Clicking a block face must ADD a block: keep the world in a data structure (a Map or array) and add the selected type at the target cell.",
+        ),
+        SandboxCheck(
+            "can_destroy_blocks",
+            "regex",
+            r"(?i)(removeBlock|breakBlock|destroyBlock|blocks\.delete\(|scene\.remove\(|world\.delete\()",
+            weight=1.5,
+            hint="Clicking must REMOVE the targeted block from both the scene and the world data.",
+        ),
+        SandboxCheck(
+            "has_block_palette",
+            "regex",
+            r"(?i)(palette|hotbar|blockTypes|selectedBlock|currentBlock|inventory)",
+            weight=1.0,
+            hint="Provide a palette/hotbar with at least 3 block types and a way to select them.",
+        ),
+        SandboxCheck(
+            "has_freecam",
+            "regex",
+            r"(?i)(freecam|free_cam|freeCam|flyMode|fly_mode|cameraMode|camera_mode|toggleCamera|orbitMode)",
+            weight=1.5,
+            hint="Two camera modes: orbit around the island, and a FREECAM where WASD moves and the mouse looks around independently.",
+        ),
         SandboxCheck(
             "camera_orbit",
             "regex",

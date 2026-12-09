@@ -701,6 +701,34 @@ def test_cad_geometry_rejects_a_wrong_size():
     score, failing, _ = score_attempt(SANDBOX_TASKS["cad_mounting_plate"], files)
     assert "stl_geometry" in [c.name for c in failing]
 
+def test_cad_variant_swaps_to_the_sculta_engine():
+    """Sculta is a selectable CAD engine: same checks, its own language."""
+    from lm_optimizer.services.sandbox_lab import cad_variant
+    from lm_optimizer.services.sandbox_runner import build_command_for
+
+    task = cad_variant(SANDBOX_TASKS["cad_shovel_handle"], "sculta")
+
+    assert task.cad_engine == "sculta"
+    assert task.artifacts == ("part.sculta", "part.stl")
+    assert task.allowed_executables == ("sculta",)
+    assert "SCULTA-PIPE SESSION" in task.prompt
+    assert "50 mm" in task.prompt  # the task body is still there
+    script_check = next(c for c in task.checks if c.name == "model_script_exists")
+    assert script_check.value == ["part.sculta"]
+    assert build_command_for(task) == "sculta eval --strict --out part.stl part.sculta"
+
+
+def test_cad_variant_defaults_to_build123d():
+    from lm_optimizer.services.sandbox_lab import cad_variant
+    from lm_optimizer.services.sandbox_runner import build_command_for
+
+    task = cad_variant(SANDBOX_TASKS["cad_shovel_handle"], "")
+
+    assert task.cad_engine == "build123d"
+    assert task.artifacts == ("model.py", "part.stl")
+    assert build_command_for(task) == "cad run model.py"
+
+
 def test_blender_backend_defaults_to_mcp_and_script_stays_optional():
     from lm_optimizer.services.sandbox_lab import (
         SCRIPT_ONLY_CHECKS,

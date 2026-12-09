@@ -13,6 +13,7 @@
 | `PARAMETERS.md` | The load/inference parameter reference. |
 | `LM_STUDIO_DEFAULTS.md` | Per-model load-defaults file: layout, verified echo test, field mapping and safety rules for persisting a winner. |
 | `UNSLOTH_DESKTOP.md` | Unsloth Desktop integration: connection, endpoints, request rules, live verification and limits. |
+| `BENCHMARK_SUITE_2.md` | The extension plan: benchmark contract, CAD/Blender/Minecraft/Web/Writing/Cyber/Visio designs, sources and roadmap. |
 | `metrics_semantics.md` | What every metric means, how medians vs means are computed, and which values are estimates. |
 | `MEASUREMENT_CONTAMINATION.md` | How a polluted machine invalidates a measurement. |
 | `EXAMPLE_RESULTS.md` | Real output examples, including the current verification snapshot and a historical reference run. |

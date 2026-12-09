@@ -1190,6 +1190,7 @@ def _run_sandbox_one(
     min_speed: float = 1.0,
     max_output_tokens: int = 0,
     blender_mode: str = "",
+    cad_engine: str = "",
 ) -> dict:
     """Execute one sandbox task for one model and return the result dict."""
     from dataclasses import replace as _replace
@@ -1254,12 +1255,17 @@ def _run_sandbox_one(
         from lm_optimizer.services.sandbox_lab import with_output_cap
 
         definition = with_output_cap(definition, max_output_tokens)
-    from lm_optimizer.services.sandbox_lab import blender_mode_refusal, mcp_variant
+    from lm_optimizer.services.sandbox_lab import (
+        blender_mode_refusal,
+        cad_variant,
+        mcp_variant,
+    )
 
     refusal = blender_mode_refusal(definition, blender_mode)
     if refusal:
         raise ValueError(refusal)
     definition = mcp_variant(definition, blender_mode)
+    definition = cad_variant(definition, cad_engine)
 
     from datetime import datetime
     import time
@@ -1545,6 +1551,11 @@ def sandbox(
         "--blender-mode",
         help="Blender execution backend: mcp (default) or script",
     ),
+    cad_engine: str = typer.Option(
+        "",
+        "--cad-engine",
+        help="CAD engine for cad tasks: build123d (default) or sculta",
+    ),
     threads: str = typer.Option(
         "",
         "--threads",
@@ -1603,6 +1614,8 @@ def sandbox(
         max_output_tokens=_output_override(max_output_tokens),
 
         blender_mode=blender_mode,
+
+        cad_engine=cad_engine,
     )
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
@@ -1868,6 +1881,11 @@ def sandbox_all(
         "--blender-mode",
         help="Blender execution backend: mcp (default) or script",
     ),
+    cad_engine: str = typer.Option(
+        "",
+        "--cad-engine",
+        help="CAD engine for cad tasks: build123d (default) or sculta",
+    ),
 ):
     """Run every sandbox task (or a subset) for one model.
 
@@ -1904,6 +1922,8 @@ def sandbox_all(
                 max_output_tokens=_output_override(max_output_tokens),
 
                 blender_mode=blender_mode,
+
+                cad_engine=cad_engine,
             )
         except Exception as exc:  # noqa: BLE001
             failed += 1
@@ -1956,6 +1976,11 @@ def sandbox_matrix(
         "",
         "--blender-mode",
         help="Blender execution backend: mcp (default) or script",
+    ),
+    cad_engine: str = typer.Option(
+        "",
+        "--cad-engine",
+        help="CAD engine for cad tasks: build123d (default) or sculta",
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print the matrix without running anything"
@@ -2037,6 +2062,8 @@ def sandbox_matrix(
                         max_output_tokens=_output_override(max_output_tokens),
 
                         blender_mode=blender_mode,
+
+                        cad_engine=cad_engine,
                     )
                     entry.update(
                         {
