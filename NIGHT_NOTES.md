@@ -41,10 +41,13 @@ cannot be named - the next run can be post-mortemed precisely.
 
 1. Re-run the windmill with the current loop (code previews + mesh-drop
    warning) and read `mcp_calls.jsonl` for the block that deletes geometry.
-2. If the model keeps emptying the scene, consider scoring the best snapshot
+2. Add a viewport screenshot tool to the MCP client (`get_viewport_screenshot`
+   exists in the add-on) so the model can be shown what it built, and so the
+   agent can read the PNG back (image reading verified: `read` on a PNG works).
+3. If the model keeps emptying the scene, consider scoring the best snapshot
    it reached (separate, clearly labelled metric) instead of only the final
    scene - design decision, not done.
-3. Backend comparison on the new PC: run one task with `BACKEND=lm-studio`
+4. Backend comparison on the new PC: run one task with `BACKEND=lm-studio`
    and once with `BACKEND=unsloth`, then `lab backend-compare --task X`.
 
 ## Blocked
