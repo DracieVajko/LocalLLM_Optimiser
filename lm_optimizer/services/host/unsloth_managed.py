@@ -36,8 +36,9 @@ logger = get_logger(__name__)
 
 #: First port tried for a managed server; a free one is picked from here.
 MANAGED_DEFAULT_PORT = 8890
-#: Loading a 35B model can take minutes before the API answers.
-MANAGED_START_TIMEOUT_S = 900.0
+#: Loading a 35B model can take minutes before the API answers - and on a
+#: first use it also downloads the GGUF, which is far slower than loading.
+MANAGED_START_TIMEOUT_S = 3600.0
 PROBE_INTERVAL_S = 2.0
 
 
