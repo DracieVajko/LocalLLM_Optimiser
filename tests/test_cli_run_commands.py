@@ -86,3 +86,25 @@ def test_stale_run_rules(tmp_path, monkeypatch):
     checkpoint.write_text("{}", encoding="utf-8")
     # A fresh checkpoint: the run may be alive.
     assert is_stale_run("x", "running") is False
+
+
+def test_backend_summary_keeps_the_newest_run_per_backend():
+    from lm_optimizer.cli.lab import _backend_summary
+
+    rows = [
+        {"task": "t", "model": "m", "created_at": "1", "settings": {"backend": "unsloth"}, "final_score": 0.5},
+        {"task": "t", "model": "m", "created_at": "2", "settings": {"backend": "unsloth"}, "final_score": 0.9},
+        {"task": "t", "model": "m", "created_at": "1", "settings": {"backend": "lm-studio"}, "final_score": 0.8},
+        {"task": "other", "model": "m", "created_at": "3", "settings": {"backend": "unsloth"}, "final_score": 1.0},
+        {"task": "t", "model": "m2", "created_at": "4", "settings": {"backend": "unsloth"}, "final_score": 1.0},
+    ]
+
+    summary = _backend_summary(rows, "t", "m")
+
+    assert [(r["settings"]["backend"], r["final_score"]) for r in summary] == [
+        ("lm-studio", 0.8),
+        ("unsloth", 0.9),
+    ]
+    # Older rows without a recorded backend still group together.
+    legacy = _backend_summary([{"task": "t", "model": "m", "settings": {}}], "t")
+    assert legacy[0]["settings"] == {}

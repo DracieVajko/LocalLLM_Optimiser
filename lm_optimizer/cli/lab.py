@@ -1356,7 +1356,7 @@ def _run_sandbox_one(
                     )
             run_meta["context_length"] = reported_context
             run_meta["config_verification"] = config_verification
-            run_meta["settings"] = settings_from_reasoning(
+            settings = settings_from_reasoning(
                 reasoning,
                 context_length=reported_context,
                 max_output_tokens=definition.max_output_tokens,
@@ -1364,6 +1364,10 @@ def _run_sandbox_one(
                 kv_quant=kv_quant,
                 threads=threads,
             )
+            # Which backend produced this run: the same model+task on two
+            # backends is exactly the comparison backend-compare reports.
+            settings["backend"] = getattr(client, "backend_name", "") or ""
+            run_meta["settings"] = settings
 
             try:
                 await client.ensure_unloaded(model)
@@ -3229,5 +3233,74 @@ def mtp_models(
             str(row.get("speedup")) if row.get("speedup") is not None else "-",
             row.get("recommendation", "not tested"),
             row.get("command") or "-",
+        )
+    console.print(table)
+
+
+def _backend_summary(
+    rows: list[dict], task: str, model: str | None = None
+) -> list[dict]:
+    """Newest run per backend for one task (optionally one model).
+
+    The same model and prompt on two backends is the comparison: LM Studio
+    vs Unsloth, same engine and settings, and the faster one wins.
+    """
+    newest: dict[str, dict] = {}
+    for row in rows:
+        if row.get("task") != task:
+            continue
+        if model and row.get("model") != model:
+            continue
+        backend = str((row.get("settings") or {}).get("backend") or "not recorded")
+        current = newest.get(backend)
+        if current is None or str(row.get("created_at") or "") >= str(
+            current.get("created_at") or ""
+        ):
+            newest[backend] = row
+    return [newest[key] for key in sorted(newest)]
+
+
+@app.command("backend-compare")
+def backend_compare(
+    task: str = typer.Option(..., "--task", help="Sandbox task id"),
+    model: str | None = typer.Option(None, "--model", help="Only this model id"),
+    limit: int = typer.Option(2000, "--limit", help="History rows to scan"),
+):
+    """Compare one task across backends (LM Studio vs Unsloth, newest each).
+
+    Run the same task and model once per backend first:
+      BACKEND=lm-studio lm-optimizer lab sandbox --task X --model M
+      BACKEND=unsloth   lm-optimizer lab sandbox --task X --model M
+    """
+    setup_logging()
+    from lm_optimizer.services.sandbox_history import list_runs
+
+    rows = _backend_summary(list_runs(limit=limit), task, model)
+    if not rows:
+        console.print(f"[yellow]No runs recorded for {task}[/yellow]")
+        return
+    table = Table(title=f"Backend comparison - {task}")
+    table.add_column("Backend", style="cyan")
+    table.add_column("Model", style="green")
+    table.add_column("Score", justify="right")
+    table.add_column("1st pass", justify="center")
+    table.add_column("Decode t/s", justify="right")
+    table.add_column("TTFT s", justify="right")
+    table.add_column("Tokens", justify="right")
+    table.add_column("Duration s", justify="right")
+    for row in rows:
+        score = row.get("final_score")
+        decode = row.get("generation_tok_s")
+        ttft = row.get("ttft_s")
+        tokens = row.get("completion_tokens")
+        table.add_row(
+            str((row.get("settings") or {}).get("backend") or "not recorded"),
+            str(row.get("model") or ""),
+            f"{float(score):.4f}" if score is not None else "-",
+            "yes" if row.get("first_pass_success") else "no",
+            f"{float(decode):.1f}" if decode is not None else "-",
+            f"{float(ttft):.2f}" if ttft is not None else "-",
+            str(tokens) if tokens is not None else "-",
+            f"{float(row.get('duration_s') or 0):.1f}",
         )
     console.print(table)

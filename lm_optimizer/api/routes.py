@@ -4188,6 +4188,7 @@ async def _run_sandbox_job(
             max_output_tokens=definition.max_output_tokens,
             temperature=temperature,
         )
+        settings["backend"] = getattr(client, "backend_name", "") or ""
         if launch_command:
             settings["launch_command"] = launch_command
 

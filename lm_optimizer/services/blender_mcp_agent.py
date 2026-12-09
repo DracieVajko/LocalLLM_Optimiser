@@ -58,6 +58,8 @@ class MCPCall:
     code_chars: int = 0
     result_chars: int = 0
     harness: bool = False
+    #: First characters of the code the model ran, for a post-mortem.
+    code_preview: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -68,6 +70,7 @@ class MCPCall:
             "code_chars": self.code_chars,
             "result_chars": self.result_chars,
             "harness": self.harness,
+            "code_preview": self.code_preview,
         }
 
 
@@ -608,6 +611,7 @@ async def run_mcp_session(
                 error=reply.error,
                 code_chars=len(code),
                 result_chars=reply.result_chars,
+                code_preview=code[:300],
             )
         else:
             result.tool_call_errors += 1

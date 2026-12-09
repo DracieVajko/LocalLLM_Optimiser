@@ -101,8 +101,19 @@ heuristic is unit-tested); what is live-verified is the path a loop cut takes.
 
 ## Limits
 
-- Unsloth does not accept a load configuration over REST. Context, KV cache and
-  batching come from the app or from `unsloth run` flags.
+- The **OpenAI-compatible `/v1` surface** does not accept a load
+  configuration: context, KV cache and batching come from the app or from
+  `unsloth run` flags.
+- The app's **internal Studio API** (same port, `/api/...`) does expose model
+  management: `POST /api/inference/load` (a `LoadRequest` with 59 fields:
+  `model_path`, `max_seq_length`, `cache_type_kv`, `n_parallel`, `n_batch`,
+  `n_ubatch`, `gpu_layers`, `gpu_memory_mode`, `n_cpu_moe`, `tensor_split`,
+  `llama_extra_args`, `speculative_type`, `ctx_checkpoints`, `cache_ram`, ...),
+  `POST /api/inference/unload`, `GET /api/inference/loaded-models` and
+  `GET /api/inference/load-progress`. It is undocumented and belongs to the
+  app, so this tool does not drive it by default; `unsloth-managed` uses the
+  documented `unsloth run` flags instead. Driving the app's own instance is a
+  possible opt-in extension, not a supported path.
 - Only one model is served at a time unless "Keep multiple models loaded" is
   enabled in the app.
 - `/v1/props` and `/v1/models` both report the served context; the tool trusts

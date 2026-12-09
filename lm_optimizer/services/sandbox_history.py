@@ -42,6 +42,10 @@ SETTINGS_KEYS = (
     "safe",
     "kv_quant",
     "threads",
+    # The same model and prompt on two backends is two different tests
+    # (LM Studio vs Unsloth), so they must not supersede each other. Rows
+    # recorded before this key existed have backend None and group as before.
+    "backend",
 )
 
 
