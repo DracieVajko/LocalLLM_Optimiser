@@ -401,10 +401,10 @@ def predict_fit(
     return fit_class, reasons, expected
 
 
-#: Real-world efficiency of the bandwidth bound, measured locally on this
-#: class of hardware (RTX 3060 Laptop + llama.cpp + partial offload):
-#: a fully GPU-resident model reaches ~45% of the theoretical bandwidth,
-#: a hybrid model only ~20% (PCIe transfer + layer synchronisation).
+#: Real-world efficiency of the bandwidth bound, measured locally on a
+#: 6 GB laptop GPU (llama.cpp + partial offload): a fully GPU-resident model
+#: reaches ~45% of the theoretical bandwidth, a hybrid model only ~20%
+#: (PCIe transfer + layer synchronisation).
 GPU_RESIDENT_EFFICIENCY = 0.45
 HYBRID_EFFICIENCY = 0.20
 #: Effective system RAM bandwidth (GB/s): one DDR4 channel ~25 GB/s peak,

@@ -12,7 +12,7 @@ from pathlib import Path
 import addon_utils
 import bpy
 
-LOG = Path(r"C:\Users\DracieVajko\Downloads\PC_Commands\AI\LM_Studio_Optimiser\results\blender_mcp_owner.log")
+LOG = Path(__file__).resolve().parents[1] / "results" / "blender_mcp_owner.log"
 
 
 def log(message: str) -> None:

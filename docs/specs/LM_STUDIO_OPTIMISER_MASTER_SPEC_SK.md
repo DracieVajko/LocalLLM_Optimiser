@@ -35,7 +35,7 @@ Tieto existujúce časti sa nemajú zahodiť ani nahradiť úplne novým riešen
 
 Používateľov referenčný hardvér:
 
-* GPU: NVIDIA RTX 3060 Laptop, 6 GB VRAM,
+* GPU: NVIDIA the reference GPU, 6 GB VRAM,
 * CPU: AMD Ryzen 7 5800H, 8 fyzických jadier / 16 threadov,
 * RAM: 1 × 32 GB, single-channel,
 * disk: NVMe SSD,

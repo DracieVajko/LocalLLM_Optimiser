@@ -43,8 +43,33 @@ class PromptBuilder:
         "general": "Balanced evaluation across all capabilities.",
     }
 
-    # Hardware info for context
-    HARDWARE_DESCRIPTION = "RTX 3060 Laptop 6GB VRAM, 32GB RAM"
+    # Hardware info for context. Detected at runtime (never a hardcoded
+    # machine); unknown values are omitted instead of guessed.
+    HARDWARE_DESCRIPTION = ""
+
+    @classmethod
+    def hardware_description(cls) -> str:
+        """One-line summary of this host, for the judge prompt."""
+        if cls.HARDWARE_DESCRIPTION:
+            return cls.HARDWARE_DESCRIPTION
+        try:
+            from lm_optimizer.services.host.hardware import hardware_detector
+
+            info = hardware_detector.detect()
+        except Exception:  # noqa: BLE001 - the judge works without hardware
+            return "unknown hardware"
+        parts: list[str] = []
+        if getattr(info, "gpus", None):
+            gpu = max(info.gpus, key=lambda g: getattr(g, "vram_gb", 0) or 0)
+            name = getattr(gpu, "name", "") or "GPU"
+            vram = getattr(gpu, "vram_gb", None)
+            parts.append(f"{name} {vram:g} GB VRAM" if vram else name)
+        ram = getattr(info, "ram_gb", None) or getattr(
+            getattr(info, "memory", None), "total_gb", None
+        )
+        if ram:
+            parts.append(f"{float(ram):g} GB RAM")
+        return ", ".join(parts) or "unknown hardware"
 
     @staticmethod
     def estimate_tokens(text: str) -> int:
@@ -71,7 +96,7 @@ class PromptBuilder:
 
         # Build sections
         system_prompt = cls._build_system_prompt(request)
-        hardware_section = f"HARDWARE: {cls.HARDWARE_DESCRIPTION}\n"
+        hardware_section = f"HARDWARE: {cls.hardware_description()}\n"
         summary_table = cls._build_summary_table(all_configs)
         top_n_detail = cls._build_top_n_detail(all_configs, request.top_n_detail)
         reasoning_matrix = cls._build_reasoning_matrix(all_configs) if request.include_reasoning_matrix else ""
@@ -145,7 +170,7 @@ class PromptBuilder:
         guidance = cls.USE_CASE_GUIDANCE.get(request.use_case, cls.USE_CASE_GUIDANCE["general"])
         return (
             "SYSTEM: You are an expert LLM optimization analyst. "
-            f"Evaluate configurations for {request.use_case} on {cls.HARDWARE_DESCRIPTION}.\n"
+            f"Evaluate configurations for {request.use_case} on {cls.hardware_description()}.\n"
             f"GUIDANCE: {guidance}\n"
             "Return ONLY valid JSON matching the verdict schema."
         )

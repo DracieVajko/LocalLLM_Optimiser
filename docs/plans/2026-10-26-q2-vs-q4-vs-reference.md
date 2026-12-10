@@ -1,7 +1,7 @@
 # Plán: Swift q2_k vs q4_k_s vs referenčné modely
 
 Dátum: 2026-10-26
-HW: RTX 3060 Laptop 6 GB VRAM, 31 GB RAM, LM Studio s KV cache + 8 threads
+HW: the local reference GPU, LM Studio s KV cache + 8 threads
 Cieľ: porovnať kvalitu (nie len rýchlosť) dvoch Swift K-quantov proti referenčnému modelu.
 
 ## Prečo tento plán

@@ -22,7 +22,7 @@ Commands used:
 
 ```
 python -m lm_optimizer.cli.main reconcile-runs
-python C:\Users\DracieVajko\AppData\Local\Temp\opencode\stale_running_review.py
+python C:\Users\<user>\AppData\Local\Temp\opencode\stale_running_review.py
 ```
 
 ## Integrity evidence (dry-run made zero persistent changes)

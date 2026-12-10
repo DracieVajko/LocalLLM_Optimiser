@@ -3,7 +3,7 @@
 Generated: 2026-12-06T13:53:03
 Code scoring version: 8
 Rows scanned: 272
-Evidence source: history=C:\Users\DracieVajko\Downloads\PC_Commands\AI\LM_Studio_Optimiser\results\sandbox_runs.jsonl, artifacts_root=C:\Users\DracieVajko\Downloads\PC_Commands\AI\LM_Studio_Optimiser
+Evidence source: history=C:\Users\<user>\Downloads\PC_Commands\AI\LM_Studio_Optimiser\results\sandbox_runs.jsonl, artifacts_root=C:\Users\<user>\Downloads\PC_Commands\AI\LM_Studio_Optimiser
 
 Read-only audit: no history row was changed and no sandbox task was re-run.
 A success needs `measured` + `final_success` + a non-empty viewable artefact;

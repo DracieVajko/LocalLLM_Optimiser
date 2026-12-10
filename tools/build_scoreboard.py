@@ -39,9 +39,10 @@ from statistics import mean
 # --- task validity registry ------------------------------------------------
 
 #: Why a task cannot contribute to the capability score. Empty = valid.
+#: Kept in sync by hand: ``blender_city`` now runs through the live MCP
+#: session and is validated from the produced ``.blend``, so it is no longer
+#: excluded here.
 TASK_STATUS: dict[str, str] = {
-
-    "blender is never executed (sandbox_runner.py:294, lab.py:789)",
     "research_synthesis": "BROKEN: source documents are never injected into the "
     "prompt (sandbox_lab.py:143); also no_irrelevant_source lacks negate=True",
     "email_and_calendar": "BROKEN: check demands end=10:45 but the notes never "

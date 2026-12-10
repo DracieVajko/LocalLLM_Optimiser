@@ -520,7 +520,7 @@ def test_minecraft_prompt_accepts_scene_variation():
     varied = build_minecraft_prompt("fewer trees, a lighthouse and a bigger pond")
     assert varied.startswith(base)
     assert "fewer trees, a lighthouse and a bigger pond" in varied
-    assert "floating skyblock" in varied
+    assert "Extra idea for the scene" in varied
     assert build_minecraft_prompt("   ") == base
 
 def test_blender_city_task_is_scored_from_the_blend():

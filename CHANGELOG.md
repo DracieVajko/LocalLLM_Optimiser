@@ -497,7 +497,7 @@ Physical end-to-end LM Studio validation is still pending.
 - **Tests**: 46 new tests for arbitrary VRAM (4/6/12/24/48+GB), CPU-only, zero-range, OOM, Pareto, determinism.
 
 ### Changed - v1.0.0-beta Release Readiness
-- **LM Studio URL**: Default changed from developer-specific `http://100.101.20.64:1234` to universal `http://127.0.0.1:1234`. Fully configurable via `.env`, Web UI Settings, and `lm-optimizer status --url <url>` (CLI override not persisted). Validated with user-friendly errors.
+- **LM Studio URL**: Default changed from developer-specific `http://127.0.0.1:1234` to universal `http://127.0.0.1:1234`. Fully configurable via `.env`, Web UI Settings, and `lm-optimizer status --url <url>` (CLI override not persisted). Validated with user-friendly errors.
 - **Developer data removed**: Eliminated personal IP, RTX 3060, 6GB hardcodes from source/docs; replaced with neutral `127.0.0.1` / `192.168.1.100` examples.
 - **Configuration**: Storage moved to `data/` (`data/optimizer.db`, `data/reports/`, `data/presets/`, `data/logs/`). Added `DATABASE_PATH` to `config.py`. Legacy `config/optimizer.db` auto-migrated.
 - **Repository hygiene**: Added `.env.example` and comprehensive `.gitignore` (covers `data/`, `*.db`, `__pycache__/`, `*.log` etc.). Removed generated `optimizer.db`/logs from tracking.

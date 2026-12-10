@@ -7,7 +7,7 @@
 ## Intent
 
 Replace the current server-rendered WebUI with the visual and interaction
-design from `C:\Users\DracieVajko\Downloads\index.html` (OpenDesign output),
+design from `C:\Users\<user>\Downloads\index.html` (OpenDesign output),
 and wire it to this project's existing FastAPI endpoints. Extra functions that
 we already have (notably `lab mtp-models`, scheduler when available) must be
 represented in the new UI. The user said the design in `index.html` is exactly

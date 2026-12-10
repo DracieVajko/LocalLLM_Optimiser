@@ -6,7 +6,7 @@
   "model_id_display": "Swift Qwen3.8 27B",
   "model_sha256": "9f2c1e7b0d34a5c6e8f9012345678abcdef0123456789abcdef0123456789ab",
   "host": {
-    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU 6.0GB",
+    "gpu": "NVIDIA GeForce the local reference GPU",
     "cpu_threads": 16,
     "ram_gb": 31.4,
     "lmstudio_cli": "43d4b26",

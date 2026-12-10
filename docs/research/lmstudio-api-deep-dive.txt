@@ -1171,7 +1171,7 @@ Pozrel som verejné modelové karty, GGUF veľkosti aj dostupné komunitné benc
 do približne 5 GB modelových váh: väčšina modelu môže byť na RTX 3060 a výkon bude dobrý,
 14 až 22 GB GGUF: väčšina váh zostane v systémovej RAM; tvoj jeden 32 GB modul v single-channel režime sa stane hlavným limitom.
 
-RTX 3060 Laptop 6 GB má približne 192 GB/s VRAM bandwidth. Zdroj pre túto kartu považuje 7B Q4 za komfortnú triedu, 8B za tesnú a 14B+ už za modely, ktoré sa celé do VRAM nezmestia.
+the local reference GPU má približne 192 GB/s VRAM bandwidth. Zdroj pre túto kartu považuje 7B Q4 za komfortnú triedu, 8B za tesnú a 14B+ už za modely, ktoré sa celé do VRAM nezmestia.
 
 Moje odporúčanie v skratke
 
@@ -1578,15 +1578,15 @@ Reasoned for 1s
 Capability predictor: čo sa pravdepodobne zmestí a spustí.
 Empirical recommender: čo bolo skutočne namerané na rovnakom alebo podobnom hardvéri.
 
-Po ďalšom hľadaní je dôležitý záver: kvalitných verejných benchmarkov presne pre RTX 3060 Laptop 6 GB + Ryzen 7 5800H + single-channel 32 GB RAM + LM Studio je málo. Našiel som niekoľko relevantných behov, ale väčšina reportov buď neuvádza kompletné settings, alebo používa RTX 3060 12 GB, staršie modely či iný backend. Preto by bolo nepresné prezentovať všetky čísla ako priamo porovnateľné.
+Po ďalšom hľadaní je dôležitý záver: kvalitných verejných benchmarkov presne pre the local reference GPU + Ryzen 7 5800H + single-channel 32 GB RAM + LM Studio je málo. Našiel som niekoľko relevantných behov, ale väčšina reportov buď neuvádza kompletné settings, alebo používa RTX 3060 12 GB, staršie modely či iný backend. Preto by bolo nepresné prezentovať všetky čísla ako priamo porovnateľné.
 
 Najbližšie použiteľné verejné benchmarky
-1. RTX 3060 Laptop 6 GB, LM Studio, 7B Q6
+1. the local reference GPU, LM Studio, 7B Q6
 
 Používateľ s rovnakou 6 GB GPU uviedol:
 
 Plain Text
-GPU: RTX 3060 Laptop 6 GB
+GPU: the local reference GPU
 Backend: LM Studio
 Model class: 7B
 Quant: Q6
@@ -1942,7 +1942,7 @@ Vstupy
 JSON
 {
 "gpu": {
-"name": "RTX 3060 Laptop GPU",
+"name": "the reference GPU",
 "vram_gb": 6,
 "memory_bandwidth_gbps": 192
 },
@@ -1994,7 +1994,7 @@ Každý záznam:
 JSON
 {
 "hardware": {
-"gpu": "RTX 3060 Laptop GPU",
+"gpu": "the reference GPU",
 "vram_mb": 6144,
 "gpu_tdp_w": 115,
 "cpu": "Ryzen 7 5800H",
@@ -2094,7 +2094,7 @@ Starting configuration:
 - CPU threads: 8
  
 Similar public result:
-- RTX 3060 Laptop 6 GB
+- the local reference GPU
 - 7B Q6
 - LM Studio
 - approximately 20 tok/s

@@ -73,6 +73,12 @@ _MASS_DELETE_PATTERNS = (
         r"(?:list\s*\(\s*bpy\.data\.objects\s*\)|scene\.objects)"
     ),
     re.compile(
+        r"bpy\.context\.selected_objects[\s\S]{0,200}?bpy\.data\.objects\.remove\s*\("
+    ),
+    re.compile(
+        r"bpy\.data\.objects\.remove\s*\([\s\S]{0,200}?bpy\.context\.selected_objects"
+    ),
+    re.compile(
         r"for\s+\w+\s+in\s+(?:list\s*\(\s*)?bpy\.data\.meshes\b"
         r"[\s\S]{0,300}?bpy\.data\.meshes\.remove\s*\("
     ),
@@ -684,8 +690,8 @@ async def run_mcp_session(
                         f"in the scene, and the scene already has {built_meshes} "
                         f"mesh(es) you built ({objects}). It was NOT executed. "
                         "Add to or modify what exists; to replace one object, "
-                        "remove that object by name and rebuild only it. Never "
-                        "start over."
+                        "remove that object by name and rebuild only it. Do not "
+                        "clear collections, reset the scene or start over."
                     )
                     continue
             # The addon executes the source in its own namespace, where

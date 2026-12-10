@@ -282,7 +282,22 @@ def daemon(interval: int = typer.Option(30, "--interval")):
 
 
 def _lms_path() -> str:
-    return r"C:\Users\DracieVajko\.lmstudio\bin\lms.exe"
+    """Locate LM Studio's ``lms`` CLI without hardcoding one machine's path."""
+    import os
+    import shutil
+    from pathlib import Path
+
+    found = shutil.which("lms")
+    if found:
+        return found
+    candidates = [
+        Path.home() / ".lmstudio" / "bin" / "lms.exe",
+        Path(os.environ.get("LMSTUDIO_HOME", "")) / "bin" / "lms.exe",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return str(candidates[0])
 
 
 def _host_clean() -> bool:

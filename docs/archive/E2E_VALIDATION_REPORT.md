@@ -1,6 +1,6 @@
 # E2E Validation Report — real LM Studio installation (2026-09-23)
 
-Environment: Windows, AMD 8P/16L, 15.4 GB RAM, NVIDIA RTX 3060 Laptop 6.0 GB.
+Environment: Windows, AMD 8P/16L, 15.4 GB RAM, NVIDIA the local reference GPU.
 Server `http://127.0.0.1:1234` (v1, connected). `lms` CLI present.
 Note: `openai/gpt-oss-20b` was pre-loaded at session start; `prepare_host`
 unloaded it before instrumented runs (documented side effect, restorable).

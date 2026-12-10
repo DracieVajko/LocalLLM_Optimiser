@@ -45,7 +45,7 @@ Existujúcu architektúru zachovaj a rozširuj. Neprepisuj fungujúce časti bez
 
 Referenčná zostava používateľa:
 
-- NVIDIA RTX 3060 Laptop GPU, 6 GB VRAM,
+- NVIDIA the reference GPU, 6 GB VRAM,
 - AMD Ryzen 7 5800H,
 - 8 fyzických jadier / 16 threadov,
 - 1 × 32 GB RAM, single-channel,

@@ -1,7 +1,7 @@
 # Example results
 
 These are real outputs from this repository on the reference machine
-(RTX 3060 Laptop 6 GB, 31 GB RAM, LM Studio with KV cache + 8 threads).
+(the local reference GPU, LM Studio with KV cache + 8 threads).
 They are examples of what the tooling produces, not marketing claims.
 
 ## Current verification snapshot (2026-12-07)

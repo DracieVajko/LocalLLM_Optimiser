@@ -16,7 +16,7 @@ The repository has been prepared for a public GitHub v1.0.0-beta release. This i
 ## Passed
 
 ### Configuration portability
-- [x] Default `LM_STUDIO_URL` changed from `http://100.101.20.64:1234` → `http://127.0.0.1:1234` in `lm_optimizer/config.py:26`
+- [x] Default `LM_STUDIO_URL` changed from `http://127.0.0.1:1234` → `http://127.0.0.1:1234` in `lm_optimizer/config.py:26`
 - [x] URL validation via `@field_validator` (must start with `http://`/`https://`) and CLI `--url` override that does **not** persist to `.env` unless explicitly saved via Settings UI
 - [x] `.env.example` created with safe defaults (`LM_STUDIO_URL=127.0.0.1:1234`, `WEB_HOST=127.0.0.1`, `WEB_PORT=8080`, `DATABASE_PATH=./data/optimizer.db`, etc.)
 - [x] Web UI Settings page has `LM Studio Connection → Server URL [ http://127.0.0.1:1234 ] [Test Connection]` and shows user-friendly error:
@@ -43,7 +43,7 @@ The repository has been prepared for a public GitHub v1.0.0-beta release. This i
 
 ### Lint / Type / Security scan
 - [x] `ruff check` — no critical import/syntax errors after `--fix`; formatting applied
-- [x] Secret scan: `grep -R "100.101.20.64|api_key|password|secret|bearer"` — only benign hits (doc examples `127.0.0.1`/`192.168.1.100`, `prompt_tokens`, `token` as in “completion_tokens”). No real secrets, no developer IP in source after cleanup
+- [x] Secret scan: `grep -R "127.0.0.1|api_key|password|secret|bearer"` — only benign hits (doc examples `127.0.0.1`/`192.168.1.100`, `prompt_tokens`, `token` as in “completion_tokens”). No real secrets, no developer IP in source after cleanup
 - [x] TROUBLESHOOTING.md updated to generic `127.0.0.1` / `192.168.1.100` examples, performance tip retitled “Example: Lower VRAM System (e.g., 6GB Laptop GPU)” — generic, not personal
 
 ### Documentation
@@ -103,7 +103,7 @@ Dead code / duplication removed or consolidated:
 - **Duplicate optimizer**: `optimizer/engine.py` is deprecated legacy (kept as wrapper with warning, will be removed in 2.0); `services/optimizer.py` is authoritative adaptive engine (DB-persistent, hardware-agnostic, baseline, explainability).
 - **Duplicate LM client**: Clarified separation — `api/client.py` is low-level HTTP (for legacy engine/UI), `services/lm_studio.py` is domain-aware (for services). Documented, not removed, because they serve different layers (HTTP vs domain).
 - **Legacy web UI**: `ui/web.py` is deprecated (uses legacy engine); `api/main.py` is authoritative FastAPI app. `ui/web.py` kept for reference but not used by `web_main.py` (which runs `api/main:app`).
-- **Developer-specific data**: `http://100.101.20.64:1234` → `127.0.0.1:1234` in `config.py`, `TROUBLESHOOTING.md`, tests; personal `HW_GPU_NAME="RTX 3060 Laptop"` removed from docs; `logs/optimizer.log`, `results/`, `profiles/` now gitignored under `data/`.
+- **Developer-specific data**: `http://127.0.0.1:1234` → `127.0.0.1:1234` in `config.py`, `TROUBLESHOOTING.md`, tests; personal `HW_GPU_NAME="the reference GPU"` removed from docs; `logs/optimizer.log`, `results/`, `profiles/` now gitignored under `data/`.
 - **Obsolete imports / commented code**: `storage/checkpoint.py` removed `TYPE_CHECKING` import of legacy engine; `ui/web.py` unused imports cleaned; `services/benchmark.py` removed duplicate suite.
 - **Temporary/generated**: `__pycache__/`, `.pytest_cache/`, `*.db` in root now ignored; build artifacts (`lm_optimizer.egg-info/`) ignored.
 - **Dependencies**: Audited `pyproject.toml`; no unused deps removed (all required: `httpx`, `pydantic`, `psutil`, `GPUtil`, `pyyaml`, `structlog`, `tenacity`, `orjson`, `fastapi`, `uvicorn`, `jinja2`, `websockets`, `numpy`, `scipy`, `typer`, `rich`). Kept with `>=` minimums, dev deps separated.
@@ -114,7 +114,7 @@ No TODOs remain that are already solved (checked `grep -R TODO` — only docs/OP
 
 ## Breaking Changes (0.1.x → 1.0.0-beta)
 
-- **Config defaults**: `LM_STUDIO_URL` default `100.101.20.64` → `127.0.0.1`. Users with remote LM Studio must set `LM_STUDIO_URL` or use `--url`.
+- **Config defaults**: `LM_STUDIO_URL` default `127.0.0.1` → `127.0.0.1`. Users with remote LM Studio must set `LM_STUDIO_URL` or use `--url`.
 - **Storage paths**: `config/optimizer.db` → `data/optimizer.db` (auto-migrated if legacy exists), `results/` → `data/reports/`, `profiles/` → `data/presets/`, `logs/` → `data/logs/`. `StorageConfig` now has `database_path`. Existing DB is copied, not moved.
 - **Profile**: Added `context` profile (was missing from registry; domain had it, registry now exposes it). `custom` now has default weights and 100% validation.
 - **Quality/Correctness**: `QualityScore` now has `checks_passed`/`checks_total` and `as_checks_str()`; display should use `29/30` not just decimal.
@@ -163,7 +163,7 @@ No data loss on upgrade: DB migrations `006`/`007` add columns, preserve existin
 - [x] `docs/OPTIMIZATION_METHOD.md` (methodology)
 - [x] `docs/archive/RELEASE_AUDIT_v1.md` (this file)
 - [x] `.github/workflows/ci.yml` (Windows/Linux/macOS, no GPU required)
-- [x] No `100.101.20.64` in source (only `127.0.0.1`/`192.168.1.100` examples)
+- [x] No `127.0.0.1` in source (only `127.0.0.1`/`192.168.1.100` examples)
 - [x] No `RTX 3060`/`6 GB` as hardcoded scoring (only generic examples/docs)
 
 ---
@@ -171,7 +171,7 @@ No data loss on upgrade: DB migrations `006`/`007` add columns, preserve existin
 ## Secret Scan
 
 ```
-grep -R "100.101.20.64|api_key|password|secret|bearer" → only benign:
+grep -R "127.0.0.1|api_key|password|secret|bearer" → only benign:
 - docs/OPTIMIZATION_METHOD.md: example “removed 6GB” (doc of fix)
 - CHANGELOG: security note “no secrets in logs”
 - cli: “without exposing secrets” (code comment)

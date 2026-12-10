@@ -163,8 +163,12 @@ Rules:
   Use it: collections and empties are not geometry. Every building, tree,
   street or river you claim must be a real object with vertices and a type
   (MESH, LIGHT, CAMERA).
-- The harness saves scene.blend and renders preview.png at the end; you do not
-  need to save or render yourself.
+- The harness saves scene.blend and renders its own preview.png at the end for
+  validation. You may add animation/keyframes or render an image when the task
+  asks for it; you do not need to save the file yourself.
+- Build what was asked, verify it in `[HARNESS SCENE]`, then finish. Do not
+  clear the scene or start over. If one element fails, replace only that
+  element; leave everything that already works untouched.
 - `finish` is refused while the scene has no mesh, camera or light: the
   harness answers with the current scene counts and you keep working.
 - Reply with JSON only. No prose, no markdown outside the JSON string values.
@@ -172,21 +176,20 @@ Rules:
 CRAFT (from professional Blender agent workflows):
 - Small stages, verify after each: one focused code block, then read
   [HARNESS SCENE], then the next. Do not pile a whole city into one block.
-- For repeated geometry prefer the data API over operators:
+- For repeated geometry prefer the data API over operators and reuse one mesh
+  for identical objects:
   mesh = bpy.data.meshes.new(name); mesh.from_pydata(verts, [], faces);
   obj = bpy.data.objects.new(name, mesh); collection.objects.link(obj).
   Loops of bpy.ops.mesh.* are slow and can freeze Blender.
-- Reuse one mesh for repeated objects (link the same mesh data) instead of
-  rebuilding identical geometry.
 - Never delete objects you made in an earlier block: add, modify or move them.
-  The harness reports the mesh count after every block and flags a drop.
-- Scene-wide deletion is BLOCKED once the scene has geometry: select-all +
+  Scene-wide deletion is BLOCKED once the scene has geometry: select-all +
   delete, loops over bpy.data.objects/meshes, batch_remove and
   read_factory_settings are refused before they run. Remove one object by name
-  if you must replace it, then rebuild only that object.
+  if you must replace it, then rebuild only that object. The harness reports
+  the mesh count after every block and flags a drop.
 - Scripts written with `if __name__ == "__main__":` run as a program: the
-  harness sets that up for you.
-- Never render inside the session; the harness renders the final preview.
+  harness sets that up for you. Animation or a task-requested render is fine;
+  the harness still renders its own final preview for scoring.
 """
 
 #: Language reference prepended to every Sculta CAD prompt. The text is the
@@ -328,28 +331,23 @@ WEB_TASK = SandboxTask(
     kind=SandboxTaskKind.WEB,
     title="Company marketing website",
     prompt=(
-        "Build a complete single-file marketing website for a fictional "
-        "company called \"Northwind Studio\", a small design and engineering "
-        "consultancy. Everything must live in one index.html: inline CSS, no "
-        "build step, no external assets, no network calls (no CDN fonts, "
-        "images, scripts or stylesheets).\n\n"
-        "The page must contain:\n"
-        "- A sticky header with the company name and section navigation.\n"
-        "- A hero section with a headline, one sentence of supporting copy and "
-        "a primary call-to-action button.\n"
-        "- A services section with at least three services, each with a title "
-        "and a short description.\n"
-        "- An about section that explains who the company is.\n"
-        "- At least one customer testimonial with a named author.\n"
-        "- A contact section with a working-looking form (name, email, "
-        "message) and a submit button.\n"
-        "- A footer with the company name and a copyright line.\n"
-        "- Responsive layout that works on mobile (<= 600px) and desktop, with "
-        "a real media query.\n"
-        "- Accessible markup: semantic sections, one h1, labels for inputs.\n"
-        "- At least 150 words of real visible copy (the page text is counted, "
-        "not the markup).\n\n"
-        "Output ONLY the complete HTML document starting with <!DOCTYPE html>, "
+        "Design a marketing website for \"Northwind Studio\", a fictional small "
+        "design and engineering consultancy. Give it its own visual identity "
+        "and specific, believable copy - it should not look like a generic "
+        "template.\n\n"
+        "One index.html with inline CSS (a little inline JS is fine). No build "
+        "step, no external assets or network calls: no CDN fonts, images, "
+        "scripts or stylesheets.\n\n"
+        "It needs: a sticky header with the company name and navigation; a "
+        "hero with a headline, one sentence of supporting copy and a primary "
+        "call-to-action button; at least three services with a title and short "
+        "description each; an about section; at least one testimonial with a "
+        "named author; a contact form (name, email, message, submit button); "
+        "and a footer with the company name and a copyright line.\n\n"
+        "It should work on mobile (<= 600px) and desktop, with a real media "
+        "query. Use semantic sections, a single h1 and labelled inputs. "
+        "Include at least 150 words of real visible copy.\n\n"
+        "Output only the complete HTML document starting with <!DOCTYPE html>, "
         "no markdown fences, no explanations."
     ),
     checks=[
@@ -401,9 +399,8 @@ def build_web_prompt(brief: str = "") -> str:
         return base
     return (
         base
-        + "\n\nCreative direction (keep every required section and the same "
-        "single-file constraints; make the design, copy and layout clearly "
-        "distinct from a generic template): "
+        + "\n\nCreative direction (same requirements as above; make the "
+        "design, copy and layout clearly distinct from a generic template): "
         + brief
     )
 
@@ -555,12 +552,7 @@ def build_minecraft_prompt(scene_brief: str = "") -> str:
     brief = (scene_brief or "").strip()
     if not brief:
         return MINECRAFT_BASE_PROMPT
-    return (
-        MINECRAFT_BASE_PROMPT
-        + "\n\nScene variation (the result must still be a floating skyblock "
-        "island): "
-        + brief
-    )
+    return MINECRAFT_BASE_PROMPT + "\n\nExtra idea for the scene: " + brief
 
 
 MINECRAFT_WORLD_TASK = SandboxTask(
@@ -757,66 +749,50 @@ BLENDER_PRODUCT_TASK = SandboxTask(
 # --- 13.4 CAD: precision mechanical part -----------------------------------
 
 CAD_MOUNTING_PLATE_PROMPT = (
-    "Write a precise, fully parametric mechanical mounting plate as a "
-    "build123d Python script.\n"
-    "This is a real engineering part, not a visual illustration: the geometry "
-    "must be dimensionally accurate, manufacturable and suitable for 3D "
-    "printing or machining.\n\n"
-    "UNITS: millimeters.\n"
-    "COORDINATE SYSTEM: plate centered on X and Y, bottom plate face at Z=0.\n\n"
-    "1. MAIN PLATE\n"
-    "- Overall 80 mm X 50 mm, thickness 6 mm, symmetrical about X=0 and Y=0.\n"
-    "- Rounded vertical corners R3. Bottom face Z=0, top face Z=6.\n\n"
-    "2. MOUNTING HOLES\n"
-    "- Four through-holes, diameter 6.5 mm, centers (+30,+15), (+30,-15), "
+    "Write a parametric build123d script (model.py) for a mounting plate. "
+    "It is a real part for 3D printing or machining, so the dimensions "
+    "must be exact.\n\n"
+    "Units: millimeters. The plate is centered on X and Y, its bottom "
+    "face is at Z=0.\n"
+    "- Plate: 80 x 50 x 6 mm, vertical corners R3, symmetrical about X=0 "
+    "and Y=0.\n"
+    "- Four through-holes, diameter 6.5, centered at (+30,+15), (+30,-15), "
     "(-30,+15), (-30,-15).\n"
-    "- Cylindrical, perpendicular to the plate, passing completely through.\n\n"
-    "3. UPPER CENTRAL BOSS\n"
-    "- Cylinder OD 24 mm, height 5 mm above the plate, concentric with the "
-    "origin, bottom at Z=6.\n\n"
-    "4. LOWER CENTRAL BOSS\n"
-    "- Cylinder OD 18 mm, height 3 mm below the plate, concentric, top at Z=0.\n\n"
-    "5. CENTRAL THROUGH-BORE\n"
-    "- Diameter 10 mm, concentric with both bosses, cut continuously through "
-    "the upper boss, plate and lower boss. A real cut, not a decorative circle.\n\n"
-    "6. EDGE FINISHING\n"
-    "- 0.5 mm x 45 deg chamfers on exposed outer perimeter and boss edges.\n"
-    "- 0.3 mm x 45 deg chamfers on the hole and bore entrances.\n"
-    "- Preserve every functional dimension.\n\n"
-    "ENGINEERING REQUIREMENTS\n"
-    "- Plate and both bosses form ONE fused solid; no overlapping bodies.\n"
-    "- All holes genuinely cut through. No self-intersections, zero-thickness "
-    "surfaces or invalid geometry.\n"
-    "- Keep the part symmetrical and dimensionally accurate.\n"
-    "- Use proper CAD features or Boolean operations.\n\n"
-    "PARAMETRIC REQUIREMENTS\n"
-    "- Expose the main dimensions as named parameters at the top of model.py.\n"
-    "- Keep the geometry editable and the construction logical.\n\n"
-    "SCRIPT REQUIREMENTS\n"
-    "- model.py is the only file you write. Start it with the PEP 723 header "
-    "that gives it cad's build123d integration:\n"
+    "- Upper boss: diameter 24, 5 mm tall, on top of the plate (Z=6..11), "
+    "concentric with the origin.\n"
+    "- Lower boss: diameter 18, 3 mm tall, below the plate (Z=-3..0), "
+    "concentric.\n"
+    "- Central bore: diameter 10, cut straight through the upper boss, "
+    "the plate and the lower boss.\n"
+    "- Chamfers: 0.5 mm x 45 deg on the outer perimeter and boss edges, "
+    "0.3 mm x 45 deg on the hole and bore entrances. Keep every "
+    "functional dimension.\n\n"
+    "The plate and both bosses form ONE fused solid: valid, watertight, "
+    "no overlapping bodies, no zero-thickness surfaces. Put the main "
+    "dimensions in named parameters at the top. Use real CAD features or "
+    "Boolean operations. If an operation is impossible, find a "
+    "geometrically valid alternative instead of silently dropping a "
+    "feature.\n\n"
+    "Script:\n"
+    "- model.py is the only file you write. Start it with this PEP 723 "
+    "header:\n"
     "# /// script\n"
-    "# dependencies = [\"cad[build123d]\"]\n"
+    '# dependencies = ["cad[build123d]"]\n'
     "# ///\n"
-    "- Use build123d for the geometry (Box, Cylinder, Pos, fillet, chamfer, "
-    "boolean operators).\n"
-    "- Apply fillets to the part you keep: `part = part.fillet(radius, edges)` "
-    "or `fillet(part.edges()..., radius)` on the FINAL part. A free "
-    "`fillet(edges_of_a_subpart, r)` returns only that subpart, silently "
-    "dropping everything else.\n"
-    "- Export the finished solid at the end: export_stl(part, \"part.stl\") "
-    "(export_step(part, \"part.step\") as well if you like).\n"
-    "- The harness runs `cad run model.py`: a script that raises an exception "
-    "or writes no part.stl scores zero - part.step alone is not accepted.\n"
-    "- Keep the mesh reasonable: export_stl defaults are fine, no ultra-fine "
-    "tessellation.\n\n"
-    "VALIDATION (print it from the script so the run log shows it)\n"
-    "- Bounding box 80 x 50 x 14 mm, Z from -3 to +11.\n"
-    "- Five through-holes, exactly one connected solid, watertight, valid.\n\n"
-    "Actually construct the CAD model and validate it. Do not return only a "
-    "description or a rendering. Do not ask questions; if an operation is "
-    "impossible, find a geometrically valid alternative without silently "
-    "omitting a required feature."
+    "- The harness runs `cad run model.py`. A script that raises or "
+    "writes no part.stl scores zero (part.step alone is not accepted).\n"
+    "- Apply fillets to the part you keep: `part = part.fillet(radius, "
+    "edges)` or `fillet(part.edges()..., radius)` on the FINAL part. A "
+    "free `fillet(edges_of_a_subpart, r)` returns only that subpart and "
+    "silently drops the rest.\n"
+    '- Export the finished solid with export_stl(part, "part.stl") '
+    "(export_step as well if you like); default tessellation is fine.\n"
+    "- Print a short validation so the run log shows it: bounding box "
+    "(expected 80 x 50 x 14, Z from -3 to +11), number of through-holes "
+    "(expected 5 including the bore), solid count (1), watertight, valid."
+    "\n\n"
+    "Build and validate the model for real; do not return only a "
+    "description. Do not ask questions."
 )
 
 CAD_MOUNTING_PLATE_TASK = SandboxTask(
@@ -913,11 +889,6 @@ CAD_SHOVEL_HANDLE_PROMPT = (
     "PARAMETRIC REQUIREMENTS\n"
     "- Expose the main dimensions as named parameters in model.py.\n"
     "- Keep the construction logical and editable.\n\n"
-    "VALIDATION (put the numbers in validation.md)\n"
-    "- Outer bounding box and total height.\n"
-    "- Socket bore radius measured at Z=10, 30 and 50 (expected >= 25 mm).\n"
-    "- Screw hole diameter (5 mm), and the Z level and direction of each hole.\n"
-    "- Solid count (1), watertight (yes), volume.\n\n"
     "SCRIPT REQUIREMENTS\n"
     "- model.py is the only file you write. Start it with the PEP 723 header "
     "that gives it cad's build123d integration:\n"
@@ -1850,8 +1821,8 @@ SECURITY_CODE_PROMPT = (
     "Then add a '## Fixed Code' section with a corrected version of the whole "
     "program that fixes every finding.\n\n"
     "Output format: Markdown. Use '## <Vulnerability>' headings for findings "
-    "and a final '## Fixed Code' heading. Do not include planning, reasoning, "
-    "or self-critique. Output only the finished review."
+    "and a final '## Fixed Code' heading. Output only the finished review - "
+    "no planning notes or self-critique."
 )
 
 #: Patterns shared by the per-finding checks and the coverage gates. Keeping

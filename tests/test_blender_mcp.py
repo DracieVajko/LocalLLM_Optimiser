@@ -420,7 +420,11 @@ def test_mass_deletion_reason_flags_scene_wipes_but_not_single_objects():
     )
     assert mass_deletion_reason("bpy.ops.wm.read_factory_settings(use_empty=True)")
     assert mass_deletion_reason("bpy.data.batch_remove([obj])")
-    # A failed camera attempt being removed by name is a normal edit.
+    assert mass_deletion_reason(
+        "for o in bpy.context.selected_objects:\n"
+        "    bpy.data.objects.remove(o)"
+    )
+    # A failed element can be replaced by name.
     assert (
         mass_deletion_reason(
             "obj = bpy.data.objects.get('Camera')\n"

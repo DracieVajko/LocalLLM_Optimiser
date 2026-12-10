@@ -96,21 +96,15 @@ python tools/compare_models.py --provider chatgpt --task company_website --clipb
 Prompt:
 
 ```text
-Build a complete single-file marketing website for a fictional company called "Northwind Studio", a small design and engineering consultancy. Everything must live in one index.html: inline CSS, no build step, no external assets, no network calls (no CDN fonts, images, scripts or stylesheets).
+Design a marketing website for "Northwind Studio", a fictional small design and engineering consultancy. Give it its own visual identity and specific, believable copy - it should not look like a generic template.
 
-The page must contain:
-- A sticky header with the company name and section navigation.
-- A hero section with a headline, one sentence of supporting copy and a primary call-to-action button.
-- A services section with at least three services, each with a title and a short description.
-- An about section that explains who the company is.
-- At least one customer testimonial with a named author.
-- A contact section with a working-looking form (name, email, message) and a submit button.
-- A footer with the company name and a copyright line.
-- Responsive layout that works on mobile (<= 600px) and desktop, with a real media query.
-- Accessible markup: semantic sections, one h1, labels for inputs.
-- At least 150 words of real visible copy (the page text is counted, not the markup).
+One index.html with inline CSS (a little inline JS is fine). No build step, no external assets or network calls: no CDN fonts, images, scripts or stylesheets.
 
-Output ONLY the complete HTML document starting with <!DOCTYPE html>, no markdown fences, no explanations.
+It needs: a sticky header with the company name and navigation; a hero with a headline, one sentence of supporting copy and a primary call-to-action button; at least three services with a title and short description each; an about section; at least one testimonial with a named author; a contact form (name, email, message, submit button); and a footer with the company name and a copyright line.
+
+It should work on mobile (<= 600px) and desktop, with a real media query. Use semantic sections, a single h1 and labelled inputs. Include at least 150 words of real visible copy.
+
+Output only the complete HTML document starting with <!DOCTYPE html>, no markdown fences, no explanations.
 ```
 
 ## research_synthesis

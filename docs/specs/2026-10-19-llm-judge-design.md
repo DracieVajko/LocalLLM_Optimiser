@@ -107,7 +107,7 @@ For each `run_id`:
 ```
 SYSTEM: You are an expert LLM optimization analyst. Evaluate configurations for {use_case} on {hardware}.
 
-HARDWARE: RTX 3060 Laptop 6GB VRAM, 32GB RAM
+HARDWARE: the local reference GPU
 
 SUMMARY TABLE (ALL configs):
 | Model | Config | ctx | tok/s | prompt tok/s | TTFT | Quality | VRAM | Stability | Key Tests |

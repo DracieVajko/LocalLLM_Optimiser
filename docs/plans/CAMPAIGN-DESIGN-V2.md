@@ -141,7 +141,7 @@ Persisted result (`data/capability/<hash>.json`):
 ```json
 {
   "model": "swift-qwen3.8-27b@q2_k", "size_bytes": 11961487904,
-  "host": {"gpu": "RTX 3060 Laptop 6GB", "fingerprint": "…"},
+  "host": {"gpu": "the local reference GPU", "fingerprint": "…"},
   "curve": [
     {"ctx": 4096,  "tok_s": 3.9, "ttft_ms": 2100, "recall_ok": true,  "vram_gb": 5.7},
     {"ctx": 8192,  "tok_s": 3.6, "ttft_ms": 3640, "recall_ok": true,  "vram_gb": 5.7},
@@ -260,7 +260,7 @@ to a first-class lever).
 ## 7. The report the user actually needs
 
 ```
-# swift-qwen3.8-27b@q2_k  ·  RTX 3060 Laptop 6 GB  ·  2026-11-06
+# swift-qwen3.8-27b@q2_k  ·  the local reference GPU  ·  2026-11-06
 
 Capacity (measured, 11 probes, 10 min)
   ctx    tok/s   TTFT     recall   quality   VRAM    verdict
