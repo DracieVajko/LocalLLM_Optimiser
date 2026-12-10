@@ -448,6 +448,33 @@ def test_sandbox_result_serializes():
     assert "attempts" in payload
 
 
+def test_best_score_survives_a_worse_repair():
+    """A repair must not hide the best result (Qwythos minecraft 0.947 -> 0.0)."""
+    from lm_optimizer.services.sandbox_lab import RepairAttempt
+
+    result = SandboxResult(task_id="minecraft_world")
+    result.attempts = [
+        RepairAttempt(attempt=0, score=0.9471, passed=False),
+        RepairAttempt(attempt=1, score=0.0, passed=False),
+        RepairAttempt(attempt=2, score=0.0, passed=False),
+    ]
+    result.final_score = 0.0
+
+    payload = result.as_dict()
+
+    # final_score keeps its historical "last attempt" meaning...
+    assert payload["final_score"] == 0.0
+    # ...and the best attempt is reported next to it.
+    assert payload["best_score"] == 0.9471
+    assert payload["best_attempt"] == 0
+
+
+def test_best_score_is_none_without_attempts():
+    payload = SandboxResult(task_id="company_website").as_dict()
+    assert payload["best_score"] is None
+    assert payload["best_attempt"] is None
+
+
 def test_unmeasured_result_reports_no_score():
     """A load failure is not a 0.0 score - and it must still serialize."""
     result = SandboxResult(task_id="company_website")

@@ -325,6 +325,8 @@ def record_run(
         "thinking_chars": result.get("thinking_chars", 0) or 0,
         "thinking_present": bool(result.get("thinking_chars", 0)),
         "first_pass_score": first_pass_score,
+        # Best attempt score (a repair can make the artifact worse).
+        "best_score": result.get("best_score") if measured else None,
         # Grouped profile (visual / functional / technical): the breakdown
         # behind final_score for tasks that declare score_weights.
         "score_groups": result.get("score_groups") or {},

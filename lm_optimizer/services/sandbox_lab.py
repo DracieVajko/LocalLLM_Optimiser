@@ -2961,6 +2961,21 @@ class SandboxResult:
             "prompt_tokens": self.prompt_tokens if self.prompt_tokens is not None else getattr(last, "prompt_tokens", None),
             "completion_tokens": self.completion_tokens if self.completion_tokens is not None else getattr(last, "completion_tokens", None),
             "thinking_chars": thinking_chars,
+            # Best attempt, not only the last one: a repair that makes the
+            # artifact worse must not hide the model's best result (Qwythos
+            # minecraft run, 2026-12-10: attempt 0 scored 0.947, repairs took
+            # it to 0.0). final_score keeps its historical "last attempt"
+            # meaning; this is the honest best-of view.
+            "best_score": (
+                round(max(a.score for a in self.attempts), 4)
+                if self.attempts
+                else None
+            ),
+            "best_attempt": (
+                max(self.attempts, key=lambda a: a.score).attempt
+                if self.attempts
+                else None
+            ),
             "attempts": [
                 {
                     "attempt": a.attempt,
