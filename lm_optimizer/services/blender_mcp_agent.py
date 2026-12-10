@@ -46,6 +46,68 @@ RESULT_TRUNCATE = 3500
 #: Number of recent exchanges kept in the prompt transcript.
 MAX_EXCHANGES = 8
 
+#: Code that wipes every object/mesh in the scene. Once the model has built
+#: something, a "start over" block destroys its own work (Qwen4 windmill run,
+#: 2026-12-10: a finished tower, cap, blades, door, camera and light were
+#: deleted by the model's own reset block at turn 16). The harness refuses the
+#: block instead of executing it and tells the model what is still there.
+_MASS_DELETE_PATTERNS = (
+    re.compile(
+        r"bpy\.ops\.object\.select_all\s*\([^)]*\)[\s\S]{0,300}?"
+        r"bpy\.ops\.object\.delete\s*\("
+    ),
+    re.compile(
+        r"for\s+\w+\s+in\s+(?:list\s*\(\s*)?bpy\.data\.objects\b"
+        r"[\s\S]{0,300}?bpy\.data\.objects\.remove\s*\("
+    ),
+    re.compile(
+        r"for\s+\w+\s+in\s+(?:list\s*\(\s*)?(?:bpy\.context\.)?scene\.objects\b"
+        r"[\s\S]{0,300}?bpy\.data\.objects\.remove\s*\("
+    ),
+    re.compile(
+        r"(?:list\s*\(\s*bpy\.data\.objects\s*\)|scene\.objects)"
+        r"[\s\S]{0,200}?bpy\.data\.objects\.remove\s*\("
+    ),
+    re.compile(
+        r"bpy\.data\.objects\.remove\s*\([\s\S]{0,200}?"
+        r"(?:list\s*\(\s*bpy\.data\.objects\s*\)|scene\.objects)"
+    ),
+    re.compile(
+        r"for\s+\w+\s+in\s+(?:list\s*\(\s*)?bpy\.data\.meshes\b"
+        r"[\s\S]{0,300}?bpy\.data\.meshes\.remove\s*\("
+    ),
+    re.compile(
+        r"for\s+\w+\s+in\s+(?:list\s*\(\s*)?bpy\.data\.(?:materials|collections)\b"
+        r"[\s\S]{0,300}?bpy\.data\.(?:materials|collections)\.remove\s*\("
+    ),
+    re.compile(r"bpy\.data\.batch_remove\s*\("),
+    re.compile(r"bpy\.ops\.wm\.read_(?:factory_settings|homefile)\s*\("),
+)
+
+
+def mass_deletion_reason(code: str) -> str:
+    """Return the scene-wide deletion found in *code*, or ``""`` if none.
+
+    Only wipes are flagged: removing one object by name (for example a failed
+    camera attempt) stays allowed.
+    """
+    for pattern in _MASS_DELETE_PATTERNS:
+        match = pattern.search(code)
+        if match:
+            return match.group(0)[:80].replace("\n", " ")
+    return ""
+
+
+def _code_fingerprint(code: str) -> str:
+    """Fingerprint ignoring comments, blank lines and whitespace.
+
+    Weak models replay a block with cosmetic edits; the exact-hash guard missed
+    four near-identical scene-clearing blocks in the windmill run.
+    """
+    stripped = re.sub(r"#[^\n]*", "", code)
+    stripped = re.sub(r"\s+", "", stripped)
+    return hashlib.sha1(stripped.encode("utf-8")).hexdigest()
+
 
 @dataclass
 class MCPCall:
@@ -590,7 +652,7 @@ async def run_mcp_session(
                     '[HARNESS] execute_code requires a "code" field with Python.'
                 )
                 continue
-            fingerprint = hashlib.sha1(code.encode("utf-8")).hexdigest()
+            fingerprint = _code_fingerprint(code)
             if repeated_code.get(fingerprint) is True:
                 # The same block already ran successfully and changed nothing
                 # new: re-running it only burns the turn budget.
@@ -600,6 +662,32 @@ async def run_mcp_session(
                     "Write a DIFFERENT block that adds the missing geometry."
                 )
                 continue
+            built_meshes = int(previous_scene.get("meshes") or 0)
+            if built_meshes:
+                wipe = mass_deletion_reason(code)
+                if wipe:
+                    # Do not execute it: the model is about to throw away its
+                    # own geometry. Tell it what exists and keep the scene.
+                    result.tool_call_errors += 1
+                    result.tool_calls.append(
+                        MCPCall(
+                            tool="execute_code",
+                            ok=False,
+                            error=f"blocked: scene-wide deletion ({wipe})",
+                            code_chars=len(code),
+                            code_preview=code[:300],
+                        )
+                    )
+                    objects = previous_scene.get("objects") or {}
+                    exchanges.append(
+                        "[HARNESS] Blocked: this block deletes every object/mesh "
+                        f"in the scene, and the scene already has {built_meshes} "
+                        f"mesh(es) you built ({objects}). It was NOT executed. "
+                        "Add to or modify what exists; to replace one object, "
+                        "remove that object by name and rebuild only it. Never "
+                        "start over."
+                    )
+                    continue
             # The addon executes the source in its own namespace, where
             # ``__name__`` is not ``'__main__'``: a script written with a main
             # guard would do nothing. Run it as a program when it has one.

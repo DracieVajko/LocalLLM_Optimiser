@@ -17,7 +17,11 @@ from lm_optimizer.services.blender_mcp_client import (
     MCPProbe,
     MCPReply,
 )
-from lm_optimizer.services.blender_mcp_agent import parse_action, run_mcp_session
+from lm_optimizer.services.blender_mcp_agent import (
+    mass_deletion_reason,
+    parse_action,
+    run_mcp_session,
+)
 
 
 class _FakeServer:
@@ -405,6 +409,82 @@ def test_plain_code_is_sent_unchanged():
 
     plain = "import bpy\nbpy.ops.mesh.primitive_cube_add()"
     assert _as_main_program(plain) == plain
+
+
+def test_mass_deletion_reason_flags_scene_wipes_but_not_single_objects():
+    assert mass_deletion_reason(
+        "for obj in list(bpy.data.objects):\n    bpy.data.objects.remove(obj)"
+    )
+    assert mass_deletion_reason(
+        "bpy.ops.object.select_all(action='SELECT')\nbpy.ops.object.delete()"
+    )
+    assert mass_deletion_reason("bpy.ops.wm.read_factory_settings(use_empty=True)")
+    assert mass_deletion_reason("bpy.data.batch_remove([obj])")
+    # A failed camera attempt being removed by name is a normal edit.
+    assert (
+        mass_deletion_reason(
+            "obj = bpy.data.objects.get('Camera')\n"
+            "if obj:\n    bpy.data.objects.remove(obj)"
+        )
+        == ""
+    )
+    assert mass_deletion_reason("bpy.ops.mesh.primitive_cube_add()") == ""
+
+
+def test_scene_wide_deletion_is_blocked_after_geometry_exists(tmp_path: Path):
+    """The model must not throw away a scene it already built.
+
+    Reproduces the Qwen4 windmill run: a finished windmill was deleted by the
+    model's own reset block at turn 16 and only the ground was rebuilt.
+    """
+    scene = lambda meshes: {
+        "objects": {"MESH": meshes, "CAMERA": 1, "LIGHT": 1},
+        "meshes": meshes,
+        "cameras": 1,
+        "lights": 1,
+        "camera_visible": meshes,
+        "empty_collections": [],
+        "materials": 3,
+    }
+    client = _FakeMCPClient(
+        connected=True,
+        workdir=tmp_path,
+        scene_sequence=[scene(6), scene(6)],
+    )
+    wipe = (
+        "import bpy\n"
+        "for obj in list(bpy.data.objects):\n"
+        "    bpy.data.objects.remove(obj)\n"
+        "for mesh in list(bpy.data.meshes):\n"
+        "    bpy.data.meshes.remove(mesh)"
+    )
+    replies = [
+        '{"tool": "execute_code", "code": "import bpy\\nbuild_windmill()"}',
+        json.dumps({"tool": "execute_code", "code": wipe}),
+        '{"tool": "finish"}',
+    ]
+    seen: list[str] = []
+
+    def generate(feedback: str) -> str:
+        seen.append(feedback)
+        return replies.pop(0) if replies else '{"tool": "finish"}'
+
+    result = asyncio.run(
+        run_mcp_session(
+            generate=generate,
+            workdir=tmp_path,
+            max_turns=6,
+            timeout_s=30,
+            client=client,
+        )
+    )
+
+    executed = [code for tool, code in client.calls if tool == "execute_code"]
+    assert not any("bpy.data.objects.remove" in code for code in executed)
+    assert any("Blocked: this block deletes every object/mesh" in text for text in seen)
+    assert result.tool_call_errors >= 1
+    blocked = [call for call in result.tool_calls if "blocked: scene-wide" in call.error]
+    assert blocked and blocked[0].code_chars > 0
 
 
 def test_mesh_drop_is_reported_to_the_model(tmp_path: Path):

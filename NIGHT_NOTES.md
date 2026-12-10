@@ -85,3 +85,35 @@ python -m lm_optimizer.cli.main lab sandbox --task blender_product --blender-mod
 - Web UI shows the per-group breakdown; `sandbox.js` cache-buster v46.
 - Still CLI-only: the iteration chain has no Web UI/API endpoint yet. The UI can
   run the creative task as before.
+
+## 2026-12-10 — Windmill post-mortem: the model deleted its own scene
+
+Run: `results/sandbox/blender_product/20261210_104228_unsloth_Qwen4-35B-A3B-GGUF`.
+
+19 model code blocks, 20 turns. Timeline from `mcp_calls.jsonl`:
+
+- turns 1-15: tower, cap, blades, door, bushes, camera (one failed then fixed),
+  sun. At turn 15 the windmill was complete and had camera + light.
+- turn 16 (line 34): the model ran its setup block again — "Remove default
+  objects: `for obj in bpy.data.objects: bpy.data.objects.remove(obj)`" — and
+  deleted the entire windmill.
+- turns 17-18: two more "clean up leftover data" blocks deleted everything it
+  had just rebuilt.
+- turn 19: materials only. The 20-turn cap ended the session with two ground
+  meshes, no camera and no light → 0.0.
+
+The harness warned about the mesh drop, but only after executing the block; the
+model ignored the warning. The exact-hash repeat guard missed the blocks because
+their text differed slightly.
+
+Fix (this commit): before executing a block that follows existing geometry, the
+agent refuses scene-wide deletion patterns (select-all + delete, loops over
+bpy.data.objects/meshes/materials/collections, batch_remove,
+read_factory_settings). The block is NOT executed, it is logged as a failed
+tool call, and the model is told how many meshes exist and that it must modify
+or remove objects by name instead of starting over. The repeated-code
+fingerprint now ignores comments/whitespace. The MCP protocol states the rule.
+
+Tests: `tests/test_blender_mcp.py` (19 passed), including a replay of the
+windmill wipe. A live rerun is still needed to see whether the model recovers
+after a refusal or keeps trying to reset.

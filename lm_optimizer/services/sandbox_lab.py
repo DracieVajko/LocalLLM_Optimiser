@@ -203,6 +203,10 @@ CRAFT (from professional Blender agent workflows):
   rebuilding identical geometry.
 - Never delete objects you made in an earlier block: add, modify or move them.
   The harness reports the mesh count after every block and flags a drop.
+- Scene-wide deletion is BLOCKED once the scene has geometry: select-all +
+  delete, loops over bpy.data.objects/meshes, batch_remove and
+  read_factory_settings are refused before they run. Remove one object by name
+  if you must replace it, then rebuild only that object.
 - Scripts written with `if __name__ == "__main__":` run as a program: the
   harness sets that up for you.
 - Never render inside the session; the harness renders the final preview.
