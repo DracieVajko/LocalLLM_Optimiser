@@ -481,55 +481,6 @@ def read_workdir_files(workdir: Path, limit: int = 50) -> dict[str, str]:
     return out
 
 
-#: Render-engine names written by models trained on other Blender releases.
-#: Blender 5.x accepts only BLENDER_EEVEE / BLENDER_WORKBENCH / CYCLES.
-_ENGINE_ALIASES = {
-    "EEVEE": "BLENDER_EEVEE",
-    "EEVEE_NEXT": "BLENDER_EEVEE",
-    "BLENDER_EEVEE_NEXT": "BLENDER_EEVEE",
-    "BLENDER_EEVEE_LEGACY": "BLENDER_EEVEE",
-}
-_ENGINE_LINE = re.compile(
-    r"(render\.engine\s*=\s*)([\"'])(?P<name>[A-Za-z0-9_]+)\2"
-)
-
-
-def normalize_render_engine(script: str) -> str:
-    """Map a known engine alias onto the value this Blender accepts.
-
-    A model trained on Blender 4.2 writes ``BLENDER_EEVEE_NEXT`` and one trained
-    on 4.0 writes ``EEVEE``; Blender 5.x renamed it back to ``BLENDER_EEVEE``.
-    Only the engine assignment is touched, never geometry or render settings, so
-    a valid scene is not rejected for a version rename. The raw script stays on
-    disk; the normalised copy is what runs.
-    """
-    def _replace(match: re.Match[str]) -> str:
-        name = match.group("name")
-        mapped = _ENGINE_ALIASES.get(name)
-        if mapped is None:
-            return match.group(0)
-        return f"{match.group(1)}{match.group(2)}{mapped}{match.group(2)}"
-
-    return _ENGINE_LINE.sub(_replace, script)
-
-
-def _blender_exec_script(workdir: Path) -> Path | None:
-    """Write build_scene.exec.py when the engine name needs mapping."""
-    script = workdir / "build_scene.py"
-    if not script.exists():
-        return None
-    try:
-        text = script.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    normalized = normalize_render_engine(text)
-    if normalized == text:
-        return None
-    target = workdir / "build_scene.exec.py"
-    target.write_text(normalized, encoding="utf-8")
-    return target
-
-
 _BLEND_MAGIC = b"BLENDER"
 _ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 _GZIP_MAGIC = b"\x1f\x8b"
@@ -582,9 +533,6 @@ class SandboxRunner:
     model: str = ""
     #: Write debug.json with per-attempt timings and raw command output.
     debug: bool = True
-    #: Blender: "mcp" (drive the live BlenderMCP session) or "script" (run the
-    #: model's Python through the Blender CLI). Empty -> task.blender_mode.
-    blender_mode: str = ""
     #: Optional BlenderMCP socket overrides (else env / 127.0.0.1:9876).
     mcp_host: str = ""
     mcp_port: int | None = None
@@ -619,8 +567,9 @@ class SandboxRunner:
         later ones get the evidence-only repair feedback. Async generators
         are awaited - the CLI talks to LM Studio through an async client.
         """
-        mode = (self.blender_mode or self.task.blender_mode or "mcp").strip().lower()
-        if self.task.kind.value == "blender" and mode == "mcp":
+        if self.task.kind.value == "blender":
+            # Blender has exactly one backend: the live MCP session. There is
+            # no Python-script fallback, by design.
             return await self._run_blender_mcp(generate)
         result = SandboxResult(task_id=self.task.id)
         if self.task.kind.value == "cad" and self.command.startswith("cad "):
@@ -780,18 +729,8 @@ class SandboxRunner:
                 ok=True, exit_code=0, stdout="", stderr="", duration_s=0.0
             )
             if self.command:
-                command = self.command
-                if self.task.kind.value == "blender":
-                    exec_script = _blender_exec_script(self.workdir)
-                    if exec_script is not None:
-                        command = command.replace("build_scene.py", exec_script.name)
-                        logger.info(
-                            "blender engine name normalised for this release",
-                            task=self.task.id,
-                            script=exec_script.name,
-                        )
                 execution = run_command(
-                    command, self.workdir, self.policy, self.policy.timeout_s
+                    self.command, self.workdir, self.policy, self.policy.timeout_s
                 )
 
             files = self._scoring_files(read_workdir_files(self.workdir))
@@ -1019,7 +958,6 @@ class SandboxRunner:
                             "task": self.task.id,
                             "model": self.model,
                             "command": self.command,
-                            "blender_version": _blender_version(self.command),
                             "attempts": debug_attempts,
                             "final": result.as_dict(),
                         },
@@ -1469,50 +1407,14 @@ class SandboxRunner:
             log_best_effort("best-effort operation failed", exc)
 
 
-def _blender_version(command: str | list[str]) -> str | None:
-    """Best-effort Blender version string from a runner command."""
-    if not command:
-        return None
-    if isinstance(command, (list, tuple)):
-        exe = str(command[0]).strip('"') if command else ""
-    else:
-        exe = command.split()[0].strip('"')
-    if not exe:
-        return None
-    try:
-        import subprocess
-        out = subprocess.run(
-            [exe, "--version"], capture_output=True, text=True, timeout=15
-        )
-        first = (out.stdout or "").splitlines()[0] if out.stdout else ""
-        return first.strip() or None
-    except Exception:  # noqa: BLE001
-        return None
+def build_command_for(task: SandboxTask) -> str:
+    """Command that executes the produced artifact.
 
-
-def build_command_for(task: SandboxTask, blender_path: str | None = None) -> str:
-    """Default command that executes the produced artifact.
-
-    Blender is resolved through :mod:`lm_optimizer.services.blender_locate`
-    (PATH alone misses most Windows installs). An empty return means "cannot
-    execute" - the runner then records the honest reason instead of a fake
-    pass. ``blender_path`` lets the caller override auto-detection with an
-    explicit executable (or directory) supplied by the user.
+    Blender has no command: the live MCP session is the only backend. CAD runs
+    the model's script through the engine, which provides the library.
     """
     if task.kind.value == "blender":
-        if (getattr(task, "blender_mode", "") or "mcp").strip().lower() == "mcp":
-            # The MCP backend drives the live session; the Blender CLI is not
-            # involved and must not run a .blend as a Python script.
-            return ""
-        from lm_optimizer.services.blender_locate import find_blender
-
-        primary = task.artifacts[0] if task.artifacts else "build_scene.py"
-        exe = find_blender(blender_path or "")
-        if not exe:
-            return ""
-        if " " in exe:
-            exe = f'"{exe}"'
-        return f"{exe} --background --python {primary}"
+        return ""
     if task.kind.value == "cad":
         # The model writes a parametric script; the harness runs it through
         # the engine, which provides the library, and the script exports

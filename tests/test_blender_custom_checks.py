@@ -1,6 +1,5 @@
 """Blender custom checks: real .blend stats drive camera/light/city verdicts."""
 
-import sys
 from types import SimpleNamespace
 
 from lm_optimizer.services import blend_inspect, blender_render, sandbox_runner
@@ -22,15 +21,6 @@ _NAMES = (
 )
 
 
-def _script():
-    return (
-        "from pathlib import Path\n"
-        "Path('scene.blend').write_bytes(b'BLENDER' + b'0' * 200000)\n"
-        "Path('frames').mkdir(exist_ok=True)\n"
-        "Path('frames/frame_0001.png').write_bytes(b'png')\n"
-    )
-
-
 def _run(monkeypatch, tmp_path, stats):
     task = SandboxTask(
         id="blender_city",
@@ -40,17 +30,13 @@ def _run(monkeypatch, tmp_path, stats):
         checks=[SandboxCheck(n, "custom", None, weight=1.0) for n in _NAMES],
         max_repair_attempts=0,
         timeout_s=20,
-        artifacts=("build_scene.py",),
+        artifacts=("scene.blend",),
     )
     workdir = tmp_path / "wd"
     runner = sandbox_runner.SandboxRunner(
         task=task,
-        policy=SandboxPolicy(workdir=workdir, allowed_executables=("python",)),
+        policy=SandboxPolicy(workdir=workdir),
         workdir=workdir,
-        command=f'"{sys.executable}" build_scene.py',
-        # The script backend is chosen explicitly: the default MCP backend
-        # would talk to whatever Blender happens to be open (or refuse).
-        blender_mode="script",
     )
     monkeypatch.setattr(blend_inspect, "inspect_blend", lambda path: stats)
     monkeypatch.setattr(
@@ -60,17 +46,13 @@ def _run(monkeypatch, tmp_path, stats):
             False, workdir / "harness_preview.png", "", 0.0, "test: no render"
         ),
     )
-    captured = {}
-
-    def fake_score(*args, **kwargs):
-        captured.update(kwargs)
-        from lm_optimizer.services.sandbox_lab import AttemptEvaluation
-
-        return AttemptEvaluation(score=1.0, failing=[], critical=[])
-
-    monkeypatch.setattr(sandbox_runner, "evaluate_attempt", fake_score)
-    runner.run(lambda feedback: _script())
-    return captured["custom_results"]
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "scene.blend").write_bytes(b"BLENDER" + b"0" * 200000)
+    execution = sandbox_runner.ExecutionResult(
+        ok=True, exit_code=0, stdout="", stderr="", duration_s=0.0
+    )
+    # Validation is harness-side: it inspects the saved .blend, not model code.
+    return runner._blender_validation(execution)
 
 
 def test_city_scene_stats_produce_passing_custom_checks(monkeypatch, tmp_path):

@@ -297,19 +297,29 @@ def test_research_package_has_all_source_kinds():
     assert "cassette" in RESEARCH_PACKAGE["irrelevant_source"].lower()
 
 
-def test_blender_task_checks_all_spec_elements():
+def test_blender_task_is_scored_from_the_saved_scene():
     names = {c.name for c in SANDBOX_TASKS["blender_city"].checks}
     for required in (
+        "blend_has_camera",
+        "blend_has_light",
+        "blend_runs",
+        "blend_is_binary",
+        "city_mesh_count",
+        "city_height_variety",
+        "camera_frames_scene",
+        "harness_preview_content",
+    ):
+        assert required in names
+    # Source-text checks are gone: MCP-only, the .blend is the evidence.
+    for removed in (
         "has_camera",
         "has_light",
         "saves_blend",
+        "is_python_code",
+        "script_defines_scene",
         "no_render",
-        "blend_runs",
-        "city_mesh_count",
     ):
-        assert required in names
-    assert "has_keyframes" not in names
-    assert "renders" not in names
+        assert removed not in names
 
 
 # --- scoring ---
@@ -513,15 +523,17 @@ def test_minecraft_prompt_accepts_scene_variation():
     assert "floating skyblock" in varied
     assert build_minecraft_prompt("   ") == base
 
-def test_blender_city_task_is_blend_only_and_forbids_renders():
+def test_blender_city_task_is_scored_from_the_blend():
     task = SANDBOX_TASKS["blender_city"]
     names = {check.name for check in task.checks}
-    assert "no_render" in names
     assert "city_mesh_count" in names
+    assert "harness_preview_content" in names
+    # The city task itself asks for no render; the harness still renders once
+    # to prove the scene is not empty (validation, not a model deliverable).
     assert "preview_rendered" not in names
     assert "frames_rendered" not in names
-    assert "scene.blend" in task.artifacts
-    assert "preview.png" not in task.artifacts
+    assert task.artifacts == ("scene.blend",)
+    assert task.allowed_executables == ()
 
 
 def test_js_parses_flags_syntax_error():
@@ -562,9 +574,10 @@ def test_email_subject_rejects_reasoning_dump():
     assert any("has_subject" in c.name for c in critical)
 
 
-def test_blender_task_checks_python_syntax_before_running():
+def test_blender_task_has_no_source_text_checks():
     names = {check.name for check in SANDBOX_TASKS["blender_city"].checks}
-    assert "is_python_code" in names
+    assert "is_python_code" not in names
+    assert "saves_blend" not in names
 
 def test_research_synthesis_accepts_everyday_gap_wording():
     task = SANDBOX_TASKS["research_synthesis"]
@@ -742,32 +755,26 @@ def test_cad_variant_can_select_build123d():
     assert build_command_for(task) == "cad run model.py"
 
 
-def test_blender_backend_defaults_to_mcp_and_script_stays_optional():
-    from lm_optimizer.services.sandbox_lab import (
-        SCRIPT_ONLY_CHECKS,
-        blender_mode_refusal,
-        mcp_variant,
-    )
+def test_blender_is_mcp_only():
+    from lm_optimizer.services.sandbox_lab import mcp_task
 
     task = SANDBOX_TASKS["blender_city"]
-    assert task.blender_mode == "mcp"
-    # MCP is accepted and probed at run time; only unknown backends are refused.
-    assert blender_mode_refusal(task) is None
-    assert blender_mode_refusal(task, "mcp") is None
-    assert blender_mode_refusal(task, "script") is None
-    assert "Unknown Blender backend" in (blender_mode_refusal(task, "nope") or "")
-    # Non-Blender tasks are unaffected.
-    assert blender_mode_refusal(SANDBOX_TASKS["email_write"]) is None
+    # No backend switch exists: every Blender task is prepared for MCP.
+    assert not hasattr(task, "blender_mode")
+    assert not hasattr(task, "mcp_prompt")
+    assert task.allowed_executables == ()
+    assert "build_scene.py" not in task.artifacts
+    assert "scene.blend" in task.artifacts
 
-    mcp = mcp_variant(task)
-    assert mcp.blender_mode == "mcp"
-    assert "BLENDER MCP SESSION" in mcp.prompt
-    assert "build_scene.py" not in mcp.artifacts
-    assert "scene.blend" in mcp.artifacts
-    assert not ({c.name for c in mcp.checks} & SCRIPT_ONLY_CHECKS)
-    assert "blend_runs" in {c.name for c in mcp.checks}
+    prepared = mcp_task(task)
+    assert "BLENDER MCP SESSION" in prepared.prompt
+    assert "--- TASK ---" in prepared.prompt
+    assert prepared.max_repair_attempts == 0
+    assert prepared.artifacts == task.artifacts
 
-    script = mcp_variant(task, "script")
-    assert script.blender_mode == "script"
-    assert script.prompt == task.prompt
-    assert script.checks == task.checks
+    # The source-text checks are gone: the produced .blend is the evidence.
+    names = {c.name for c in prepared.checks}
+    assert "is_python_code" not in names
+    assert "script_defines_scene" not in names
+    assert "saves_blend" not in names
+    assert "blend_runs" in names and "city_mesh_count" in names

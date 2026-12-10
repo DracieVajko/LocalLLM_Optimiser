@@ -31,7 +31,6 @@ TASKS = (
     "company_website",
     "research_synthesis",
     "calendar_event",
-    "blender_city",
 )
 
 DESKTOP = Path.home() / "Desktop" / "frontier_bench"
@@ -146,7 +145,6 @@ No extra instructions, no follow-up messages.
 | `minecraft_world` | one HTML file in a ```html fence |
 | `company_website` | one HTML file |
 | `deep_research_report` | one HTML report |
-| `blender_city` | a Python script in a ```python fence |
 
 ## 2. Import the answer
 

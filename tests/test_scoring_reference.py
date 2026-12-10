@@ -206,7 +206,8 @@ def test_email_short_output_fails_word_checks(tmp_path):
 
 def test_blender_scoring_accepts_valid_artifacts():
     task = SANDBOX_TASKS["blender_city"]
-    files = {"build_scene.py": _read("blender_city", "build_scene.py")}
+    # MCP-only: the .blend is the artifact, no model Python is scored.
+    files = {}
     custom = {
         "blend_runs": (True, "exit=0"),
         "blend_is_binary": (True, "size=900000"),
@@ -229,7 +230,8 @@ def test_blender_scoring_accepts_valid_artifacts():
 
 def test_blender_scoring_vetoes_when_command_or_artifacts_fail():
     task = SANDBOX_TASKS["blender_city"]
-    files = {"build_scene.py": _read("blender_city", "build_scene.py")}
+    # MCP-only: the .blend is the artifact, no model Python is scored.
+    files = {}
     custom = {
         "blend_runs": (False, "exit=1"),
         "blend_is_binary": (False, "scene.blend not created"),

@@ -28,18 +28,14 @@ If the add-on is missing, it attempts to install it automatically via `uvx`.
 
 ## How the optimizer uses Blender
 
-There are two execution backends. **MCP is the default** and stays the default
-even when the bridge is unavailable; the run then reports
-`BACKEND_UNAVAILABLE` instead of silently falling back.
+There is exactly one execution backend: **MCP**. The model drives the live
+Blender session with JSON tool calls (`get_scene_info`, `execute_code`,
+`finish`). Every call, its arguments, the response, errors and durations are
+recorded in `mcp_calls.jsonl`; the harness snapshots `scene.blend` and renders
+`preview.png` through the same connection at the end.
 
-- **MCP (`blender_mode="mcp"`, default)**: the model drives the live Blender
-  session with JSON tool calls (`get_scene_info`, `execute_code`, `finish`).
-  Every call, its arguments, the response, errors and durations are recorded
-  in `mcp_calls.jsonl`; the harness snapshots `scene.blend` and renders
-  `preview.png` through the same connection at the end.
-- **Script (`blender_mode="script"`)**: the model writes `build_scene.py` and
-  the Blender CLI runs it headless (`blender --background --python`). Select it
-  globally, per task or per run; it is never chosen automatically.
+If the bridge is unavailable the run reports `BACKEND_UNAVAILABLE` instead of
+falling back to anything else. The model never writes or runs a Python script.
 
 The produced `.blend` is validated independently of the model's own report
 (`blend_inspect.py`): meshes, materials, collections, camera, light, height
@@ -48,7 +44,7 @@ variety, footprint, and whether the camera actually frames the scene
 one deterministic preview (fixed engine, samples, resolution, seed) and checks
 its pixels - a blank, flat or almost-entirely-background frame fails the task.
 Execution metrics (turns, tool calls, errors) and artifact quality are scored
-separately and are never combined across backends.
+separately.
 
 ## text-to-cad (recommended for real CAD)
 For manufacturable 3D models, use [text-to-cad](https://github.com/earthtojake/text-to-cad):

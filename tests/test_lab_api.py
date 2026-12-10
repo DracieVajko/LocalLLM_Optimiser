@@ -97,20 +97,29 @@ def test_lab_sandbox_run_validates_input(client):
     assert client.post("/api/lab/sandbox-run", json={"task": "company_website"}).status_code == 400
 
 
-def test_lab_sandbox_run_rejects_unknown_blender_backend(client):
+def test_lab_sandbox_run_ignores_a_legacy_blender_mode(client, monkeypatch):
+    """There is no backend switch: an old caller's field cannot select script."""
+    from lm_optimizer.api import routes
+
+    started = {}
+
+    def fake_task(*args, **kwargs):
+        started["called"] = True
+
+    monkeypatch.setattr(routes, "_run_sandbox_job", fake_task)
     response = client.post(
         "/api/lab/sandbox-run",
-        json={"task": "blender_city", "model": "m", "blender_mode": "nope"},
+        json={"task": "blender_city", "model": "m", "blender_mode": "script"},
     )
-    assert response.status_code == 400
-    assert "Unknown Blender backend" in response.json()["detail"]
+    assert response.status_code == 200
+    assert started["called"] is True
 
 
-def test_sandbox_tasks_expose_blender_mode(client):
+def test_sandbox_tasks_are_mcp_only(client):
     tasks = {t["id"]: t for t in client.get("/api/lab/sandbox-tasks").json()["tasks"]}
-    assert tasks["blender_city"]["blender_mode"] == "mcp"
-    assert tasks["blender_product"]["blender_mode"] == "mcp"
-    assert tasks["email_write"]["blender_mode"] == ""
+    assert "blender_mode" not in tasks["blender_city"]
+    assert tasks["blender_city"]["artifacts"] == ["scene.blend"]
+    assert tasks["blender_product"]["artifacts"] == ["scene.blend", "preview.png"]
 
 
 def test_lab_sandbox_unknown_job(client):

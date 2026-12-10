@@ -3487,7 +3487,6 @@ def lab_sandbox_tasks() -> dict[str, Any]:
                 "timeout_s": task.timeout_s,
                 "network_allowed": task.network_allowed,
                 "artifacts": list(task.artifacts),
-                "blender_mode": getattr(task, "blender_mode", ""),
             }
             for task in SANDBOX_TASKS.values()
         ]
@@ -3947,18 +3946,10 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     max_output_tokens = _parse_max_output_tokens(payload)
 
-    blender_mode = str(payload.get("blender_mode") or "")
-
     cad_engine = str(payload.get("cad_engine") or "")
 
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
-
-    from lm_optimizer.services.sandbox_lab import blender_mode_refusal
-
-    backend_refusal = blender_mode_refusal(SANDBOX_TASKS[task_id], blender_mode)
-    if backend_refusal:
-        raise HTTPException(status_code=400, detail=backend_refusal)
 
     if not model:
         raise HTTPException(status_code=400, detail="model is required")
@@ -3968,12 +3959,12 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
     _sandbox_jobs[job_id] = {
         "status": "pending", "result": None, "error": None, "reasoning": reasoning,
         "min_speed": min_speed, "max_output_tokens": max_output_tokens,
-        "blender_mode": blender_mode, "cad_engine": cad_engine,
+        "cad_engine": cad_engine,
     }
 
     background.add_task(
         _run_sandbox_job, job_id, task_id, model, reasoning, min_speed,
-        max_output_tokens, blender_mode, cad_engine,
+        max_output_tokens, cad_engine,
     )
 
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
@@ -3993,7 +3984,7 @@ def lab_sandbox_status(job_id: str) -> dict[str, Any]:
 
 async def _run_sandbox_job(
     job_id: str, task_id: str, model: str, reasoning: str = "off",
-    min_speed: float = 1.0, max_output_tokens: int = 0, blender_mode: str = "",
+    min_speed: float = 1.0, max_output_tokens: int = 0,
     cad_engine: str = "",
 ) -> None:
     """Background worker: run the sandbox task with the repair loop."""
@@ -4020,18 +4011,11 @@ async def _run_sandbox_job(
 
         definition = with_output_cap(definition, max_output_tokens)
     from lm_optimizer.services.sandbox_lab import (
-        blender_mode_refusal,
         cad_variant,
-        mcp_variant,
+        mcp_task,
     )
 
-    refusal = blender_mode_refusal(definition, blender_mode)
-    if refusal:
-        _sandbox_jobs[job_id] = {
-            "status": "failed", "result": None, "error": refusal,
-        }
-        return
-    definition = mcp_variant(definition, blender_mode)
+    definition = mcp_task(definition)
     definition = cad_variant(definition, cad_engine)
     temperature = (
         0.7
@@ -4060,10 +4044,8 @@ async def _run_sandbox_job(
         task=definition,
         policy=policy,
         workdir=workdir,
-        # Script mode executes the model's Python through the Blender CLI;
-        # MCP mode returns no command and drives the live session instead.
+        # Blender returns no command: the live MCP session is the only backend.
         command=build_command_for(definition),
-        blender_mode=blender_mode or definition.blender_mode,
         model=model,
     )
 
@@ -4183,10 +4165,7 @@ async def _run_sandbox_job(
             settings_from_reasoning as _settings_from_reasoning,
         )
 
-        execution_backend = ""
-        if definition.kind.value == "blender":
-            chosen = (blender_mode or definition.blender_mode or "mcp").strip().lower()
-            execution_backend = "script" if chosen == "script" else "mcp"
+        execution_backend = "mcp" if definition.kind.value == "blender" else ""
 
         settings = _settings_from_reasoning(
             reasoning,

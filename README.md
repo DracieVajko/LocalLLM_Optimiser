@@ -469,11 +469,11 @@ What the checks look at:
 * **Blender** - the `.blend` is validated independently of the model's own
   report: mesh/material/collection counts, camera framing (`world_to_camera_view`
   over the mesh bounds), and a deterministic harness render whose pixels are
-  measured (blank, flat or almost-all-background frames fail). MCP is the
-  default backend; the script backend is selectable per run.
+  measured (blank, flat or almost-all-background frames fail). Blender runs
+  through MCP only; there is no Python-script backend.
 
-Without Blender installed, the Blender task fails with an explicit
-"blender executable not found" - that is the honest answer, not a silent 0.
+Without a running Blender MCP bridge, a Blender task reports
+`BACKEND_UNAVAILABLE` - it never silently falls back to Python.
 
 The task definitions live in
 [`lm_optimizer/services/sandbox_lab.py`](lm_optimizer/services/sandbox_lab.py);
@@ -511,21 +511,19 @@ copy-paste workflow for an external AI is still documented in
 ## 13a. 3D and CAD
 
 What does the 3D modeling? **Blender** - this project does not ship a 3D engine
-of its own. The sandbox drives a live Blender session over MCP, or runs the
-model's Python through the Blender CLI, and the CAD tasks are validated from
-the STL geometry itself.
+of its own. The sandbox drives a live Blender session over MCP; the CAD tasks
+are validated from the STL geometry itself.
 
-### Blender backends (`blender_city`, `blender_product`)
+### Blender backend (`blender_city`, `blender_product`)
 
-| Backend | What runs | When to use it |
-|---|---|---|
-| **MCP (default)** | The model issues JSON tool calls (`get_scene_info`, `execute_code`, `finish`) into a live Blender session through the Blender MCP add-on; the harness saves `scene.blend` and renders `preview.png` through the same connection | Interactive Blender, real scene inspection, the closest thing to an agent using Blender |
-| **Script** | The model writes `build_scene.py`; the Blender CLI executes it headless | No live Blender needed (only the executable) |
+Blender has exactly one backend: **MCP**. The model issues JSON tool calls
+(`get_scene_info`, `execute_code`, `finish`) into a live Blender session through
+the Blender MCP add-on; the harness saves `scene.blend` and renders
+`preview.png` through the same connection. The model never writes a
+`build_scene.py` file, and nothing is executed headless.
 
-The backend is selectable globally, per task and per run (`--blender-mode`,
-the Web UI selector, or the `blender_mode` API field). MCP stays the default
-even when the bridge is unavailable: the run is then reported as
-`BACKEND_UNAVAILABLE`, never silently re-run as Python.
+If the bridge is unavailable the run is reported as `BACKEND_UNAVAILABLE`; it
+is never silently re-run as Python.
 
 Every MCP session is logged (`mcp_calls.jsonl`: tool, arguments size, response
 size, error, duration, harness flag), starts from an empty scene, and gets the

@@ -111,12 +111,13 @@ auto-orbit prompt and is **not** comparable with current runs.
 | `minecraft_world` (historical) | **1.0** | yes | [index.html](../../benchmarks/deepseek_agent/minecraft_world/index.html) |
 | `company_website` | **1.0** | yes | [index.html](../../benchmarks/deepseek_agent/company_website/index.html) |
 | `email_write` | **1.0** | yes | [email.txt](../../benchmarks/deepseek_agent/email_write/email.txt) |
-| `blender_city` | **1.0** | yes | [build_scene.py](../../benchmarks/deepseek_agent/blender_city/build_scene.py) |
+| `blender_city` (historical, script backend) | **1.0** | yes | [build_scene.py](../../benchmarks/deepseek_agent/blender_city/build_scene.py) |
 
 Full table: [frontier_comparison.md](frontier_comparison.md).
 
-The Blender artifact builds the full 12x12 city grid and saves `scene.blend`
-with no renders; the file is opened in background Blender and structurally
+The Blender row is historical: it was produced under the removed Python-script
+backend. Blender is now MCP-only, so that score is not comparable with current
+runs. The `.blend` it produced was opened in background Blender and structurally
 validated (60+ meshes, height variety, footprint, camera, light).
 
 The Minecraft page was verified in a real browser: Three.js loaded, the canvas

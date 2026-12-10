@@ -40,12 +40,12 @@ def test_clean_output_keeps_plain_text() -> None:
 def test_import_output_writes_expected_artifact(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(compare, "PROVIDERS_DIR", tmp_path)
     answer = tmp_path / "answer.md"
-    answer.write_text("```python\nprint('hi')\n```", encoding="utf-8")
+    answer.write_text("Subject: hi\n\nBody.\n", encoding="utf-8")
 
-    written = compare.import_output("ChatGPT", "blender_city", answer, False)
+    written = compare.import_output("ChatGPT", "email_write", answer, False)
 
-    assert written == tmp_path / "ChatGPT" / "blender_city" / "build_scene.py"
-    assert written.read_text(encoding="utf-8") == "print('hi')\n"
+    assert written == tmp_path / "ChatGPT" / "email_write" / "email.txt"
+    assert written.read_text(encoding="utf-8") == "Subject: hi\n\nBody.\n"
 
 
 def test_import_output_requires_input(monkeypatch, tmp_path: Path) -> None:

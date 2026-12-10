@@ -93,24 +93,6 @@ def effective_max_output_tokens(task: "SandboxTask", override: int | None = None
     return int(task.max_output_tokens)
 
 
-def blender_mode_refusal(task: "SandboxTask", mode: str = "") -> str | None:
-    """Reject an unknown Blender backend before the run starts.
-
-    ``mcp`` (the default) needs a live BlenderMCP connection; that is checked
-    at run time by the runner, which reports ``BACKEND_UNAVAILABLE`` instead of
-    silently falling back to Python. ``script`` runs the model's Python with
-    the Blender CLI. Anything else is a caller mistake and is refused here.
-    """
-    if task.kind.value != "blender":
-        return None
-    chosen = (mode or getattr(task, "blender_mode", "") or "mcp").strip().lower()
-    if chosen in ("mcp", "script"):
-        return None
-    return (
-        f"Unknown Blender backend {chosen!r}. Use 'mcp' (default) or 'script'."
-    )
-
-
 def with_output_cap(task: "SandboxTask", override: int | None = None) -> "SandboxTask":
     """Return the task with its effective output budget applied."""
     cap = effective_max_output_tokens(task, override)
@@ -130,16 +112,11 @@ class SandboxTask:
     checks: list[SandboxCheck] = field(default_factory=list)
     max_repair_attempts: int = 2
     timeout_s: float = 300.0
-    #: Blender only: "mcp" (agentic tool loop, the default) or "script"
-    #: (the CLI runs the model's Python). Empty for every other task kind.
-    blender_mode: str = ""
     #: CAD only: "build123d" (default; `cad run model.py`) or "sculta"
     #: (the pure-Rust engine: `sculta eval ... part.sculta`).
     cad_engine: str = ""
     #: CAD only: prompt used by the Sculta engine. Falls back to ``prompt``.
     sculta_prompt: str = ""
-    #: Blender only: prompt used by the MCP backend. Falls back to ``prompt``.
-    mcp_prompt: str = ""
     #: Blender only: maximum model/MCP turns in one session.
     mcp_max_turns: int = 20
     network_allowed: bool = False
@@ -243,47 +220,18 @@ Rules:
 """
 
 
-#: Checks that only make sense for a model-written Python script. The MCP
-#: backend is scored on the scene it actually produced, not on source text.
-SCRIPT_ONLY_CHECKS = frozenset(
-    {
-        "script_defines_scene",
-        "has_buildings",
-        "has_streets",
-        "has_park",
-        "has_river",
-        "has_camera",
-        "has_light",
-        "is_python_code",
-        "saves_blend",
-        "no_render",
-    }
-)
+def mcp_task(task: "SandboxTask") -> "SandboxTask":
+    """Return a Blender task prepared for the live BlenderMCP session.
 
-
-def mcp_variant(task: "SandboxTask", mode: str = "") -> "SandboxTask":
-    """Return the task configured for the requested Blender backend.
-
-    ``script`` keeps the original prompt and checks. ``mcp`` prepends the MCP
-    protocol, swaps in the MCP task prompt when one is defined and drops the
-    checks that only inspect the model's Python source.
+    Blender has exactly one backend: the MCP tool loop. The protocol is
+    prepended here so the task body stays a plain prompt.
     """
     if task.kind.value != "blender":
         return task
-    chosen = (mode or task.blender_mode or "mcp").strip().lower()
-    if chosen == "script":
-        return replace(task, blender_mode="script")
-    body = task.mcp_prompt or task.prompt
-    prompt = MCP_SYSTEM_SPEC + "\n\n--- TASK ---\n\n" + body
-    checks = [check for check in task.checks if check.name not in SCRIPT_ONLY_CHECKS]
-    artifacts = tuple(a for a in task.artifacts if a != "build_scene.py")
     return replace(
         task,
-        prompt=prompt,
-        checks=checks,
-        artifacts=artifacts,
-        blender_mode="mcp",
-        # The MCP session itself iterates (inspect -> build -> fix), so the
+        prompt=MCP_SYSTEM_SPEC + "\n\n--- TASK ---\n\n" + task.prompt,
+        # The MCP session itself iterates (inspect -> build -> fix), so a
         # script repair loop is not run on top of it.
         max_repair_attempts=0,
     )
@@ -780,48 +728,12 @@ PRODUCT_VISUALIZATION_MCP_PROMPT = (
     "properly modeled product."
 )
 
-PRODUCT_VISUALIZATION_PROMPT = (
-    "BLENDER BENCHMARK - PRODUCT VISUALIZATION\n\n"
-    "Create a professional product visualization of a premium compact "
-    "wireless desktop speaker in Blender. It must look like a real commercial "
-    "product, not a pile of primitives.\n\n"
-    "DIMENSIONS: enclosure 180 x 80 x 55 mm with realistic rounded edges; "
-    "front grille; two visible circular drivers; top control buttons; rear "
-    "USB-C port; four rubber feet underneath.\n\n"
-    "GEOMETRY: coherent industrial design, one clean enclosure body, separate "
-    "drivers/grille/controls/feet, controlled bevels, no intersecting surfaces "
-    "or visible gaps, corrected shading. The grille may be real geometry or a "
-    "convincing procedural perforation.\n\n"
-    "MATERIALS: graphite anodized aluminium enclosure, black textile grille, "
-    "slightly reflective driver membranes, rubber feet, subtle metal details. "
-    "Procedural textures only - no downloads. Realistic roughness/metallic.\n\n"
-    "LIGHTING: three-point product lighting (large soft key, controlled fill, "
-    "rim light), soft ground contact shadow, neutral studio environment.\n\n"
-    "CAMERA: three-quarter front view, 70-85 mm equivalent, product fills "
-    "about 70% of the frame. Optional secondary top-detail camera.\n\n"
-    "RENDER: 1600 x 1200 into preview.png (Cycles if available, otherwise "
-    "Eevee), antialiasing and denoising, AgX/Filmic, neutral background.\n\n"
-    "QUALITY CONTROL: inspect the scene for missing components, verify "
-    "material assignments, render a preview, inspect the actual image, fix "
-    "visible defects and render the final result.\n\n"
-    "DELIVER: build_scene.py (the Blender Python script), scene.blend and "
-    "preview.png. Use meaningful object names and organize objects into "
-    "collections.\n\n"
-    "Do not substitute a decorated cube for a properly modeled product. "
-    "Output only the Python script that Blender runs."
-)
-
 BLENDER_PRODUCT_TASK = SandboxTask(
     id="blender_product",
     kind=SandboxTaskKind.BLENDER,
     title="Blender: product visualization (wireless speaker)",
-    prompt=PRODUCT_VISUALIZATION_PROMPT,
-    mcp_prompt=PRODUCT_VISUALIZATION_MCP_PROMPT,
-    blender_mode="mcp",
+    prompt=PRODUCT_VISUALIZATION_MCP_PROMPT,
     checks=[
-        SandboxCheck("script_defines_scene", "regex", r"(import\s+bpy|bpy\.)", weight=2.0, critical=True),
-        SandboxCheck("saves_blend", "regex", r"save_as_mainfile", weight=1.0, critical=True),
-        SandboxCheck("is_python_code", "custom", None, weight=2.0, critical=True),
         SandboxCheck("blend_runs", "custom", None, weight=2.0, critical=True),
         SandboxCheck("blend_is_binary", "custom", None, weight=2.0, critical=True),
         SandboxCheck("blend_min_size", "custom", None, weight=1.0, critical=True),
@@ -834,12 +746,12 @@ BLENDER_PRODUCT_TASK = SandboxTask(
         # An empty/flat frame is a failed deliverable, not a scored extra.
         SandboxCheck("harness_preview_content", "custom", None, weight=2.0, critical=True),
     ],
-    max_repair_attempts=1,
+    max_repair_attempts=0,
     timeout_s=900.0,
     max_output_tokens=8192,
     network_allowed=False,
-    allowed_executables=("blender",),
-    artifacts=("build_scene.py", "scene.blend", "preview.png"),
+    allowed_executables=(),
+    artifacts=("scene.blend", "preview.png"),
 )
 
 # --- 13.4 CAD: precision mechanical part -----------------------------------
@@ -1344,87 +1256,8 @@ BLENDER_CITY_TASK = SandboxTask(
     id="blender_city",
     kind=SandboxTaskKind.BLENDER,
     title="Dense low-poly city from a map excerpt",
-    prompt=(
-        "Target environment: Blender 5.3, the `bpy` Python API, run headless as\n"
-        "`blender --background --python build_scene.py`. Blender 5.x notes that\n"
-        "matter here: `bpy.context.scene.collection` is read-only, so create a\n"
-        "new collection and link it; the camera op is\n"
-        "`bpy.ops.object.camera_add`, the light op `bpy.ops.object.light_add`,\n"
-        "and saving is `bpy.ops.wm.save_as_mainfile(filepath='scene.blend')`.\n"
-        "Do NOT use pre-5.x idioms (e.g. assigning `scene.collection.name`).\n\n"
-        "Working skeleton (verified on Blender 5.3 - extend it, do not replace\n"
-        "the collection handling):\n"
-        "```python\n"
-        "import bpy\n"
-        "for o in list(bpy.data.objects):\n"
-        "    bpy.data.objects.remove(o, do_unlink=True)\n"
-        "root = bpy.data.collections.new('City')\n"
-        "bpy.context.scene.collection.children.link(root)\n"
-        "def cube(name, loc, scale, coll):\n"
-        "    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)\n"
-        "    ob = bpy.context.object\n"
-        "    ob.name = name\n"
-        "    ob.scale = scale\n"
-        "    for c in list(ob.users_collection):\n"
-        "        c.objects.unlink(ob)\n"
-        "    coll.objects.link(ob)\n"
-        "    return ob\n"
-        "bpy.ops.object.camera_add(location=(30, -30, 25))\n"
-        "bpy.context.scene.camera = bpy.context.object\n"
-        "bpy.ops.object.light_add(type='SUN', location=(10, 10, 30))\n"
-        "bpy.ops.wm.save_as_mainfile(filepath='scene.blend')\n"
-        "```\n\n"
-        "Build a dense low-poly city in Blender from the map excerpt below. "
-        "Each character is one 4 m cell and the grid is 12 x 12 cells.\n\n"
-        "MAP (rows top to bottom):\n"
-        + CITY_MAP_LAYOUT
-        + "\n\n"
-        "Legend: '#' is a city block that must contain 2-4 separate buildings, "
-        "'.' is a street (keep it clear of buildings, 2 cells wide), '~' is a "
-        "river running across the city, 'P' is a park with trees.\n\n"
-        "Requirements:\n"
-        "- Build the entire grid, not a subset: at least 60 buildings total, "
-        "spread over every '#' block.\n"
-        "- Vary the heights: ordinary buildings 2-8 floors, at least 3 landmark "
-        "towers of 20 m or more, so the skyline is not flat.\n"
-        "- The park needs at least 4 trees (trunk plus foliage).\n"
-        "- The river must be a separate flat mesh, not a hole in the ground.\n"
-        "- One ground plane under everything, streets visible as lighter strips.\n"
-        "- A sun light and one camera framing the city from above at an angle.\n"
-        "- Give the scene and the main collections clear names.\n"
-        "- Save the scene as scene.blend. Do NOT render anything: no "
-        "preview.png, no frames directory, no images of any kind, and do not "
-        "call bpy.ops.render.\n\n"
-        "Blender API reference (use EXACTLY these calls, do not invent "
-        "new ones):\n"
-        "- Add a mesh: bpy.ops.mesh.primitive_cube_add(size=1, location=(x,y,z))\n"
-        "- Add a plane: bpy.ops.mesh.primitive_plane_add(size=N, location=(x,y,z))\n"
-        "- Add a cylinder: bpy.ops.mesh.primitive_cylinder_add(radius=R, depth=D, location=(x,y,z))\n"
-        "- Add a camera: bpy.ops.object.camera_add(location=(x,y,z))\n"
-        "- Add a sun light: bpy.ops.object.light_add(type='SUN', location=(x,y,z))\n"
-        "- Select all: bpy.ops.object.select_all(action='SELECT')\n"
-        "- Delete selected: bpy.ops.object.delete()\n"
-        "- Save: bpy.ops.wm.save_as_mainfile(filepath='scene.blend')\n"
-        "- Set object name: obj.name = 'Name'\n"
-        "- Link to collection: bpy.context.scene.collection.children.link(collection)\n"
-        "- Create collection: bpy.data.collections.new('Name')\n\n"
-        "Output ONLY the complete Python script in a markdown code fence "
-        "starting with ```python and ending with ```. Do not include any other "
-        "text."
-    ),
-    mcp_prompt=BLENDER_CITY_MCP_PROMPT,
-    blender_mode="mcp",
+    prompt=BLENDER_CITY_MCP_PROMPT,
     checks=[
-        SandboxCheck("script_defines_scene", "regex", r"(bpy\.ops\.mesh|primitive_cube|primitive_plane)", weight=2.0, critical=True),
-        SandboxCheck("has_buildings", "regex", r"(building|tower|block)", weight=1.5),
-        SandboxCheck("has_streets", "regex", r"(street|road|avenue)", weight=1.0),
-        SandboxCheck("has_park", "regex", r"(park|tree|foliage)", weight=1.0),
-        SandboxCheck("has_river", "regex", r"(river|water)", weight=1.0),
-        SandboxCheck("has_camera", "regex", r"(Camera|camera)", weight=1.0),
-        SandboxCheck("has_light", "regex", r"(Light|SUN|sun)", weight=1.0),
-        SandboxCheck("is_python_code", "custom", None, weight=2.0, critical=True),
-        SandboxCheck("saves_blend", "regex", r"save_as_mainfile", weight=1.0, critical=True),
-        SandboxCheck("no_render", "regex", r"bpy\.ops\.render", weight=1.5, negate=True, critical=True),
         SandboxCheck("blend_runs", "custom", None, weight=1.0, critical=True),
         SandboxCheck("blend_is_binary", "custom", None, weight=2.0, critical=True),
         SandboxCheck("blend_min_size", "custom", None, weight=1.0, critical=True),
@@ -1441,12 +1274,12 @@ BLENDER_CITY_TASK = SandboxTask(
         # frame fails the task rather than earning "preview OK".
         SandboxCheck("harness_preview_content", "custom", None, weight=1.5, critical=True),
     ],
-    max_repair_attempts=1,
+    max_repair_attempts=0,
     timeout_s=600.0,
     max_output_tokens=4096,
     network_allowed=False,
-    allowed_executables=("blender",),
-    artifacts=("build_scene.py", "scene.blend"),
+    allowed_executables=(),
+    artifacts=("scene.blend",),
 )
 
 

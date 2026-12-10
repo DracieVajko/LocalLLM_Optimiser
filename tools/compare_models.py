@@ -5,7 +5,7 @@ Local model artifacts can live in results/compare/local/<model>/<task>/.
 
 Usage:
     python tools/compare_models.py --tasks all
-    python tools/compare_models.py --tasks minecraft_world,blender_city
+    python tools/compare_models.py --tasks minecraft_world,company_website
 """
 
 from __future__ import annotations
@@ -14,9 +14,7 @@ import argparse
 import csv
 import html
 import json
-import os
 import re
-import shutil
 import subprocess
 import sys
 from dataclasses import replace
@@ -27,7 +25,6 @@ from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, SandboxPolicy
 from lm_optimizer.services.sandbox_runner import SandboxRunner, build_command_for
 
 TASKS = {
-    "blender_city": "build_scene.py",
     "deep_research_report": "index.html",
     "email_write": "email.txt",
     "minecraft_world": "index.html",
@@ -44,21 +41,6 @@ OUT = ROOT / "results" / "compare"
 
 def _slug(name: str) -> str:
     return "".join(c if c.isalnum() else "_" for c in name)[:60] or "provider"
-
-
-def _ensure_blender() -> None:
-    if shutil.which("blender"):
-        return
-    candidates = [
-        Path(r"C:\Program Files\Blender Foundation\Blender 5.3"),
-        Path(r"C:\Program Files\Blender Foundation\Blender 5.2"),
-        Path(r"C:\Program Files\Blender Foundation\Blender 5.1"),
-    ]
-    for directory in candidates:
-        exe = directory / "blender.exe"
-        if exe.exists():
-            os.environ["PATH"] = str(directory) + os.pathsep + os.environ["PATH"]
-            return
 
 
 FENCE_RE = re.compile(
@@ -234,10 +216,6 @@ def visual(row: dict) -> str | None:
     task = row["task"]
     workdir = Path(row["workdir"])
     provider = _slug(row["provider"])
-    if task == "blender_city":
-        # The city task deliberately renders nothing; the .blend path is the
-        # artifact and the gallery prints it instead of a placeholder image.
-        return None
     if task in HTML_TASKS:
         src = workdir / TASKS[task]
         if src.exists():
@@ -392,7 +370,6 @@ def main() -> int:
 
     OUT = Path(args.out)
     OUT.mkdir(parents=True, exist_ok=True)
-    _ensure_blender()
 
     if args.provider or args.task:
         if not args.provider or not args.task:

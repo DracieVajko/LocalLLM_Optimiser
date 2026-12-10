@@ -1203,11 +1203,9 @@ def _run_sandbox_one(
     threads: str | int | None = None,
     image: str = "",
     image_description: str = "",
-    blender: str = "",
     watchdog_priority: bool = False,
     min_speed: float = 1.0,
     max_output_tokens: int = 0,
-    blender_mode: str = "",
     cad_engine: str = "",
     definition_override: "SandboxTask | None" = None,
 ) -> dict:
@@ -1277,15 +1275,11 @@ def _run_sandbox_one(
 
         definition = with_output_cap(definition, max_output_tokens)
     from lm_optimizer.services.sandbox_lab import (
-        blender_mode_refusal,
         cad_variant,
-        mcp_variant,
+        mcp_task,
     )
 
-    refusal = blender_mode_refusal(definition, blender_mode)
-    if refusal:
-        raise ValueError(refusal)
-    definition = mcp_variant(definition, blender_mode)
+    definition = mcp_task(definition)
     definition = cad_variant(definition, cad_engine)
     if custom_prompt and task_id != "company_website" and not image_description:
         definition = _apply_custom_prompt(definition, custom_prompt)
@@ -1309,9 +1303,8 @@ def _run_sandbox_one(
         task=definition,
         policy=policy,
         workdir=workdir,
-        command=build_command_for(definition, blender_path=blender or None),
+        command=build_command_for(definition),
         model=model,
-        blender_mode=blender_mode or definition.blender_mode,
     )
     from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
     from lm_optimizer.services.sandbox_context import resolve_sandbox_load
@@ -1509,10 +1502,7 @@ def _run_sandbox_one(
         # served, and the requested load config stays explicitly unverified.
         payload["context_length"] = run_meta.get("context_length")
         payload["config_verification"] = run_meta["config_verification"]
-    execution_backend = ""
-    if definition.kind.value == "blender":
-        chosen = (blender_mode or definition.blender_mode or "mcp").strip().lower()
-        execution_backend = "script" if chosen == "script" else "mcp"
+    execution_backend = "mcp" if definition.kind.value == "blender" else ""
     settings = dict(run_meta.get("settings") or {})
     if run_meta.get("launch_command"):
         settings["launch_command"] = run_meta["launch_command"]
@@ -1573,11 +1563,6 @@ def sandbox(
         "--max-output-tokens",
         help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
     ),
-    blender_mode: str = typer.Option(
-        "",
-        "--blender-mode",
-        help="Blender execution backend: mcp (default) or script",
-    ),
     cad_engine: str = typer.Option(
         "",
         "--cad-engine",
@@ -1597,11 +1582,6 @@ def sandbox(
         "",
         "--image-description",
         help="Expected description of the image (used for scoring).",
-    ),
-    blender: str = typer.Option(
-        "",
-        "--blender",
-        help="Path to blender executable or its install dir (overrides auto-detect; env BLENDER_PATH/BLENDER_EXE also works).",
     ),
     watchdog_priority: bool = typer.Option(
         False,
@@ -1635,13 +1615,9 @@ def sandbox(
         threads=threads or None,
         image=image,
         image_description=image_description,
-        blender=blender,
         watchdog_priority=watchdog_priority,
         min_speed=min_speed,
         max_output_tokens=_output_override(max_output_tokens),
-
-        blender_mode=blender_mode,
-
         cad_engine=cad_engine,
     )
     except ValueError as exc:
@@ -2081,11 +2057,6 @@ def sandbox_all(
         "--max-output-tokens",
         help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
     ),
-    blender_mode: str = typer.Option(
-        "",
-        "--blender-mode",
-        help="Blender execution backend: mcp (default) or script",
-    ),
     cad_engine: str = typer.Option(
         "",
         "--cad-engine",
@@ -2125,9 +2096,6 @@ def sandbox_all(
                 context_length=context_length,
                 reasoning=reasoning,
                 max_output_tokens=_output_override(max_output_tokens),
-
-                blender_mode=blender_mode,
-
                 cad_engine=cad_engine,
             )
         except Exception as exc:  # noqa: BLE001
@@ -2176,11 +2144,6 @@ def sandbox_matrix(
         0,
         "--max-output-tokens",
         help="Raise the per-task output cap (thinking + answer); 0 = saved setting or task default",
-    ),
-    blender_mode: str = typer.Option(
-        "",
-        "--blender-mode",
-        help="Blender execution backend: mcp (default) or script",
     ),
     cad_engine: str = typer.Option(
         "",
@@ -2265,9 +2228,6 @@ def sandbox_matrix(
                         context_length=context_length,
                         reasoning=reasoning,
                         max_output_tokens=_output_override(max_output_tokens),
-
-                        blender_mode=blender_mode,
-
                         cad_engine=cad_engine,
                     )
                     entry.update(
@@ -2396,11 +2356,6 @@ def score_report(
     model: str = typer.Option(
         "external", "--model", help="Provider/model label recorded in results"
     ),
-    blender: str = typer.Option(
-        "",
-        "--blender",
-        help="Path to blender executable/dir (overrides auto-detect).",
-    ),
     min_speed: float = typer.Option(
         1.0, "--min-speed", help="Minimum expected tok/s for timeout calc (0 = use task default)"
     ),
@@ -2441,7 +2396,7 @@ def score_report(
         task=definition,
         policy=policy,
         workdir=workdir,
-        command=build_command_for(definition, blender_path=blender or None),
+        command=build_command_for(definition),
         model=model,
     )
     content = file.read_text(encoding="utf-8", errors="replace")

@@ -43,13 +43,6 @@ def export_tasks(out: Path, index: list[tuple[str, str]]) -> None:
             f"lm_optimizer/services/sandbox_lab.py SANDBOX_TASKS[{task_id!r}].prompt",
         )
         index.append((f"tasks/{task_id}.prompt.txt", f"{task_id} - default prompt"))
-        if task.mcp_prompt:
-            _write(
-                out / "tasks" / f"{task_id}.mcp_prompt.txt",
-                task.mcp_prompt,
-                f"SANDBOX_TASKS[{task_id!r}].mcp_prompt (body of the MCP variant)",
-            )
-            index.append((f"tasks/{task_id}.mcp_prompt.txt", f"{task_id} - MCP task body"))
         if task.sculta_prompt:
             _write(
                 out / "tasks" / f"{task_id}.sculta_prompt.txt",

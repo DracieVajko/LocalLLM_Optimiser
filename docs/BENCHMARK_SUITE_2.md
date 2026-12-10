@@ -183,16 +183,14 @@ Security: the MCP addon executes arbitrary Python with the user's rights. Run
 it in an isolated environment; the sandbox is crash isolation, not a security
 boundary.
 
-### 6.2 Interactive vs headless
+### 6.2 Execution model
 
-- **Interactive MCP**: the addon needs a GUI Blender (it refuses `-b`). The
-  harness starts its own GUI Blender with `tools/start_blender_mcp_owned.py`,
-  owns the process, and stops it afterwards.
-- **Headless script**: `blender --background --python build_scene.py` with no
-  MCP bridge. Same validation, no tool-call metrics.
-
-Report them as separate results (execution intelligence vs artifact quality)
-and never combine the scores across backends.
+Blender runs **only through MCP**. The add-on needs a GUI Blender (it refuses
+`-b`); the harness starts its own GUI Blender with
+`tools/start_blender_mcp_owned.py`, owns the process, and stops it afterwards.
+There is no headless `--python` backend: a model that cannot drive the live
+session is scored on what it actually built, and a missing bridge is reported
+as `BACKEND_UNAVAILABLE`, never retried as Python.
 
 ### 6.3 Task set (BL-01 ... BL-10)
 

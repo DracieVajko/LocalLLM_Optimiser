@@ -61,7 +61,7 @@ cd C:\Users\DracieVajko\Downloads\PC_Commands\AI\LM_Studio_Optimiser
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.EXE" --factory-startup --python tools\start_blender_mcp_owned.py
 unsloth run --model "unsloth/Qwen4-35B-A3B-GGUF" --api-only -p 8890 --disable-tools -c 16384
 $env:BACKEND="unsloth"; $env:UNSLOTH_BASE_URL="http://127.0.0.1:8890"
-python -m lm_optimizer.cli.main lab sandbox --task blender_product --blender-mode mcp --custom-prompt "Create a stylized low-poly windmill ..." --model "unsloth/Qwen4-35B-A3B-GGUF" --context 16384 --max-output-tokens 4096
+python -m lm_optimizer.cli.main lab sandbox --task blender_product --custom-prompt "Create a stylized low-poly windmill ..." --model "unsloth/Qwen4-35B-A3B-GGUF" --context 16384 --max-output-tokens 4096
 ```
 
 ## 2026-12-10 — Minecraft: creative brief + iterative mode
