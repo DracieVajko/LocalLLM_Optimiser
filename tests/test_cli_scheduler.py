@@ -1,6 +1,8 @@
 """CLI `schedule` sub-app (Task 4)."""
 import json
+import os
 
+import pytest
 from typer.testing import CliRunner
 
 from lm_optimizer.cli import scheduler as sched
@@ -46,6 +48,7 @@ def test_quiet(monkeypatch, tmp_path):
     assert state["quiet"]["enabled"] is True
     assert state["quiet"]["start"] == "23:00"
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows Startup folder is Windows-only")
 def test_startup_install_and_uninstall(monkeypatch, tmp_path):
     """Autostart is a Startup-folder entry; install writes it, uninstall removes it."""
     monkeypatch.setenv("APPDATA", str(tmp_path))
@@ -67,3 +70,11 @@ def test_startup_install_and_uninstall(monkeypatch, tmp_path):
     removed = cli.invoke(sched.scheduler_app, ["startup", "--uninstall"])
     assert removed.exit_code == 0
     assert not entry.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Only tests non-Windows platforms")
+def test_startup_install_rejected_on_non_windows():
+    """Autostart is a Windows feature; elsewhere the CLI says so instead of writing files."""
+    result = CliRunner().invoke(sched.scheduler_app, ["startup", "--install"])
+    assert result.exit_code == 1
+    assert "Autostart is automated on Windows only" in result.output
