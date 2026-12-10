@@ -151,3 +151,20 @@ def test_ensure_unloaded_is_true_without_a_server(tmp_path):
     client = um.UnslothManagedClient(api_key="k", log_dir=tmp_path)
     asyncio.run(client.connect())
     assert asyncio.run(client.ensure_unloaded("my/model")) is True
+
+
+def test_server_command_passes_the_native_reasoning_budget(monkeypatch):
+    """llama-server is the only backend with a native thinking cap."""
+    config = LoadConfiguration(context_length=8192)
+    plain = um.server_command("my/model", 8890, config)
+    assert "--reasoning-budget" not in plain
+
+    capped = um.server_command("my/model", 8890, config, reasoning_budget=512)
+    assert _flag(capped, "--reasoning-budget") == "512"
+
+    monkeypatch.setenv("UNSLOTH_REASONING_BUDGET", "256")
+    assert um.reasoning_budget_from_env() == 256
+    monkeypatch.setenv("UNSLOTH_REASONING_BUDGET", "not-a-number")
+    assert um.reasoning_budget_from_env() is None
+    monkeypatch.delenv("UNSLOTH_REASONING_BUDGET")
+    assert um.reasoning_budget_from_env() is None

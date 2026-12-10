@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added - native reasoning budget for the managed Unsloth server
+- `UNSLOTH_REASONING_BUDGET=<tokens>` adds `--reasoning-budget` to the managed `unsloth run` command, so llama-server enforces the thinking cap itself (-1 unlimited, 0 immediate end). It is opt-in because it is a launch flag for the whole loaded model. Verified against the bundled llama-server's `--help`; unit tests cover the command mapping and the env parsing.
+
 ### Added - benchmark maturity, repeated runs and one sampling decision
 - Each sandbox task reports a maturity status in `GET /api/lab/sandbox-tasks`: `verified` (ground truth checked), `calibrating` (real harness, few calibrated outputs) or `experimental` (known gaps, e.g. vision gold answers). Unknown tasks default to `experimental`; nothing is silently presented as verified.
 - `lab sandbox --repeat N` runs the same task N times and reports median, mean, spread, a bootstrap 95 % interval (only from 3+ scored runs) and the pass count, instead of one number from one run at non-zero temperature.

@@ -53,6 +53,12 @@ workflows: every task is a chat completion, and embeddings are not scored.
   continues the same analysis with a prefilled assistant turn and a fresh
   answer budget (at least 256 tokens), instead of retrying as a new user turn
   or dropping the generation.
+  With `unsloth-managed` there is also a **native** cap: set
+  `UNSLOTH_REASONING_BUDGET=<tokens>` and the managed `unsloth run` command
+  gets `--reasoning-budget <tokens>` (llama-server enforces it; `-1` is
+  unlimited, `0` ends thinking immediately). It is a launch flag, so it
+  applies to the whole loaded model, not one request. The bundled
+  llama-server advertises it (`--reasoning-budget`, `--reasoning-budget-message`).
 
 ### Why the handoff is a prefill
 

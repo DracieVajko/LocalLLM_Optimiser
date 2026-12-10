@@ -54,12 +54,20 @@ def _free_port(start: int = MANAGED_DEFAULT_PORT) -> int:
 
 
 def server_command(
-    model: str, port: int, config, cli: str = "unsloth"
+    model: str,
+    port: int,
+    config,
+    cli: str = "unsloth",
+    reasoning_budget: int | None = None,
 ) -> list[str]:
     """Build the ``unsloth run`` command for one load configuration.
 
     Only levers that reach llama-server are passed; GUI-only settings (KV
     quantization, threads) stay out, exactly like the LM Studio path.
+
+    ``reasoning_budget`` is llama-server's native thinking cap (tokens; -1 is
+    unlimited, 0 ends thinking immediately). It is the only backend where the
+    limit is enforced by the server instead of the client.
     """
     command = [
         cli,
@@ -81,7 +89,24 @@ def server_command(
         command += ["-ub", str(config.physical_batch_size)]
     if getattr(config, "flash_attention", None) is not None:
         command += ["-fa", "on" if config.flash_attention else "off"]
+    if reasoning_budget is not None:
+        command += ["--reasoning-budget", str(int(reasoning_budget))]
     return command
+
+
+def reasoning_budget_from_env() -> int | None:
+    """Native thinking cap from ``UNSLOTH_REASONING_BUDGET`` (None = unset).
+
+    An environment variable keeps this opt-in: the cap is a llama-server
+    launch flag, so it applies to the whole loaded model, not one request.
+    """
+    raw = (os.environ.get("UNSLOTH_REASONING_BUDGET") or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
 
 
 class UnslothManagedClient(UnslothClient):
@@ -184,7 +209,13 @@ class UnslothManagedClient(UnslothClient):
             await self.unload_model()
 
         port = _free_port()
-        command = server_command(model_id, port, load_config, cli=self.cli)
+        command = server_command(
+            model_id,
+            port,
+            load_config,
+            cli=self.cli,
+            reasoning_budget=reasoning_budget_from_env(),
+        )
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self._log_path = self.log_dir / f"unsloth-managed-{port}-{int(time.time())}.log"
         self._log_handle = self._log_path.open("w", encoding="utf-8", errors="replace")
