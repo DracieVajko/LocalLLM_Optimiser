@@ -1,31 +1,33 @@
-//! Native desktop window for the LocalLLM Optimiser Web UI.
+//! Desktop front-end for the LocalLLM Optimiser.
 //!
-//! The engine stays the Python package (one source of truth): this binary is
-//! a native Rust shell that starts the local web server when it is not already
-//! running and shows it in an embedded WebView window. Closing the window
-//! stops only the server this app started. The CLI remains a separate,
-//! optional interface - nothing here replaces it, and the Web UI keeps working
-//! in a normal browser.
+//! Two interchangeable front-ends over the same Python engine:
 //!
-//! Double-clicking the release exe opens the window with no console, no popup
-//! and no admin prompt. It looks for our server on ports 8080-8099, starts one
-//! on the first free port when none is running, and never shows a foreign
-//! program that happens to own a port.
+//! - **native** (default): a pure-Rust egui window (no WebView, no Chromium)
+//!   that talks to the local REST API and starts the server when needed.
+//! - **webui** (`--webui`, only when built with `--features webui`): the
+//!   wry/tao shell that embeds the Web UI.
+//!
+//! The Web UI itself stays fully usable in a normal browser either way. The
+//! engine stays the Python package (one source of truth); the CLI remains a
+//! separate, optional interface.
+//!
+//! Double-clicking the release exe opens the native window with no console,
+//! no popup and no admin prompt. It looks for our server on ports 8080-8099,
+//! starts one on the first free port when none is running, and never shows a
+//! foreign program that happens to own a port.
 
 // Release builds are GUI apps: no console window. Debug builds keep the
 // console so `--probe` can print.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod native;
+#[cfg(feature = "webui")]
+mod webui;
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
-
-use tao::dpi::LogicalSize;
-use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::WindowBuilder;
-use wry::WebViewBuilder;
 
 const HOST: &str = "127.0.0.1";
 const FIRST_PORT: u16 = 8080;
@@ -122,15 +124,6 @@ fn resolve_port() -> (Option<u16>, Option<Child>) {
     (None, None)
 }
 
-fn error_page(message: &str) -> String {
-    format!(
-        "data:text/html,<body style='font:15px system-ui;padding:2rem'>\
-         <h1>LocalLLM Optimiser</h1><p>{message}</p>\
-         <p>Start it with <code>python -m lm_optimizer.web_main</code> \
-         (optionally <code>WEB_UI_PORT=8090</code>) and reopen this window.</p>",
-    )
-}
-
 fn main() {
     // Headless self-check: which server owns which port?
     //   llm-optimiser-desktop --probe
@@ -144,37 +137,33 @@ fn main() {
         return;
     }
 
-    let (port, mut child) = resolve_port();
+    // The Web UI shell is optional; the native window is the default.
+    let webui = std::env::args().any(|arg| arg == "--webui");
 
-    let event_loop = EventLoopBuilder::new().build();
-    let window = WindowBuilder::new()
-        .with_title("LocalLLM Optimiser")
-        .with_inner_size(LogicalSize::new(1440.0, 900.0))
-        .build(&event_loop)
-        .expect("window");
+    let (port, child) = resolve_port();
 
-    let url = match port {
-        Some(port) => format!("http://{HOST}:{port}/"),
-        None => error_page("No free port in 8080-8099 and no running server found."),
-    };
-
-    let _webview = WebViewBuilder::new()
-        .with_url(url)
-        .build(&window)
-        .expect("webview");
-
-    event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } = event
+    if webui {
+        #[cfg(feature = "webui")]
         {
-            // Stop only the server this app started.
+            webui::run(port, child);
+            return;
+        }
+        #[cfg(not(feature = "webui"))]
+        {
+            let mut child = child;
             if let Some(server) = child.as_mut() {
                 let _ = server.kill();
             }
-            *control_flow = ControlFlow::Exit;
+            eprintln!(
+                "This build has no Web UI shell. Rebuild with --features webui, \
+                 or use the Web UI in your browser: {}",
+                port.map(|p| format!("http://{HOST}:{p}/"))
+                    .unwrap_or_else(|| "start the server first".into())
+            );
+            return;
         }
-    });
+    }
+    if let Err(error) = native::run(port, child) {
+        eprintln!("native UI failed: {error}");
+    }
 }
