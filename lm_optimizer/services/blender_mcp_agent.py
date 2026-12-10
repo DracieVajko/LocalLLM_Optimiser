@@ -368,6 +368,7 @@ _SCENE_SUMMARY_CODE = (
     "    'camera_visible': visible,\n"
     "    'empty_collections': sorted(c.name for c in bpy.data.collections if not c.all_objects),\n"
     "    'materials': len(bpy.data.materials),\n"
+    "    'mesh_names': sorted(o.name for o in meshes)[:20],\n"
     "}))\n"
 )
 
@@ -688,10 +689,16 @@ async def run_mcp_session(
                         )
                     )
                     objects = previous_scene.get("objects") or {}
+                    names = previous_scene.get("mesh_names") or []
+                    named = (
+                        f" Existing mesh names: {', '.join(names)}."
+                        if names
+                        else ""
+                    )
                     exchanges.append(
                         "[HARNESS] Blocked: this block deletes every object/mesh "
                         f"in the scene, and the scene already has {built_meshes} "
-                        f"mesh(es) you built ({objects}). It was NOT executed. "
+                        f"mesh(es) you built ({objects}).{named} It was NOT executed. "
                         "Add to or modify what exists; to replace one object, "
                         "remove that object by name and rebuild only it. Do not "
                         "clear collections, reset the scene or start over."
