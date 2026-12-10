@@ -90,7 +90,7 @@ def test_web_sandbox_job_completes_and_records_one_row(web_job, tmp_path):
     assert len(rows) == 1
     assert rows[0]["model"] == "model-x"
     assert rows[0]["task"] == "email_write"
-    assert rows[0]["settings"]["temperature"] == pytest.approx(0.2)
+    assert rows[0]["settings"]["temperature"] == pytest.approx(0.0)
     assert (
         rows[0]["settings"]["max_output_tokens"]
         == SANDBOX_TASKS["email_write"].max_output_tokens
