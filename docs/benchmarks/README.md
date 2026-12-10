@@ -47,6 +47,17 @@ The exact text lives in
 `python tools/export_all_prompts.py`; see
 [`prompts/system/minecraft_world_prompt.md`](../../prompts/system/minecraft_world_prompt.md).
 
+### Task maturity
+
+Not every task's number deserves the same trust. `GET /api/lab/sandbox-tasks`
+returns a `status` per task:
+
+| Status | Meaning |
+|---|---|
+| `verified` | Ground truth is checked and the checks are known to distinguish (email, calendar, language, chaos notes, research). |
+| `calibrating` | The harness is real but the task has not been calibrated over many model outputs (web, Minecraft, Blender, CAD, security review). |
+| `experimental` | The reference answer or scoring has known gaps - use it as a signal, not a ranking (vision tasks). |
+
 ### Score groups
 
 | Group | Weight | What belongs there |

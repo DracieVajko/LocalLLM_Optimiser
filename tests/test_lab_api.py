@@ -168,3 +168,10 @@ def test_min_speed_zero_means_task_default():
     from lm_optimizer.api.routes import _parse_min_speed
 
     assert _parse_min_speed({"min_speed": 0}) == 0
+
+
+def test_sandbox_tasks_report_maturity(client):
+    tasks = {t["id"]: t for t in client.get("/api/lab/sandbox-tasks").json()["tasks"]}
+    assert tasks["email_write"]["status"] == "verified"
+    assert tasks["minecraft_world"]["status"] == "calibrating"
+    assert tasks["vision_describe"]["status"] == "experimental"

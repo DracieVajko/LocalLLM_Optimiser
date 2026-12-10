@@ -805,3 +805,30 @@ def test_blender_is_mcp_only():
     assert "script_defines_scene" not in names
     assert "saves_blend" not in names
     assert "blend_runs" in names and "city_mesh_count" in names
+
+
+def test_sampling_temperature_is_one_decision_for_cli_and_api():
+    from lm_optimizer.services.sandbox_lab import CREATIVE_TASKS, sampling_temperature
+
+    assert sampling_temperature("minecraft_world") == 0.7
+    assert sampling_temperature("minecraft_iterate") == 0.7
+    assert sampling_temperature("company_website") == 0.7
+    # Exact-answer and JSON tool-call tasks stay deterministic.
+    assert sampling_temperature("email_write") == 0.0
+    assert sampling_temperature("blender_city") == 0.0
+    assert "blender_city" not in CREATIVE_TASKS
+
+
+def test_task_status_is_honest_per_task():
+    from lm_optimizer.services.sandbox_lab import (
+        SANDBOX_TASKS,
+        TaskStatus,
+        task_status,
+    )
+
+    assert task_status("email_write") is TaskStatus.VERIFIED
+    assert task_status("minecraft_world") is TaskStatus.CALIBRATING
+    assert task_status("vision_describe") is TaskStatus.EXPERIMENTAL
+    # Everything registered is classified - no silent default for a real task.
+    for task_id in SANDBOX_TASKS:
+        assert task_id in __import__("lm_optimizer.services.sandbox_lab", fromlist=["TASK_STATUS"]).TASK_STATUS, task_id

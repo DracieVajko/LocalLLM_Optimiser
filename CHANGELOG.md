@@ -4,7 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Added — Minecraft creative + iterative benchmark
+### Added - benchmark maturity, repeated runs and one sampling decision
+- Each sandbox task reports a maturity status in `GET /api/lab/sandbox-tasks`: `verified` (ground truth checked), `calibrating` (real harness, few calibrated outputs) or `experimental` (known gaps, e.g. vision gold answers). Unknown tasks default to `experimental`; nothing is silently presented as verified.
+- `lab sandbox --repeat N` runs the same task N times and reports median, mean, spread, a bootstrap 95 % interval (only from 3+ scored runs) and the pass count, instead of one number from one run at non-zero temperature.
+- One sampling decision for the CLI and the API (`sampling_temperature`): creative HTML tasks use 0.7, everything else 0.0. The API used 0.2 for non-creative tasks while the CLI used 0.0; Blender stays deterministic because its output is JSON tool calls.
+
+### Added - Minecraft creative + iterative benchmark
 - The Minecraft prompt is now a short creative brief (goal, Three.js CDN, atlas handshake, orbit/zoom, place/destroy). It no longer prescribes trees, a cabin, a palette, a HUD or any object count; the model designs the world.
 - New `minecraft_iterate` task and `lab sandbox-iterate` command: the creative world first, then natural follow-ups (animal, clouds/day-night/shadows, weather/ambient detail), scored after every step. `--start-from` improves an existing HTML file; `--instruction` replaces the default follow-ups.
 - Minecraft checks are grouped and scored as visual 50 %, functional 30 %, technical 20 % (`score_groups` in the result and history row). An unmeasurable group is dropped and the weights renormalise; critical failures still veto to 0.

@@ -1311,11 +1311,9 @@ def _run_sandbox_one(
     from lm_optimizer.services.sandbox_history import settings_from_reasoning
 
     run_meta: dict = {}
-    temperature = (
-        0.7
-        if task_id in ("company_website", "minecraft_world", "minecraft_iterate")
-        else 0.0
-    )
+    from lm_optimizer.services.sandbox_lab import sampling_temperature
+
+    temperature = sampling_temperature(task_id)
 
     async def _run_with_gate():
         client = _client()
@@ -1588,12 +1586,23 @@ def sandbox(
         "--watchdog-priority/--no-watchdog-priority",
         help="Priority mode: evict foreign models. Non-priority (default): yield to them.",
     ),
+    repeat: int = typer.Option(
+        1,
+        "--repeat",
+        min=1,
+        max=20,
+        help="Run the same task N times and report median, spread and a bootstrap 95% interval.",
+    ),
 ):
     """Run one sandbox task with the repair loop (P4).
 
     The model writes into an isolated workdir; the acceptance criteria are
     checked automatically; on failure the model receives the EVIDENCE (not
     the solution) and the remaining repair budget.
+
+    With --repeat N the same test runs N times: one run at non-zero
+    temperature proves nothing about a generative model, so the summary
+    reports the median with its spread and interval instead of a single number.
     """
     setup_logging()
     if scene and not custom_prompt:
@@ -1603,29 +1612,75 @@ def sandbox(
         from lm_optimizer.services.sandbox_lab import build_minecraft_prompt
 
         custom_prompt = build_minecraft_prompt(scene)
+
+    def _once() -> dict:
+        return _run_sandbox_one(
+            task,
+            model,
+            custom_prompt=custom_prompt,
+            context_length=context_length,
+            reasoning=reasoning,
+            origin=origin,
+            kv_quant=kv_quant or None,
+            threads=threads or None,
+            image=image,
+            image_description=image_description,
+            watchdog_priority=watchdog_priority,
+            min_speed=min_speed,
+            max_output_tokens=_output_override(max_output_tokens),
+            cad_engine=cad_engine,
+        )
+
     try:
-        payload = _run_sandbox_one(
-        task,
-        model,
-        custom_prompt=custom_prompt,
-        context_length=context_length,
-        reasoning=reasoning,
-        origin=origin,
-        kv_quant=kv_quant or None,
-        threads=threads or None,
-        image=image,
-        image_description=image_description,
-        watchdog_priority=watchdog_priority,
-        min_speed=min_speed,
-        max_output_tokens=_output_override(max_output_tokens),
-        cad_engine=cad_engine,
-    )
+        if repeat == 1:
+            payload = _once()
+            console.print(json.dumps(payload, indent=2, ensure_ascii=False))
+            clean = {k: v for k, v in payload.items() if k != "workdir"}
+            path = _write_json(f"sandbox-{task}.json", clean)
+            console.print(f"\nReport saved: {path}")
+            return
+        runs: list[dict] = []
+        for index in range(repeat):
+            console.print(f"\n[bold]Run {index + 1}/{repeat}[/bold]")
+            payload = _once()
+            runs.append(
+                {
+                    "run": index + 1,
+                    "final_score": payload.get("final_score"),
+                    "best_score": payload.get("best_score"),
+                    "final_success": payload.get("final_success"),
+                    "first_pass_success": payload.get("first_pass_success"),
+                    "repair_count": payload.get("repair_count"),
+                    "completion_tokens": payload.get("completion_tokens"),
+                    "generate_s": payload.get("generate_s"),
+                    "workdir": payload.get("workdir"),
+                }
+            )
+            console.print(
+                f"  final={payload.get('final_score')} best={payload.get('best_score')}"
+            )
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         sys.exit(2)
-    console.print(json.dumps(payload, indent=2, ensure_ascii=False))
-    clean = {k: v for k, v in payload.items() if k != "workdir"}
-    path = _write_json(f"sandbox-{task}.json", clean)
+
+    from lm_optimizer.benchmarks.scoring import summarize_epochs
+
+    scores = [run["final_score"] for run in runs if run["final_score"] is not None]
+    summary = summarize_epochs(scores, how="median")
+    summary["passes"] = sum(1 for run in runs if run["final_success"])
+    summary["runs"] = runs
+    console.print("\n[bold]Repeat summary[/bold]")
+    console.print(
+        f"  n={summary['n']} median={summary['score']} mean="
+        f"{None if summary['mean'] is None else round(summary['mean'], 4)} "
+        f"sd={round(summary['sd'] or 0, 4)} ci95={summary['ci95']} "
+        f"passes={summary['passes']}/{repeat}"
+    )
+    if summary["ci95"] is None:
+        console.print(
+            "[dim]fewer than 3 scored runs: no 95% interval is reported[/dim]"
+        )
+    path = _write_json(f"sandbox-{task}-repeat.json", summary)
     console.print(f"\nReport saved: {path}")
 
 

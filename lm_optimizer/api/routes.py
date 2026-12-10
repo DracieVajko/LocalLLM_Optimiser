@@ -3463,7 +3463,7 @@ def lab_duel_types() -> dict[str, Any]:
 def lab_sandbox_tasks() -> dict[str, Any]:
     """Sandbox task definitions with their acceptance criteria (P4)."""
 
-    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS
+    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, task_status
 
     return {
         "tasks": [
@@ -3471,6 +3471,9 @@ def lab_sandbox_tasks() -> dict[str, Any]:
                 "id": task.id,
                 "kind": task.kind.value,
                 "title": task.title,
+                # How much the score can be trusted: verified / calibrating /
+                # experimental (see TaskStatus).
+                "status": task_status(task.id).value,
                 "prompt": task.prompt,
                 "checks": [
                     {
@@ -4017,11 +4020,9 @@ async def _run_sandbox_job(
 
     definition = mcp_task(definition)
     definition = cad_variant(definition, cad_engine)
-    temperature = (
-        0.7
-        if task_id in ("company_website", "minecraft_world", "minecraft_iterate")
-        else 0.2
-    )
+    from lm_optimizer.services.sandbox_lab import sampling_temperature
+
+    temperature = sampling_temperature(task_id)
 
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
 

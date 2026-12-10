@@ -46,6 +46,57 @@ class SandboxTaskKind(str, Enum):
     CAD = "cad"  # parametric script; the harness runs it to produce the STL
 
 
+class TaskStatus(str, Enum):
+    """How much a task's score can be trusted (shown in the API and docs).
+
+    VERIFIED: ground truth is checked and the checks are known to distinguish.
+    CALIBRATING: the harness is real but the task has not been calibrated over
+    many model outputs.
+    EXPERIMENTAL: the reference answer or scoring has known gaps - use the
+    number as a signal, not a ranking.
+    """
+
+    VERIFIED = "verified"
+    CALIBRATING = "calibrating"
+    EXPERIMENTAL = "experimental"
+
+
+#: Honest maturity per task. Everything not listed is EXPERIMENTAL.
+TASK_STATUS: dict[str, TaskStatus] = {
+    # Exact, deterministic checks against known ground truth.
+    "email_write": TaskStatus.VERIFIED,
+    "calendar_event": TaskStatus.VERIFIED,
+    "language_puzzle": TaskStatus.VERIFIED,
+    "chaos_notes": TaskStatus.VERIFIED,
+    "research_synthesis": TaskStatus.VERIFIED,
+    # Real validators, but few calibrated model outputs.
+    "company_website": TaskStatus.CALIBRATING,
+    "security_code_review": TaskStatus.CALIBRATING,
+    "minecraft_world": TaskStatus.CALIBRATING,
+    "minecraft_iterate": TaskStatus.CALIBRATING,
+    "blender_city": TaskStatus.CALIBRATING,
+    "blender_product": TaskStatus.CALIBRATING,
+    "cad_mounting_plate": TaskStatus.CALIBRATING,
+    "cad_shovel_handle": TaskStatus.CALIBRATING,
+    "cad_text_plate": TaskStatus.CALIBRATING,
+    # Vision: image-dependent, gold answers not fully verified.
+    "vision_describe": TaskStatus.EXPERIMENTAL,
+    "vision_counting_coins": TaskStatus.EXPERIMENTAL,
+    "vision_data_budget_chart": TaskStatus.EXPERIMENTAL,
+    "vision_logic_penrose_triangle": TaskStatus.EXPERIMENTAL,
+    "vision_ocr_prescription": TaskStatus.EXPERIMENTAL,
+    "vision_objects_living_room": TaskStatus.EXPERIMENTAL,
+    "vision_dense_market_street": TaskStatus.EXPERIMENTAL,
+    "vision_dense_city_traffic": TaskStatus.EXPERIMENTAL,
+    "vision_ui_confluence_page": TaskStatus.EXPERIMENTAL,
+}
+
+
+def task_status(task_id: str) -> TaskStatus:
+    """Maturity of one task; unknown tasks are EXPERIMENTAL by default."""
+    return TASK_STATUS.get(task_id, TaskStatus.EXPERIMENTAL)
+
+
 @dataclass
 class SandboxCheck:
     """One acceptance criterion of a sandbox task.
@@ -91,6 +142,21 @@ def effective_max_output_tokens(task: "SandboxTask", override: int | None = None
     if override is not None and int(override) > 0:
         return min(int(override), MAX_OUTPUT_TOKENS_OVERRIDE)
     return int(task.max_output_tokens)
+
+
+#: Tasks where the artifact is a creative scene: sampling with temperature 0
+#: makes every model produce the same flat result, so they get a creative
+#: profile instead. Blender is NOT here: its output is JSON tool calls, where
+#: determinism matters more than variety.
+CREATIVE_TASKS = frozenset(
+    {"company_website", "minecraft_world", "minecraft_iterate"}
+)
+
+#: One place for the sampling decision, shared by the CLI and the API (they
+#: used to disagree: 0.7/0.0 in the CLI, 0.7/0.2 in the API).
+def sampling_temperature(task_id: str) -> float:
+    """Temperature for one sandbox task: creative artifacts get 0.7, else 0."""
+    return 0.7 if task_id in CREATIVE_TASKS else 0.0
 
 
 def with_output_cap(task: "SandboxTask", override: int | None = None) -> "SandboxTask":

@@ -81,3 +81,46 @@ def test_lab_mtp_config_requires_model(tmp_path):
     result = CliRunner().invoke(lab.app, ["mtp", "--config", str(cfg)])
     assert result.exit_code == 2
     assert "--model" in result.output
+
+
+def test_sandbox_repeat_reports_median_and_interval(monkeypatch, tmp_path):
+    """One run at non-zero temperature proves nothing: --repeat aggregates."""
+    from typer.testing import CliRunner
+
+    from lm_optimizer.cli import lab as lab_cli
+
+    scores = iter([0.5, 0.9, 1.0])
+    monkeypatch.setattr(
+        lab_cli,
+        "_run_sandbox_one",
+        lambda *a, **k: {
+            "final_score": next(scores),
+            "best_score": 1.0,
+            "final_success": True,
+            "first_pass_success": True,
+            "repair_count": 0,
+            "completion_tokens": 10,
+            "generate_s": 1.0,
+            "workdir": str(tmp_path),
+        },
+    )
+    written = {}
+
+    def fake_write(name, payload):
+        written[name] = payload
+        return tmp_path / name
+
+    monkeypatch.setattr(lab_cli, "_write_json", fake_write)
+
+    result = CliRunner().invoke(
+        lab_cli.app,
+        ["sandbox", "--task", "email_write", "--model", "m", "--repeat", "3"],
+    )
+
+    assert result.exit_code == 0, result.output
+    summary = written["sandbox-email_write-repeat.json"]
+    assert summary["n"] == 3
+    assert summary["score"] == 0.9  # median of 0.5, 0.9, 1.0
+    assert summary["ci95"] is not None
+    assert summary["passes"] == 3
+    assert [run["final_score"] for run in summary["runs"]] == [0.5, 0.9, 1.0]
