@@ -466,6 +466,9 @@ MINECRAFT_TECHNICAL_CONTRACT = (
     "side(1,2) chest top(2,2) planks(3,2) brick(4,2); furnace front(0,3) "
     "furnace side(1,3) furnace top(2,3) glass(3,3).\n"
     "- The camera must be able to orbit the island freely and zoom in and out.\n"
+    "  THREE.OrbitControls is NOT part of three.min.js: either import it as a "
+    "module (examples/jsm plus an importmap) or implement the orbit yourself "
+    "(pointer events update yaw/pitch, then camera.position is recomputed).\n"
     "- The player must be able to place blocks and destroy blocks.\n"
 )
 
@@ -598,10 +601,12 @@ MINECRAFT_WORLD_TASK = SandboxTask(
         SandboxCheck(
             "camera_aimed_at_island",
             "regex",
-            r"(lookAt\s*\([^)]*(0|centre|center|island|target))",
+            # OrbitControls aims through controls.target; a hand-written orbit
+            # aims with lookAt. Both point the camera at the island.
+            r"(lookAt\s*\(|controls\.target|orbit\.target|target\.set\()",
             weight=1.0,
             group="functional",
-            hint="Aim the camera at a point inside the island, for example (0, 0, 0).",
+            hint="Aim the camera at a point inside the island: call camera.lookAt on the island centre, or set the orbit target to it.",
         ),
         SandboxCheck("has_render_loop", "regex", r"(requestAnimationFrame\s*\(|function\s+animate\s*\()", weight=1.5, group="functional"),
         SandboxCheck(
@@ -2266,10 +2271,10 @@ def build_repair_feedback(
             "__MINECRAFT_ATLAS_URI__ as the atlas placeholder and never paste "
             "base64. The page needs a Three.js WebGL surface, a PerspectiveCamera "
             "aimed at the island, a requestAnimationFrame render loop, and an "
-            "orbitable camera (OrbitControls with controls.update(), or camera "
-            "position updated from pointer movement) so dragging rotates around "
-            "the skyblock. Finish with a complete </html> and do not add "
-            "apologies or prose.",
+            "orbitable camera. THREE.OrbitControls is NOT in three.min.js: "
+            "implementing the orbit yourself (pointer events -> yaw/pitch -> "
+            "camera.position + camera.lookAt) avoids that trap entirely. Finish "
+            "with a complete </html> and do not add apologies or prose.",
         ]
     lines += [
         "",
