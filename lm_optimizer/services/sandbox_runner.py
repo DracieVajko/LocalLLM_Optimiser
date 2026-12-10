@@ -537,6 +537,20 @@ class SandboxRunner:
     mcp_host: str = ""
     mcp_port: int | None = None
 
+    def _collected_artifacts(self) -> list[str]:
+        """Files on disk that count as artifacts.
+
+        Everything readable as text, plus the task's declared outputs even
+        when they are binary and large: a 2 MB ``scene.blend`` is the
+        deliverable, and the 512 KB text cap used to hide it from the
+        artifact list.
+        """
+        produced = set(read_workdir_files(self.workdir))
+        for name in self.task.artifacts:
+            if (self.workdir / name).is_file():
+                produced.add(name)
+        return sorted(produced)
+
     def _scoring_files(self, files: dict[str, str]) -> dict[str, str]:
         """Keep only the task's declared artifacts for the text checks.
 
@@ -937,7 +951,7 @@ class SandboxRunner:
                 stderr=execution.stderr,
                 failing_checks=failing,
             )
-        result.artifacts = sorted(read_workdir_files(self.workdir).keys())
+        result.artifacts = self._collected_artifacts()
         if render_unverified:
             # A critical render check that could not run on this host is not a
             # quality result. Keep the artifacts for inspection, but never let
@@ -1121,7 +1135,7 @@ class SandboxRunner:
             result.error = (
                 session.error or "MCP session produced no scene.blend"
             )
-        result.artifacts = sorted(read_workdir_files(self.workdir).keys())
+        result.artifacts = self._collected_artifacts()
         result.blend_file = collect_blend(self.workdir, self.model, self.task.id)
         self._write_mcp_debug(result, session.as_dict())
         logger.info(
@@ -1234,8 +1248,11 @@ class SandboxRunner:
 
                     stats = inspect_blend(blend_path)
                     custom["blend_has_camera"] = (
-                        stats.cameras >= 1,
-                        f"cameras={stats.cameras}",
+                        # An object of type CAMERA is not enough: the render
+                        # uses scene.camera, and a model that creates a camera
+                        # without assigning it renders nothing.
+                        stats.cameras >= 1 and stats.camera_active,
+                        f"cameras={stats.cameras}, scene.camera set={stats.camera_active}",
                     )
                     custom["blend_has_light"] = (
                         stats.lights >= 1,
@@ -1250,7 +1267,10 @@ class SandboxRunner:
                         f"tall(>=15m)={stats.tall_objects}, max={stats.height_max}m",
                     )
                     custom["city_footprint"] = (
-                        max(stats.size) >= 40,
+                        # The map is 48 x 48 m. A city sprawled over
+                        # kilometres is not the task either - the old check
+                        # only had a lower bound and passed a 1936 m scene.
+                        40 <= max(stats.size) <= 200,
                         f"size={stats.size}",
                     )
                     wanted = {check.name for check in self.task.checks}

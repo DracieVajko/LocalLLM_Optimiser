@@ -62,7 +62,7 @@ def test_city_scene_stats_produce_passing_custom_checks(monkeypatch, tmp_path):
         SimpleNamespace(
             cameras=1, lights=2, meshes=80, vertices=1200,
             tall_objects=4, height_max=21, size=[50, 12, 50],
-            meshes_in_view=42, mesh_visible_ratio=0.525,
+            meshes_in_view=42, mesh_visible_ratio=0.525, camera_active=True,
         ),
     )
     assert custom["blend_has_camera"][0] is True
@@ -75,6 +75,20 @@ def test_city_scene_stats_produce_passing_custom_checks(monkeypatch, tmp_path):
     assert "meshes=80" in custom["city_mesh_count"][1]
 
 
+def test_an_absurdly_large_city_fails_the_footprint(monkeypatch, tmp_path):
+    """48 x 48 m is the map; a city sprawled over kilometres is not it."""
+    custom = _run(
+        monkeypatch,
+        tmp_path,
+        SimpleNamespace(
+            cameras=1, lights=2, meshes=80, vertices=1200,
+            tall_objects=4, height_max=21, size=[1936.0, 192.0, 29.25],
+            meshes_in_view=42, mesh_visible_ratio=0.525, camera_active=True,
+        ),
+    )
+    assert custom["city_footprint"][0] is False
+
+
 def test_sparse_scene_stats_produce_failing_custom_checks(monkeypatch, tmp_path):
     custom = _run(
         monkeypatch,
@@ -82,7 +96,7 @@ def test_sparse_scene_stats_produce_failing_custom_checks(monkeypatch, tmp_path)
         SimpleNamespace(
             cameras=0, lights=0, meshes=12, vertices=30,
             tall_objects=1, height_max=8, size=[10, 3, 10],
-            meshes_in_view=0, mesh_visible_ratio=0.0,
+            meshes_in_view=0, mesh_visible_ratio=0.0, camera_active=False,
         ),
     )
     assert custom["blend_has_camera"][0] is False
@@ -91,3 +105,18 @@ def test_sparse_scene_stats_produce_failing_custom_checks(monkeypatch, tmp_path)
     assert custom["city_height_variety"][0] is False
     assert custom["city_footprint"][0] is False
     assert custom["camera_frames_scene"][0] is False
+
+
+def test_a_camera_object_that_is_not_the_scene_camera_fails(monkeypatch, tmp_path):
+    """The render uses scene.camera; an unassigned camera renders nothing."""
+    custom = _run(
+        monkeypatch,
+        tmp_path,
+        SimpleNamespace(
+            cameras=1, lights=1, meshes=80, vertices=1200,
+            tall_objects=4, height_max=21, size=[50, 12, 50],
+            meshes_in_view=0, mesh_visible_ratio=0.0, camera_active=False,
+        ),
+    )
+    assert custom["blend_has_camera"][0] is False
+    assert "scene.camera set=False" in custom["blend_has_camera"][1]

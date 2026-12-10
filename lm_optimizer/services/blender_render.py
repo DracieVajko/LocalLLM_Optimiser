@@ -126,6 +126,10 @@ def render_blend(
                 [
                     exe,
                     "--background",
+                    # A harness render must not depend on the user's add-ons or
+                    # startup file: one enabled add-on with a broken import
+                    # ("No module named 'py_slvs'") used to crash the render.
+                    "--factory-startup",
                     str(Path(blend_path).resolve()),
                     "--python",
                     str(script_path),

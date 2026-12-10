@@ -78,6 +78,8 @@ payload = {
     "objects": len(bpy.data.objects),
     "meshes": len(meshes),
     "cameras": len(cameras),
+    # A camera object that is not the scene camera cannot render anything.
+    "camera_active": camera is not None,
     "lights": len(lights),
     "vertices": vertices,
     "size": [round(value, 2) for value in size],
@@ -107,6 +109,8 @@ class BlendStats:
     objects: int = 0
     meshes: int = 0
     cameras: int = 0
+    #: Whether ``scene.camera`` is set (an unset camera cannot render).
+    camera_active: bool = False
     lights: int = 0
     vertices: int = 0
     size: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
@@ -183,6 +187,8 @@ def inspect_blend(blend_path: Path, *, timeout_s: float = 120.0) -> BlendStats:
                 [
                     blender,
                     "--background",
+                    # Deterministic inspect: ignore the user's add-ons/prefs.
+                    "--factory-startup",
                     str(blend_path.resolve()),
                     "--python",
                     str(script),
