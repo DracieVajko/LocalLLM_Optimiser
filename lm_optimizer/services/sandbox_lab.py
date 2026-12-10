@@ -586,6 +586,18 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             group="visual",
             hint="Use the injected texture atlas: load ATLAS_URI with THREE.TextureLoader and set NearestFilter.",
         ),
+        SandboxCheck(
+            "applies_face_uvs",
+            "regex",
+            # Loading the atlas is not mapping it: a cube needs its own UVs per
+            # face (or a shader that tiles), otherwise every face shows the
+            # whole atlas. Nemotron's world scored 1.0 with no UVs at all.
+            r"(setAttribute\(\s*['\"]uv|attributes\.uv\s*=|faceVertexUvs|"
+            r"uvs\.push|uv\.setXY|onBeforeCompile|varying\s+vec2\s+vUv)",
+            weight=2.0,
+            group="visual",
+            hint="Map each cube face to its atlas tile: build the geometry's uv attribute per face (geometry.setAttribute('uv', ...)) or tile in a shader. Loading the atlas without changing the UVs shows the entire atlas on every face.",
+        ),
         SandboxCheck("has_grass", "regex", r"(grassTop|grassSide|grass\s*[:=]|tile\s*\(|atlas)", weight=1.0, group="visual"),
         SandboxCheck("has_stone", "regex", r"(stone|dirt|gravel)", weight=1.0, group="visual"),
         SandboxCheck("has_trees", "regex", r"(tree|trunk|leaves|log)", weight=1.0, group="visual"),

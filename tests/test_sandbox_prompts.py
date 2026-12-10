@@ -179,8 +179,9 @@ def test_grouped_score_rewards_a_finished_world_over_a_broken_checklist():
 
 def test_minecraft_checks_require_texture_and_content():
     names = {c.name for c in lab.MINECRAFT_WORLD_TASK.checks}
-    assert {"uses_texture_atlas", "has_trees", "can_place_blocks",
-            "can_destroy_blocks", "camera_aimed_at_island", "renders_content"} <= names
+    assert {"uses_texture_atlas", "applies_face_uvs", "has_trees",
+            "can_place_blocks", "can_destroy_blocks", "camera_aimed_at_island",
+            "renders_content"} <= names
     # Dropped from the spec on purpose: they asked for a simple builder.
     assert not {"has_water", "has_waterfall", "has_house", "has_block_palette",
                 "has_freecam"} & names
@@ -188,6 +189,33 @@ def test_minecraft_checks_require_texture_and_content():
     atlas = next(c for c in lab.MINECRAFT_WORLD_TASK.checks
                  if c.name == "uses_texture_atlas")
     assert atlas.critical is False
+    uvs = next(c for c in lab.MINECRAFT_WORLD_TASK.checks
+               if c.name == "applies_face_uvs")
+    assert uvs.critical is False
+
+
+def test_minecraft_uv_check_distinguishes_loading_from_mapping():
+    """Nemotron loaded the atlas but never mapped it - that must not pass."""
+    import re
+
+    from lm_optimizer.services.sandbox_lab import MINECRAFT_WORLD_TASK
+
+    uv = next(c for c in MINECRAFT_WORLD_TASK.checks if c.name == "applies_face_uvs")
+
+    loaded_only = (
+        "const ATLAS_URI = 'x';\n"
+        "const tex = new THREE.TextureLoader().load(ATLAS_URI);\n"
+        "const material = new THREE.MeshLambertMaterial({ map: tex });\n"
+        "const uv = getAtlasUVs(tile); // computed but never applied\n"
+    )
+    assert not re.search(uv.value, loaded_only, re.IGNORECASE | re.DOTALL)
+
+    mapped = (
+        "const uvs = [];\n"
+        "uvs.push(u0, v0, u1, v0);\n"
+        "geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));\n"
+    )
+    assert re.search(uv.value, mapped, re.IGNORECASE | re.DOTALL)
 
 
 def test_deep_research_asks_for_markdown():
@@ -200,7 +228,7 @@ def test_deep_research_asks_for_markdown():
 
 def test_minecraft_camera_orbit_accepts_a_hand_written_orbit():
     """Qwen4's real orbit (yaw/pitch in the handler, position elsewhere) counts."""
-    from lm_optimizer.services.sandbox_lab import MINECRAFT_WORLD_TASK, evaluate_attempt
+    from lm_optimizer.services.sandbox_lab import MINECRAFT_WORLD_TASK
 
     html = (
         "<!DOCTYPE html><html><body><canvas></canvas>\n"
