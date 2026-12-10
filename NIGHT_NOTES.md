@@ -63,3 +63,25 @@ unsloth run --model "unsloth/Qwen4-35B-A3B-GGUF" --api-only -p 8890 --disable-to
 $env:BACKEND="unsloth"; $env:UNSLOTH_BASE_URL="http://127.0.0.1:8890"
 python -m lm_optimizer.cli.main lab sandbox --task blender_product --blender-mode mcp --custom-prompt "Create a stylized low-poly windmill ..." --model "unsloth/Qwen4-35B-A3B-GGUF" --context 16384 --max-output-tokens 4096
 ```
+
+## 2026-12-10 — Minecraft: creative brief + iterative mode
+
+- The prompt is now short and creative (goal + runtime contract only). No
+  prescribed trees, cabin, palette, HUD or object counts; the model designs the
+  island. Atlas tile map stays because the harness injects the texture after
+  generation and the model cannot inspect it.
+- Two modes: `minecraft_world` (creative) and `minecraft_iterate` (improve an
+  existing world). `lab sandbox-iterate --model X --steps 3` runs the creative
+  step and two natural follow-ups, scoring every step; `--start-from` improves
+  an existing file.
+- Scoring is grouped: visual 50 %, functional 30 %, technical 20 %, reported as
+  `score_groups`; unmeasured groups renormalise, critical checks still veto.
+  `SCORING_VERSION` -> 9.
+- The repair loop no longer pastes a full working HTML template into the
+  feedback (it made the benchmark a paste task).
+- Vision judge: task-owned question (polish, not object checklist) and it now
+  uses the configured backend instead of always creating an LM Studio client.
+- Output budget 12288 creative / 16384 iteration; timeout 1800 s.
+- Web UI shows the per-group breakdown; `sandbox.js` cache-buster v46.
+- Still CLI-only: the iteration chain has no Web UI/API endpoint yet. The UI can
+  run the creative task as before.

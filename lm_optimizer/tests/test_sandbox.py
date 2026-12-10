@@ -243,7 +243,7 @@ class TestSandboxPresets:
             Path(__file__).parent.parent / "ui" / "static" / "js" / "sandbox.js"
         ).read_text(encoding="utf-8")
         for needle in ("Hash-table explainer", "find_duplicates coding", "Coffee landing page",
-                       "Todo app", "Skyblock demo", "Simple spinner", "sb-presets"):
+                       "Todo app", "Voxel island demo (duel)", "Simple spinner", "sb-presets"):
             assert needle in js, f"missing preset: {needle}"
 
 

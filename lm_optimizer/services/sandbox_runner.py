@@ -205,9 +205,9 @@ from lm_optimizer.services.sandbox_lab import (
     SandboxResult,
     SandboxTask,
     build_repair_feedback,
+    evaluate_attempt,
     postprocess_sandbox_output,
     repair_penalty,
-    score_attempt,
 )
 
 
@@ -840,9 +840,26 @@ class SandboxRunner:
                             vision_model = ""
                         from lm_optimizer.services.render_check import vision_verify
 
+                        # The task owns the question: a creative world is judged
+                        # on polish, not on whether it contains objects the
+                        # prompt never asked for.
+                        vision_question = next(
+                            (
+                                str(check.value)
+                                for check in self.task.checks
+                                if check.name == "vision_verify"
+                                and isinstance(check.value, str)
+                                and check.value.strip()
+                            ),
+                            "",
+                        )
                         v_ok, v_detail = await _asyncio.to_thread(
                             vision_verify,
                             self.workdir / html_name,
+                            question=(
+                                vision_question
+                                or "Does this rendered page show a 3D voxel world?"
+                            ),
                             vision_model=vision_model,
                         )
                         custom["vision_verify"] = (v_ok, v_detail)
@@ -882,7 +899,7 @@ class SandboxRunner:
                         "or set BLENDER_PATH"
                     )
                 custom.update(self._blender_validation(blend_exec))
-            score, failing, critical = score_attempt(
+            evaluation = evaluate_attempt(
                 self.task,
                 files,
                 stdout=execution.stdout,
@@ -890,9 +907,15 @@ class SandboxRunner:
                 exit_code=execution.exit_code,
                 custom_results=custom or None,
             )
+            score, failing, critical = (
+                evaluation.score,
+                evaluation.failing,
+                evaluation.critical,
+            )
+            result.score_groups = evaluation.groups
             passed = not failing and execution.ok
             # Invariant: a passed attempt cannot carry critical failures.
-            # score_attempt zeroes the score when critical is non-empty, but a
+            # evaluate_attempt zeroes the score when critical is non-empty, but a
             # repaired success must not retain the stale critical list of the
             # attempt it repaired (see commit 02eda70). Enforce it in code.
             if passed and critical:
@@ -1085,7 +1108,7 @@ class SandboxRunner:
             name: {"passed": passed, "detail": detail}
             for name, (passed, detail) in custom.items()
         }
-        score, failing, critical = score_attempt(
+        evaluation = evaluate_attempt(
             self.task,
             files,
             stdout=execution.stdout,
@@ -1093,6 +1116,12 @@ class SandboxRunner:
             exit_code=execution.exit_code,
             custom_results=custom or None,
         )
+        score, failing, critical = (
+            evaluation.score,
+            evaluation.failing,
+            evaluation.critical,
+        )
+        result.score_groups = evaluation.groups
         passed = not failing and execution.ok
         if passed and critical:
             logger.error(

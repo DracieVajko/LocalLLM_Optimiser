@@ -3478,6 +3478,8 @@ def lab_sandbox_tasks() -> dict[str, Any]:
                         "kind": check.kind,
                         "critical": check.critical,
                         "negate": check.negate,
+                        "group": check.group,
+                        "weight": check.weight,
                     }
                     for check in task.checks
                 ],
@@ -4031,7 +4033,11 @@ async def _run_sandbox_job(
         return
     definition = mcp_variant(definition, blender_mode)
     definition = cad_variant(definition, cad_engine)
-    temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.2
+    temperature = (
+        0.7
+        if task_id in ("company_website", "minecraft_world", "minecraft_iterate")
+        else 0.2
+    )
 
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
 

@@ -103,7 +103,7 @@ def export_compare(out: Path, index: list[tuple[str, str]]) -> None:
 
 def export_constants(out: Path, index: list[tuple[str, str]]) -> None:
     targets = [
-        ("lm_optimizer.services.sandbox_lab", ["MCP_SYSTEM_SPEC", "SCULTA_SYSTEM_SPEC", "MINECRAFT_BASE_PROMPT", "CITY_MAP_LAYOUT"]),
+        ("lm_optimizer.services.sandbox_lab", ["MCP_SYSTEM_SPEC", "SCULTA_SYSTEM_SPEC", "MINECRAFT_BASE_PROMPT", "MINECRAFT_TECHNICAL_CONTRACT", "CITY_MAP_LAYOUT"]),
         ("lm_optimizer.services.research_agent", ["SYSTEM_PROMPT"]),
         ("lm_optimizer.services.matrix", ["PROMPT"]),
         ("lm_optimizer.services.speculative", ["PROBE_PROMPT"]),
@@ -126,10 +126,30 @@ def export_constants(out: Path, index: list[tuple[str, str]]) -> None:
             )
             index.append((f"constants/{short}.{name}.txt", f"{short}.{name}"))
 
+    # Iterative-development follow-ups are a tuple, not a single string.
+    from lm_optimizer.services import sandbox_lab as _lab
+
+    continuations = getattr(_lab, "MINECRAFT_CONTINUATIONS", ())
+    if continuations:
+        body = "\n\n".join(
+            f"# follow-up {index + 1}\n{text}" for index, text in enumerate(continuations)
+        )
+        _write(
+            out / "constants" / "sandbox_lab.MINECRAFT_CONTINUATIONS.txt",
+            body,
+            "lm_optimizer/services/sandbox_lab.py MINECRAFT_CONTINUATIONS",
+        )
+        index.append(
+            (
+                "constants/sandbox_lab.MINECRAFT_CONTINUATIONS.txt",
+                "natural follow-up requests for iterative development",
+            )
+        )
+
 
 def export_builders(out: Path, index: list[tuple[str, str]]) -> None:
     targets = [
-        ("lm_optimizer.services.sandbox_lab", ["build_web_prompt", "random_web_prompt", "build_minecraft_prompt"]),
+        ("lm_optimizer.services.sandbox_lab", ["build_web_prompt", "random_web_prompt", "build_minecraft_prompt", "build_minecraft_iteration_prompt"]),
         ("lm_optimizer.services.sandbox_runner", ["build_repair_feedback"]),
         ("lm_optimizer.services.sandbox_ai_compare", ["build_task_prompt", "build_overall_prompt"]),
         ("lm_optimizer.services.research_web", ["build_research_prompt"]),

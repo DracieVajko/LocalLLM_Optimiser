@@ -1,31 +1,15 @@
-Create one single HTML file named index.html - a Minecraft-style voxel skyblock island rendered with Three.js. Load Three.js from this exact verified CDN URL with a regular script tag and do not use another version or path:
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-No build step, no bundler, no server, no external image files; everything except Three.js must be inside this one file.
+Create a beautiful, playable Minecraft Skyblock world in a single self-contained HTML file using Three.js.
 
-Use the provided Minecraft texture atlas (Pixel Perfection, CC BY-SA 4.0). The harness injects it after generation; do NOT paste base64. In your JS write exactly const ATLAS_URI = "__MINECRAFT_ATLAS_URI__"; and load it with THREE.TextureLoader().load(ATLAS_URI) and set magFilter/minFilter to THREE.NearestFilter. Map cube faces to tiles with per-face UVs. Do NOT use flat colored cubes. Tile layout (col,row): grass top(0,0),grass side(1,0),dirt(2,0),stone(3,0),gravel(4,0),tree side(0,1),tree top(1,1),leaves(2,1),water(3,1),sand(4,1),chest front(0,2),chest side(1,2),chest top(2,2),planks(3,2),brick(4,2),furnace front(0,3),furnace side(1,3),furnace top(2,3),glass(3,3).
-The harness replaces __MINECRAFT_ATLAS_URI__ with the real data URI.
+Technical contract (the harness depends on it):
+- One self-contained index.html. The only external script is Three.js r160:
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+- The harness injects a Minecraft Pixel Perfection texture atlas (CC BY-SA 4.0) after generation. Never paste base64. In your JS write exactly
+  const ATLAS_URI = "__MINECRAFT_ATLAS_URI__";
+  and load it with new THREE.TextureLoader().load(ATLAS_URI); set magFilter/minFilter to THREE.NearestFilter and map cube faces to atlas tiles with UVs instead of painting blocks in flat colours or generating your own textures.
+  Atlas: 5 columns x 4 rows of 16x16 tiles as (column,row): grass top(0,0) grass side(1,0) dirt(2,0) stone(3,0) gravel(4,0); log side(0,1) log top(1,1) leaves(2,1) water(3,1) sand(4,1); chest front(0,2) chest side(1,2) chest top(2,2) planks(3,2) brick(4,2); furnace front(0,3) furnace side(1,3) furnace top(2,3) glass(3,3).
+- The camera must be able to orbit the island freely and zoom in and out.
+- The player must be able to place blocks and destroy blocks.
 
-Keep the scene robust: declare every variable before use, add an AmbientLight and a DirectionalLight, and do not mutate meshes from inside a texture-load callback. Build the blocks immediately with a placeholder material and update it when the texture arrives; never skip the scene while waiting for the texture.
+Be creative! Design the island, environment, structures, vegetation, animations, atmosphere and gameplay yourself. Aim for an impressive, detailed and immersive result rather than a basic technical demo - the first rendered frame should already look finished.
 
-The scene must contain:
-- A floating skyblock island of textured grass/dirt/stone blocks, with
-  more than one layer - never a single block in the air.
-- At least 2 trees (log + leaves blocks).
-- Blocks textured with the provided atlas: every block face should sample
-  the atlas texture instead of a flat colour. A scene without the atlas
-  still scores, but lower.
-- A camera that always looks AT the island (camera.lookAt on center).
-- An orbitable camera: dragging the mouse rotates the view around the
-  skyblock (yaw and pitch). THREE.OrbitControls is NOT included in
-  three.min.js, so either import it as a module (examples/jsm plus an
-  importmap) or implement the orbit yourself: pointerdown/pointermove
-  update yaw and pitch, then recompute camera.position around the island
-  each frame and camera.lookAt it. A camera that never moves is a failure
-  even if the island renders.
-- Smooth rendering with requestAnimationFrame. No animated sky needed.
-
-The page must be a playable skyblock builder, not only a static diorama:
-- DESTROY a block: clicking (or a key) removes the targeted block from the world - the mesh disappears and the block is gone from the world data.
-- PLACE a block: clicking a face of an existing block adds the selected block type next to it, at the right grid position.
-
-Output ONLY the complete HTML in a markdown code fence starting with ```html and ending with ```. Do not include any other text.
+Output only the complete HTML file in a markdown code fence.

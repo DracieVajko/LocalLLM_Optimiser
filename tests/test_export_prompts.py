@@ -48,3 +48,16 @@ def test_committed_prompts_are_in_sync(monkeypatch) -> None:
         assert text == SANDBOX_TASKS[task_id].prompt.strip(), (
             f"{task_id} prompt drifted; run python tools/export_prompts.py"
         )
+
+
+def test_copy_paste_sheet_is_in_sync() -> None:
+    """PROMPTS_ALL.md is the sheet humans paste into a chat UI: no drift."""
+    sheet = ROOT / "benchmarks" / "compare" / "PROMPTS_ALL.md"
+    if not sheet.exists():
+        return
+    text = sheet.read_text(encoding="utf-8")
+    for task_id in export.TASKS:
+        prompt = SANDBOX_TASKS[task_id].prompt.rstrip()
+        assert prompt in text, (
+            f"{task_id} missing from PROMPTS_ALL.md; run python tools/export_prompts.py"
+        )

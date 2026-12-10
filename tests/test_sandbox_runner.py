@@ -456,9 +456,9 @@ def test_minecraft_atlas_is_injected_before_the_artifact_is_written(tmp_path):
     assert MINECRAFT_ATLAS_PLACEHOLDER not in written
     assert MINECRAFT_ATLAS_BASE64 in written
 
-def test_minecraft_repair_gets_scaffold_and_loses_score(tmp_path):
-    """A failed first try gets the Minecraft repair scaffold; the repaired
-    success is recorded with a lower penalized score."""
+def test_minecraft_repair_feedback_has_no_scaffold(tmp_path):
+    """A failed first try gets Minecraft-specific hints, not a finished world;
+    the repaired success is recorded with a lower penalized score."""
     from dataclasses import replace
 
     from lm_optimizer.services.sandbox_lab import MINECRAFT_WORLD_TASK
@@ -481,7 +481,10 @@ def test_minecraft_repair_gets_scaffold_and_loses_score(tmp_path):
         seen.append(feedback)
         if not feedback:
             return "<html><body>bad</body></html>"
-        assert "Complete working template" in feedback
+        assert "never paste base64" in feedback
+        # Handing the model a complete template turns the creative benchmark
+        # into a paste task.
+        assert "<!DOCTYPE html>" not in feedback
         return "<html><body>GOOD</body></html>"
 
     result = runner.run(generate)

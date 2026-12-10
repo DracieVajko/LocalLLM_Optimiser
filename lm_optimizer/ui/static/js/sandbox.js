@@ -78,7 +78,10 @@
             { label: 'Todo app', prompt: 'Build a functional single-file todo app: add, toggle and delete tasks with localStorage persistence. Embedded CSS and vanilla JavaScript, no frameworks.' },
         ],
         scene: [
-            { label: 'Skyblock demo', prompt: null }, // filled below (full spec)
+            // A free-text duel demo, not the scored benchmark: this path does
+            // not inject the texture atlas, so it keeps its own self-contained
+            // brief. The canonical benchmark prompt lives in sandbox_lab.py.
+            { label: 'Voxel island demo (duel)', prompt: null },
             { label: 'Simple spinner', prompt: 'Build a single self-contained HTML file with one slowly rotating 3D cube (Three.js via CDN), dark background, nothing else.' },
         ],
     };
@@ -787,6 +790,14 @@
             ? '<tr><td class="font-bold">Blend file</td><td class="font-mono text-xs">' + esc(x.blend_file)
                 + '<div class="text-gray-500">Open it directly in Blender.</div></td></tr>'
             : '';
+        var groupKeys = Object.keys(x.score_groups || {});
+        var groupsRow = groupKeys.length
+            ? '<tr><td class="font-bold">Score groups</td><td>'
+                + groupKeys.map(function (k) {
+                    return '<span class="badge badge-info">' + esc(k) + ' '
+                        + Number(x.score_groups[k]).toFixed(2) + '</span>';
+                }).join(' ') + '</td></tr>'
+            : '';
 
         return '<table class="table text-sm"><tbody>'
             + '<tr><td class="font-bold">Time</td><td>' + esc(x.ts || '') + '</td></tr>'
@@ -794,6 +805,7 @@
             + '<tr><td class="font-bold">Task</td><td>' + esc(x.task || '') + '</td></tr>'
             + originRow + registryRow
             + '<tr><td class="font-bold">Score</td><td class="font-mono">' + scoreText(x) + '</td></tr>'
+            + groupsRow
             + '<tr><td class="font-bold">Result</td><td>' + resultBadge(x) + '</td></tr>'
             + '<tr><td class="font-bold">Status</td><td>' + esc(x.status || 'measured') + '</td></tr>'
             + '<tr><td class="font-bold">Repairs</td><td>' + (x.repair_count || 0) + '</td></tr>'

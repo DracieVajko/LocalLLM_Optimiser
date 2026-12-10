@@ -1,97 +1,73 @@
-# Minecraft-style voxel world — benchmark prompt
+# Minecraft skyblock benchmark
 
-Task id: `minecraft_world` (registered in `lm_optimizer/services/sandbox_lab.py`).
+This page describes the task; the prompt itself lives in code so the two can
+never disagree. The canonical text is
+`MINECRAFT_BASE_PROMPT` in `lm_optimizer/services/sandbox_lab.py`, and
+`python tools/export_all_prompts.py` writes an editable copy of every prompt,
+including this one, into `tasks/minecraft_world.*.txt`.
 
-## Prompt (copy into the model under test)
+## Two modes
 
-```text
-Create one single HTML file named index.html — a Minecraft-style voxel world
-rendered with Three.js loaded from a CDN. No build step, no bundler, no server,
-no external assets (no images, sounds or zip files); everything except
-Three.js must be inside this one file.
+| Mode | Task id | What it measures |
+|---|---|---|
+| Creative generation | `minecraft_world` | What the model builds from a short brief |
+| Iterative development | `minecraft_iterate` | How it improves an existing world on a follow-up request |
 
-The page must contain:
-- A hero section that feels like a tiny Minecraft world.
-- Procedural terrain made of colored cubes (grass green, dirt brown,
-  stone gray, water blue).
-- Smooth 60fps rendering with requestAnimationFrame.
-- A camera that automatically orbits the floating island (no player
-  controls are required).
-- Animated sky / day-night feel (moving sun or color gradient).
-- Clean, modern, commented code.
+The creative brief is deliberately short: one self-contained HTML file, the
+Three.js CDN, the texture-atlas handshake, free orbit/zoom and block placement
+and destruction. Everything else - island shape, structures, vegetation,
+animation, atmosphere, extra gameplay - is the model's decision. The prompt
+does not prescribe trees, a cabin, a waterfall or any object count.
 
-Output ONLY the complete HTML in a markdown code fence starting with
-```html and ending with ```. Do not include any other text.
-```
+The runtime needs a texture the model cannot see while generating it, so the
+atlas layout stays in the prompt; that is a protocol, not a design checklist.
+Each block face must sample the injected atlas with UVs; flat-coloured cubes
+still score, but lower.
 
-## Optional predefined texture atlas
-
-A ready-made 16x16 pixel-art atlas is included in
-`benchmarks/deepseek_agent/minecraft_world/texture_atlas.js`. Paste it inside
-the same `<script>` block and use it instead of inventing textures:
-
-```js
-const textures = createVoxelAtlas(THREE);
-const geo = textures.blockGeometry(
-  textures.tile.grassTop,
-  textures.tile.grassSide,
-  textures.tile.dirt
-);
-```
-
-It provides grass top/side, dirt, stone, wood side/top, leaves, water, chest,
-planks, roof, path, furnace, crafting table, bed and glass tiles, all generated
-at runtime (no image files).
-
-## Custom scene variations
-
-The base skyblock stays the same; only the requested details change. Use
-`--scene` for a short brief:
+## Iterative development
 
 ```powershell
-python -m lm_optimizer.cli.main lab sandbox --task minecraft_world ^
-  --model <model-id> --scene "fewer trees, a lighthouse and a bigger pond"
+python -m lm_optimizer.cli.main lab sandbox-iterate --model <model-id> --steps 3
 ```
 
-Or replace the whole prompt with `--custom-prompt "..."` if you need complete
-control. Both are passed through the same acceptance checks, so keep the base
-grass/dirt/stone island and (optionally) water elements present; a scene that
-deliberately removes one of them will score lower on the corresponding check.
+Step 1 is the creative world. Steps 2..n take the previous `index.html`, strip
+the injected atlas blob back to the placeholder, and ask for a complete updated
+file. The default follow-ups are the natural ones: an animal that walks and
+eats grass, clouds, a day/night cycle and shadows, then weather and ambient
+details. Pass `--instruction "..."` (repeatable) to use your own. Pass
+`--start-from world.html` to improve an existing file without a creative step.
 
-## Acceptance checks
+Every step is a normal sandbox run: same acceptance checks, its own row in
+`results/sandbox_runs.jsonl`, and a score after each iteration. The chain
+summary is written to `results/sandbox-iterate-*.json`.
 
-| Check | Weight | Critical |
+## What the score means
+
+The checks are grouped, and the final score is the weighted mean of the groups:
+
+| Group | Weight | What belongs there |
 |---|---:|---|
-| `index_html_exists` | 1.0 | yes |
-| `html_not_empty` (>=50 chars) | 1.0 | yes |
-| `single_file_html` | 1.0 | yes |
-| `has_threejs` (real script src) | 1.0 | — |
-| `has_voxel_cubes` (`BoxGeometry(` / `InstancedMesh(`) | 1.5 | — |
-| `has_grass` (`grassTop` / `grass:` / `#4caf50`) | 1.0 | — |
-| `has_stone` (`stone:` / `#8b939b` / `#808080`) | 1.0 | — |
-| `has_water` (`water:` / `waterMat` / `#2f7fd4`) | 1.0 | — |
-| `has_camera` (`PerspectiveCamera` / `.lookAt(`) | 1.5 | — |
-| `has_render_loop` (`requestAnimationFrame(`) | 1.5 | — |
-| `no_external_assets` (negated) | 1.0 | — |
+| Visual | 50 % | texture atlas use, terrain materials, vegetation, vision judge on the render |
+| Functional | 30 % | camera aimed at the island, orbit, place and destroy blocks |
+| Technical | 20 % | single valid HTML file, Three.js loaded, JS parses, non-flat render |
 
-Critical checks are a veto: if any of them fails, the attempt scores `0.0`
-even when the remaining checks pass. The regex checks target code constructs,
-not prose mentions.
+A group that could not be measured (for example no vision model configured) is
+dropped and the remaining weights are renormalised. A critical check (no HTML,
+unparseable JS, empty render) still vetoes the attempt to `0.0`.
 
-The static web validator additionally checks HTML parsing, title, lang,
-viewport, a single `h1`, inline JS syntax, labelled inputs and no external
-scripts/styles.
+The per-group scores are reported as `score_groups` next to `final_score`, so a
+beautiful world with a simple builder and an ugly feature-complete one are
+distinguishable instead of collapsed into one number.
 
 ## Run locally
 
 ```powershell
+# Creative only
 python -m lm_optimizer.cli.main lab sandbox --task minecraft_world --model <model-id>
+
+# Creative + two follow-ups
+python -m lm_optimizer.cli.main lab sandbox-iterate --model <model-id> --steps 3
 ```
 
-Output: `results/sandbox/minecraft_world/<timestamp>_<model-slug>/index.html`,
-plus a record in `results/sandbox_runs.jsonl`.
-
-## Frontier example
-
-The committed frontier example, the exact result table and the reproduction
-commands live in [`docs/benchmarks/README.md`](../../docs/benchmarks/README.md).
+Artifacts: `results/sandbox/<task>/<timestamp>_<model>/index.html`, plus the
+vision render when a browser and a vision model are available.

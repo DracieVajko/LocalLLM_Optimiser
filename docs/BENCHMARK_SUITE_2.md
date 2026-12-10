@@ -208,45 +208,45 @@ enough to confirm geometry.
 ## 7. Minecraft Skyblock
 
 The primary test is a **playable voxel game in one HTML file**, not driving
-the real Minecraft client. The task prompt now requires:
+the real Minecraft client. The prompt is a short creative brief: a beautiful
+playable skyblock world, one self-contained file, the injected texture atlas,
+free orbit/zoom, and block placement/destruction. Everything else - island
+shape, structures, vegetation, animation, atmosphere, extra gameplay - is the
+model's decision. The prompt does not prescribe a cabin, a palette, a HUD,
+freecam or an object count.
 
-- a pre-built floating island (terrain, trees, pond, cabin) - never one block,
-- destroy a block (removed from scene *and* world data),
-- place a block on a face at the right grid cell,
-- a palette of at least 3 block types,
-- two camera modes: orbit around the island, and FREECAM (WASD + independent
-  mouse look),
-- an on-screen HUD with the controls.
+### 7.1 Two modes
 
-### 7.1 Diagnostic contract (optional, for interaction tests)
+| Mode | Task id | What it measures |
+|---|---|---|
+| Creative generation | `minecraft_world` | What the model builds from the brief |
+| Iterative development | `minecraft_iterate` | How it improves an existing world on a follow-up request |
 
-```js
-window.__benchmark = {
-  getPlayerState: () => ({ position: player.position.toArray(), cameraMode }),
-  getBlock: (x, y, z) => world.getBlock(x, y, z),
-  getWorldStats: () => ({ blockCount: world.blockCount, chunkCount: world.chunkCount }),
-};
-```
+`lab sandbox-iterate --model <id> --steps 3` runs the creative step, then two
+natural follow-ups (animal, clouds/day-night/shadows, weather/ambient detail).
+Each step is a normal scored run and the chain keeps a score per iteration.
+`--start-from world.html` improves an existing artifact without step 1.
 
-The scorer must perform the action (Playwright click/key) and verify the
-world state changed - checking that `removeBlock()` exists is not evidence.
+### 7.2 Scoring
 
-### 7.2 Scoring (100)
+| Group | Weight | Checks |
+|---|---:|---|
+| Visual | 50 % | atlas/UV use, grass/stone/vegetation, vision judge on the render |
+| Functional | 30 % | camera aimed at the island, orbit, place, destroy |
+| Technical | 20 % | one valid HTML file, Three.js loaded, JS parses, non-flat render |
 
-| Criterion | Points |
-|---|---|
-| Game starts without a console error | 10 |
-| Pre-built skyblock world | 15 |
-| Movement and collisions | 15 |
-| Block destruction (state verified) | 15 |
-| Block placement (state verified) | 15 |
-| First-person camera | 10 |
-| Freecam | 10 |
-| Visual quality | 5 |
-| Stability and performance | 5 |
+A group that cannot be measured (no vision model, no browser) is dropped and
+the remaining weights are renormalised. Critical checks (no HTML, unparseable
+JS, empty render) veto the attempt to `0.0`. A missing atlas lowers the visual
+score but is not a hard gate: a world still renders and is still judged.
 
-Current implementation: static checks (regex/HTML) plus the canvas pixel gate;
-the Playwright interaction layer is the next step.
+The per-group scores are reported as `score_groups`; the final score is the
+weighted mean of the measured groups, not one flat checklist ratio.
+
+Current implementation: static checks (regex/HTML), the canvas pixel gate and
+an optional vision judge. The Playwright interaction layer (click a block,
+verify the world state changed) is the next step; until then, place/destroy are
+static checks and are weighted as such.
 
 ## 8. Other categories
 
@@ -309,7 +309,7 @@ quality, exactly like the existing reports.
 | 3 | CAD: STEP/3MF export + multi-engine (build123d, Sculta) | Already half done |
 | 4 | Web: Playwright interaction tests | Existing browser tooling |
 | 5 | Blender MCP: reconnect + process per test | Reliability is the missing part |
-| 6 | Minecraft Skyblock: Playwright + `window.__benchmark` | The most complex creative test |
+| 6 | Minecraft Skyblock: Playwright interaction scorer (click a block, verify the world state) | The most complex creative test |
 | 7 | Cybersecurity isolation + Visio scoring | After the infrastructure |
 
 ## 10. Risk register

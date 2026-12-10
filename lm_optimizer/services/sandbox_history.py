@@ -325,6 +325,9 @@ def record_run(
         "thinking_chars": result.get("thinking_chars", 0) or 0,
         "thinking_present": bool(result.get("thinking_chars", 0)),
         "first_pass_score": first_pass_score,
+        # Grouped profile (visual / functional / technical): the breakdown
+        # behind final_score for tasks that declare score_weights.
+        "score_groups": result.get("score_groups") or {},
         "scoring_version": SCORING_VERSION,
         "artifacts": list(result.get("artifacts") or []),
         "critical_failures": list(result.get("critical_failures") or []),

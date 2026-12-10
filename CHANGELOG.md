@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added — Minecraft creative + iterative benchmark
+- The Minecraft prompt is now a short creative brief (goal, Three.js CDN, atlas handshake, orbit/zoom, place/destroy). It no longer prescribes trees, a cabin, a palette, a HUD or any object count; the model designs the world.
+- New `minecraft_iterate` task and `lab sandbox-iterate` command: the creative world first, then natural follow-ups (animal, clouds/day-night/shadows, weather/ambient detail), scored after every step. `--start-from` improves an existing HTML file; `--instruction` replaces the default follow-ups.
+- Minecraft checks are grouped and scored as visual 50 %, functional 30 %, technical 20 % (`score_groups` in the result and history row). An unmeasurable group is dropped and the weights renormalise; critical failures still veto to 0.
+- The optional vision judge now asks a task-owned question about polish (not "is there a house"), and it uses the configured backend instead of always constructing an LM Studio client.
+- Minecraft output budget 8192 -> 12288 (iterations 16384); timeout 1200 -> 1800 s.
+- The repair loop no longer pastes a complete working `index.html` template into the feedback; it gives hints only.
+- `prompts/system/minecraft_world_prompt.md` rewritten to describe the live task instead of the old flat-cube auto-orbit prompt.
+
 ### Added - Unsloth Desktop inference provider (phase A)
 - `unsloth` backend for benchmark, sandbox, quality and compare against Unsloth Desktop's authenticated OpenAI-compatible API (`http://127.0.0.1:8888`), with `unsloth_url` / `unsloth_api_key` settings (key masked like `api_token`) and `UNSLOTH_API_KEY` fallback.
 - Unsloth owns loading: load is a verified no-op returning `loaded_config=None` (verification `UNKNOWN`, never `MATCH`), unload always refuses, and the host guard reuses the resident model instead of demanding an empty host.

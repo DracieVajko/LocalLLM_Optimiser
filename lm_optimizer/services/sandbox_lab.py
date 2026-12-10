@@ -68,6 +68,11 @@ class SandboxCheck:
     #: to the model (build_repair_feedback ignores it); kept for error messages
     #: and debugging only.
     detail: str = ""
+    #: Optional scoring group ("visual", "functional", "technical", ...). When a
+    #: task declares ``score_weights``, the final score is the weighted mean of
+    #: its group scores instead of one flat weighted ratio, so a beautiful but
+    #: simple result is not automatically worse than an ugly feature checklist.
+    group: str = ""
 
 
 #: Hard ceiling for a user-supplied output-token override. Reasoning models
@@ -143,6 +148,12 @@ class SandboxTask:
     image_path: str = ""
     max_output_tokens: int = 2048
     experimental: bool = False
+    #: Optional per-group weights. When set, checks are grouped by
+    #: ``SandboxCheck.group`` and the score is the weighted mean of the group
+    #: scores (unmeasured groups are dropped and the weights renormalised).
+    #: Every check must carry a group when this is set; ungrouped checks would
+    #: be invisible to the profile. Empty -> one flat weighted ratio.
+    score_weights: dict[str, float] = field(default_factory=dict)
 
 
 #: Sandbox prompts and artifacts need at least this much context. A caller may
@@ -479,99 +490,107 @@ def inject_minecraft_atlas(text: str) -> str:
 
 def postprocess_sandbox_output(task_id: str, text: str) -> str:
     """Apply task-owned post-processing that must run before scoring."""
-    if task_id == "minecraft_world":
+    if task_id in ("minecraft_world", "minecraft_iterate"):
         return inject_minecraft_atlas(text)
     return text
 
 
-MINECRAFT_REPAIR_TEMPLATE = """<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Skyblock</title>
-<style>body{margin:0;overflow:hidden;background:#87CEEB}</style></head>
-<body>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script>
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87CEEB);
-const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);
-camera.position.set(20, 15, 20);
-camera.lookAt(0, 0, 0);
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(innerWidth, innerHeight);
-document.body.appendChild(renderer.domElement);
-scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-sun.position.set(20, 30, 10);
-scene.add(sun);
-const ATLAS_URI = "__MINECRAFT_ATLAS_URI__";
-const tex = new THREE.TextureLoader().load(ATLAS_URI);
-tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
-const grassMat = new THREE.MeshLambertMaterial({color: 0x4caf50});
-const dirtMat = new THREE.MeshLambertMaterial({color: 0x795548});
-const waterMat = new THREE.MeshLambertMaterial({color: 0x2196f3});
-const woodMat = new THREE.MeshLambertMaterial({color: 0x5d4037});
-const leafMat = new THREE.MeshLambertMaterial({color: 0x2e7d32});
-function block(x,y,z,m){const b=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),m);b.position.set(x*2,y*2,z*2);scene.add(b);}
-for(let x=-5;x<=5;x++) for(let z=-5;z<=5;z++){ block(x,-1,z,dirtMat); block(x,0,z,grassMat); }
-for(let x=-5;x<=-3;x++) for(let z=-5;z<=-3;z++) block(x,1,z,waterMat);
-function tree(x,z){ block(x,1,z,woodMat); block(x,2,z,woodMat); block(x,2,z+1,leafMat); block(x,2,z-1,leafMat); block(x+1,2,z,leafMat); block(x-1,2,z,leafMat); block(x,3,z,leafMat); }
-tree(3,3); tree(-2,4);
-for(let x=1;x<=3;x++) for(let z=1;z<=2;z++) block(x,1,z,woodMat);
-block(2,2,1,woodMat); block(2,2,2,woodMat);
-tex.onLoad = () => { grassMat.map = tex; grassMat.needsUpdate = true; };
-function animate(){ requestAnimationFrame(animate); renderer.render(scene,camera); }
-animate();
-</script>
-</body></html>"""
-
-
-MINECRAFT_BASE_PROMPT = (
-    "Create one single HTML file named index.html - a Minecraft-style voxel "
-    "skyblock island rendered with Three.js. Load Three.js from this exact "
-    "verified CDN URL with a regular script tag and do not use another version "
-    "or path:\n"
-    "<script src=\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js\"></script>\n"
-    "No build step, no bundler, no server, no external image files; everything "
-    "except Three.js must be inside this one file.\n\n"
-    "Use the provided Minecraft texture atlas (Pixel Perfection, CC BY-SA 4.0). "
-    "The harness injects it after generation; do NOT paste base64. In your JS "
-    "write exactly const ATLAS_URI = \"__MINECRAFT_ATLAS_URI__\"; and load it with "
-    "THREE.TextureLoader().load(ATLAS_URI) and set magFilter/minFilter to "
-    "THREE.NearestFilter. Map cube faces to tiles with per-face UVs. Do NOT "
-    "use flat colored cubes. Tile layout (col,row): grass top(0,0),grass "
-    "side(1,0),dirt(2,0),stone(3,0),gravel(4,0),tree side(0,1),tree top(1,1),"
-    "leaves(2,1),water(3,1),sand(4,1),chest front(0,2),chest side(1,2),"
-    "chest top(2,2),planks(3,2),brick(4,2),furnace front(0,3),furnace "
-    "side(1,3),furnace top(2,3),glass(3,3).\n"
-    "The harness replaces __MINECRAFT_ATLAS_URI__ with the real data URI.\n\n"
-    "Keep the scene robust: declare every variable before use, add an "
-    "AmbientLight and a DirectionalLight, and do not mutate meshes from inside "
-    "a texture-load callback. Build the blocks immediately with a placeholder "
-    "material and update it when the texture arrives; never skip the scene "
-    "while waiting for the texture.\n\n"
-    "The scene must contain:\n"
-    "- A floating skyblock island of textured grass/dirt/stone blocks, with\n"
-    "  more than one layer - never a single block in the air.\n"
-    "- At least 2 trees (log + leaves blocks).\n"
-    "- Blocks textured with the provided atlas: every block face should sample\n"
-    "  the atlas texture instead of a flat colour. A scene without the atlas\n"
-    "  still scores, but lower.\n"
-    "- A camera that always looks AT the island (camera.lookAt on center).\n"
-    "- An orbitable camera: dragging the mouse rotates the view around the\n"
-    "  skyblock (yaw and pitch). THREE.OrbitControls is NOT included in\n"
-    "  three.min.js, so either import it as a module (examples/jsm plus an\n"
-    "  importmap) or implement the orbit yourself: pointerdown/pointermove\n"
-    "  update yaw and pitch, then recompute camera.position around the island\n"
-    "  each frame and camera.lookAt it. A camera that never moves is a failure\n"
-    "  even if the island renders.\n"
-    "- Smooth rendering with requestAnimationFrame. No animated sky needed.\n\n"
-    "The page must be a playable skyblock builder, not only a static diorama:\n"
-    "- DESTROY a block: clicking (or a key) removes the targeted block from the "
-    "world - the mesh disappears and the block is gone from the world data.\n"
-    "- PLACE a block: clicking a face of an existing block adds the selected "
-    "block type next to it, at the right grid position.\n\n"
-    "Output ONLY the complete HTML in a markdown code fence starting with "
-    "```html and ending with ```. Do not include any other text."
+#: The technical contract the harness depends on. It is deliberately separate
+#: from the creative brief: the model is told what the runtime needs (one file,
+#: the atlas handshake, orbit + building) and nothing about how the world should
+#: look. The tile map is part of the contract because the atlas is injected
+#: after generation, so the model cannot inspect it while writing the scene.
+MINECRAFT_TECHNICAL_CONTRACT = (
+    "Technical contract (the harness depends on it):\n"
+    "- One self-contained index.html. The only external script is Three.js r160:\n"
+    '  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>\n'
+    "- The harness injects a Minecraft Pixel Perfection texture atlas (CC BY-SA "
+    "4.0) after generation. Never paste base64. In your JS write exactly\n"
+    '  const ATLAS_URI = "__MINECRAFT_ATLAS_URI__";\n'
+    "  and load it with new THREE.TextureLoader().load(ATLAS_URI); set "
+    "magFilter/minFilter to THREE.NearestFilter and map cube faces to atlas "
+    "tiles with UVs instead of painting blocks in flat colours or generating "
+    "your own textures.\n"
+    "  Atlas: 5 columns x 4 rows of 16x16 tiles as (column,row): grass top(0,0) "
+    "grass side(1,0) dirt(2,0) stone(3,0) gravel(4,0); log side(0,1) log "
+    "top(1,1) leaves(2,1) water(3,1) sand(4,1); chest front(0,2) chest "
+    "side(1,2) chest top(2,2) planks(3,2) brick(4,2); furnace front(0,3) "
+    "furnace side(1,3) furnace top(2,3) glass(3,3).\n"
+    "- The camera must be able to orbit the island freely and zoom in and out.\n"
+    "- The player must be able to place blocks and destroy blocks.\n"
 )
+
+#: Creative generation mode: a goal, not a checklist. The model decides the
+#: island, structures, vegetation, animation and atmosphere. Only the runtime
+#: contract is fixed, because the harness injects the atlas and scores the
+#: artifact.
+MINECRAFT_BASE_PROMPT = (
+    "Create a beautiful, playable Minecraft Skyblock world in a single "
+    "self-contained HTML file using Three.js.\n\n"
+    + MINECRAFT_TECHNICAL_CONTRACT
+    + "\nBe creative! Design the island, environment, structures, vegetation, "
+    "animations, atmosphere and gameplay yourself. Aim for an impressive, "
+    "detailed and immersive result rather than a basic technical demo - the "
+    "first rendered frame should already look finished.\n\n"
+    "Output only the complete HTML file in a markdown code fence."
+)
+
+#: Iterative development mode: natural follow-up requests, the way a person
+#: keeps asking for more after seeing the first world. Each one builds on the
+#: previous artifact and must preserve what already works.
+MINECRAFT_CONTINUATIONS: tuple[str, ...] = (
+    "Improve the existing world. Add a living animal that freely walks around "
+    "the island, eats grass and interacts with its environment. Add animated "
+    "clouds, a day/night cycle with a moving sun and moon, dynamic shadows and "
+    "atmospheric lighting. Make the world feel alive. Preserve all existing "
+    "functionality, including free camera orbit, block placement and "
+    "destruction.",
+    "Improve it again. Add weather that changes over time (rain or a storm "
+    "with particles), small ambient details such as flowers, grass tufts, "
+    "rocks and a campfire with smoke, and a short in-game hint that tells the "
+    "player the controls. Keep the existing camera, building and day/night "
+    "behaviour working.",
+)
+
+
+def strip_minecraft_atlas(text: str) -> str:
+    """Put the atlas placeholder back before an artifact is shown to a model.
+
+    A stored `index.html` carries the real data URI (the harness injected it
+    after generation). Feeding that ~5 KB blob back into a follow-up prompt
+    wastes context and invites the model to paste base64, so the continuation
+    prompt gets the placeholder instead.
+    """
+    if not text:
+        return text
+    return text.replace(
+        "data:image/png;base64," + MINECRAFT_ATLAS_BASE64,
+        MINECRAFT_ATLAS_PLACEHOLDER,
+    )
+
+
+def build_minecraft_iteration_prompt(previous_html: str, instruction: str) -> str:
+    """Prompt for iterative development: improve an existing world.
+
+    The previous artifact is sent back (without the injected atlas blob) and
+    the model must return the complete updated file, not a diff or a fragment:
+    a patch would need a separate apply step and would make the score of each
+    iteration depend on the patch format instead of the world.
+    """
+    current = strip_minecraft_atlas(previous_html).strip()
+    step = (instruction or "").strip()
+    if not step:
+        step = MINECRAFT_CONTINUATIONS[0]
+    return (
+        "Here is the current index.html of my Minecraft Skyblock world:\n\n"
+        "```html\n" + current + "\n```\n\n"
+        + step
+        + "\n\n"
+        + MINECRAFT_TECHNICAL_CONTRACT
+        + "\nReturn the COMPLETE updated index.html in one markdown code fence. "
+        "Not a diff, not a fragment, no explanation. Preserve everything that "
+        "already works and keep the page a single self-contained file."
+    )
 
 
 def build_minecraft_prompt(scene_brief: str = "") -> str:
@@ -587,7 +606,7 @@ def build_minecraft_prompt(scene_brief: str = "") -> str:
     return (
         MINECRAFT_BASE_PROMPT
         + "\n\nScene variation (the result must still be a floating skyblock "
-        "island with the base grass/dirt/stone terrain): "
+        "island): "
         + brief
     )
 
@@ -598,29 +617,38 @@ MINECRAFT_WORLD_TASK = SandboxTask(
     title="Minecraft-style voxel world (single HTML)",
     prompt=MINECRAFT_BASE_PROMPT,
     checks=[
-        SandboxCheck("index_html_exists", "files", ["index.html"], weight=1.0, critical=True),
-        SandboxCheck("html_document", "custom", None, weight=2.0, critical=True),
-        SandboxCheck("html_not_empty", "regex", r"<html[\s\S]{50,}", weight=1.0, critical=True),
-        SandboxCheck("single_file_html", "regex", r"<!DOCTYPE\s+html|<html\b", weight=1.0, critical=True),
-        SandboxCheck("has_threejs", "regex", r"(<script[^>]+src=[\"'][^\"']*three|three\.module\.js|import\s*\(\s*[\"'][^\"']*three|[\"']three[\"']\s*:\s*[\"'])", weight=1.0, hint="Load the exact Three.js URL from the prompt; a dead CDN path leaves THREE undefined."),
+        SandboxCheck("index_html_exists", "files", ["index.html"], weight=1.0, critical=True, group="technical"),
+        SandboxCheck("html_document", "custom", None, weight=2.0, critical=True, group="technical"),
+        SandboxCheck("html_not_empty", "regex", r"<html[\s\S]{50,}", weight=1.0, critical=True, group="technical"),
+        SandboxCheck("single_file_html", "regex", r"<!DOCTYPE\s+html|<html\b", weight=1.0, critical=True, group="technical"),
+        SandboxCheck("has_threejs", "regex", r"(<script[^>]+src=[\"'][^\"']*three|three\.module\.js|import\s*\(\s*[\"'][^\"']*three|[\"']three[\"']\s*:\s*[\"'])", weight=1.0, group="technical", hint="Load the exact Three.js URL from the prompt; a dead CDN path leaves THREE undefined."),
         SandboxCheck(
             "has_voxel_cubes",
             "regex",
             r"(BoxGeometry\s*\(|InstancedMesh\s*\()",
             weight=1.5,
             critical=True,
+            group="technical",
             hint="Build the terrain from BoxGeometry or InstancedMesh blocks, not flat planes.",
         ),
-        SandboxCheck("uses_texture_atlas", "regex", r"(ATLAS_URI|TextureLoader|NearestFilter|base64,)", weight=2.0),
-        SandboxCheck("has_grass", "regex", r"(grassTop|grassSide|grass\s*[:=]|tile\s*\(|atlas)", weight=1.0),
-        SandboxCheck("has_stone", "regex", r"(stone|dirt|gravel)", weight=1.0),
-        SandboxCheck("has_trees", "regex", r"(tree|trunk|leaves|log)", weight=1.0),
+        SandboxCheck(
+            "uses_texture_atlas",
+            "regex",
+            r"(ATLAS_URI|TextureLoader|NearestFilter)",
+            weight=2.0,
+            group="visual",
+            hint="Use the injected texture atlas: load ATLAS_URI with THREE.TextureLoader and set NearestFilter.",
+        ),
+        SandboxCheck("has_grass", "regex", r"(grassTop|grassSide|grass\s*[:=]|tile\s*\(|atlas)", weight=1.0, group="visual"),
+        SandboxCheck("has_stone", "regex", r"(stone|dirt|gravel)", weight=1.0, group="visual"),
+        SandboxCheck("has_trees", "regex", r"(tree|trunk|leaves|log)", weight=1.0, group="visual"),
         SandboxCheck(
             "has_camera",
             "regex",
             r"(PerspectiveCamera|\.lookAt\s*\()",
             weight=1.5,
             critical=True,
+            group="functional",
             hint="Create a PerspectiveCamera and call camera.lookAt after positioning it.",
         ),
         SandboxCheck(
@@ -628,14 +656,16 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             "regex",
             r"(lookAt\s*\([^)]*(0|centre|center|island|target))",
             weight=1.0,
+            group="functional",
             hint="Aim the camera at a point inside the island, for example (0, 0, 0).",
         ),
-        SandboxCheck("has_render_loop", "regex", r"(requestAnimationFrame\s*\(|function\s+animate\s*\()", weight=1.5),
+        SandboxCheck("has_render_loop", "regex", r"(requestAnimationFrame\s*\(|function\s+animate\s*\()", weight=1.5, group="functional"),
         SandboxCheck(
             "can_place_blocks",
             "regex",
             r"(?i)(addBlock|placeBlock|setBlock|blocks\.set\(|blocks\.push\(|world\.set\()",
             weight=1.5,
+            group="functional",
             hint="Clicking a block face must ADD a block: keep the world in a data structure (a Map or array) and add the selected type at the target cell.",
         ),
         SandboxCheck(
@@ -643,6 +673,7 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             "regex",
             r"(?i)(removeBlock|breakBlock|destroyBlock|blocks\.delete\(|scene\.remove\(|world\.delete\()",
             weight=1.5,
+            group="functional",
             hint="Clicking must REMOVE the targeted block from both the scene and the world data.",
         ),
         SandboxCheck(
@@ -653,15 +684,17 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             r"camera\.position\.set\([^)]*(Math\.(cos|sin)|angle|time|clock|elapsed)|"
             r"(?:addEventListener\(\s*['\"](?:pointermove|mousemove|pointerdown|mousedown)['\"]|on(?:pointer|mouse)(?:move|down)\s*=).{0,4000}?camera\.position\.)",
             weight=1.5,
+            group="functional",
             hint="Let the user orbit the camera around the island. THREE.OrbitControls is not in three.min.js: import it as a module (examples/jsm + importmap) with controls.update() in the loop, or handle pointerdown/pointermove yourself and recompute camera.position around the island. A static camera fails this check.",
         ),
-        SandboxCheck("no_external_assets", "regex", r'(src=["\x27][^"\x27]*\.(png|jpg|jpeg|gif|zip)|url\([^)]*\.(png|jpg|jpeg|gif))', weight=1.0, negate=True),
+        SandboxCheck("no_external_assets", "regex", r'(src=["\x27][^"\x27]*\.(png|jpg|jpeg|gif|zip)|url\([^)]*\.(png|jpg|jpeg|gif))', weight=1.0, negate=True, group="technical"),
         SandboxCheck(
             "js_parses",
             "custom",
             None,
             weight=1.5,
             critical=True,
+            group="technical",
             hint="The HTML/JS did not parse. Close every string, bracket and script tag; do not paste base64 or prose.",
         ),
         SandboxCheck(
@@ -670,16 +703,51 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             "canvas",
             weight=2.0,
             critical=True,
+            group="technical",
             hint="The screenshot was a single flat colour. Check the browser console for undefined variables, add AmbientLight and DirectionalLight, put the camera outside the island, aim it at the island, and append the renderer graphics surface to document.body. If the graphics surface is black, the terrain may have been skipped while the texture loaded: build blocks with a placeholder material and update it later.",
         ),
-        SandboxCheck("vision_verify", "custom", None, weight=1.0),
+        # The visual judge is a separate question about the rendered result,
+        # never a checklist of objects the prompt did not ask for.
+        SandboxCheck(
+            "vision_verify",
+            "custom",
+            (
+                "Does this render show a genuinely polished, detailed Minecraft-style "
+                "floating island - varied textured terrain, structures or vegetation, "
+                "clear lighting and depth - rather than a flat, empty or obviously "
+                "unfinished technical demo?"
+            ),
+            weight=1.5,
+            group="visual",
+        ),
     ],
+    # Visual quality is the point of the creative task; functionality proves it
+    # is playable and technical quality proves it actually runs. A beautiful
+    # island with a simple hotbar is not worse than an ugly feature checklist.
+    score_weights={"visual": 0.5, "functional": 0.3, "technical": 0.2},
     max_repair_attempts=2,
-    timeout_s=1200.0,
-    max_output_tokens=8192,
+    timeout_s=1800.0,
+    # A polished single-file scene needs room: 8192 tokens truncated the best
+    # creative attempts. The optimizer can still sweep 8k/12k/16k explicitly.
+    max_output_tokens=12288,
     network_allowed=False,
     allowed_executables=(),
     artifacts=("index.html",),
+)
+
+#: Iterative development mode: the same artifact and acceptance criteria, but
+#: the model receives an existing world and a follow-up request. It has its own
+#: task id so the history shows which runs are iterations and the creative run
+#: stays comparable with earlier results.
+MINECRAFT_ITERATE_TASK = replace(
+    MINECRAFT_WORLD_TASK,
+    id="minecraft_iterate",
+    title="Minecraft skyblock - iterative development",
+    prompt="",
+    # One follow-up may need to fix a parse error it introduced; asking for a
+    # complete rewrite is deliberately not a 2-repair loop.
+    max_repair_attempts=1,
+    max_output_tokens=16384,
 )
 
 # --- 13.3b Blender: product visualization -----------------------------------
@@ -2383,21 +2451,17 @@ def build_repair_feedback(
         lines += ["", "stderr (tail):", stderr.strip()[-1500:]]
     if screenshot:
         lines += ["", f"screenshot: {screenshot}"]
-    if task.id == "minecraft_world":
+    if task.id in ("minecraft_world", "minecraft_iterate"):
         lines += [
             "",
-            "Minecraft-specific hint: use __MINECRAFT_ATLAS_URI__ as the atlas "
-            "placeholder and never paste base64. The page needs a Three.js "
-            "WebGL surface, a PerspectiveCamera aimed at the island, a "
-            "requestAnimationFrame render loop, and an orbitable camera "
-            "(OrbitControls with controls.update(), or camera position "
-            "updated from pointer movement) so dragging rotates around the "
-            "skyblock. Finish with a complete </html> "
-            "and do not add apologies or prose.",
-            "",
-            "Complete working template (use this as the base; keep its structure "
-            "and add the requested scene variation):",
-            MINECRAFT_REPAIR_TEMPLATE,
+            "Minecraft-specific hint: keep the page one self-contained file. Use "
+            "__MINECRAFT_ATLAS_URI__ as the atlas placeholder and never paste "
+            "base64. The page needs a Three.js WebGL surface, a PerspectiveCamera "
+            "aimed at the island, a requestAnimationFrame render loop, and an "
+            "orbitable camera (OrbitControls with controls.update(), or camera "
+            "position updated from pointer movement) so dragging rotates around "
+            "the skyblock. Finish with a complete </html> and do not add "
+            "apologies or prose.",
         ]
     lines += [
         "",
@@ -2409,19 +2473,68 @@ def build_repair_feedback(
     return "\n".join(lines)
 
 
-def score_attempt(
+@dataclass
+class AttemptEvaluation:
+    """Everything one attempt's score is made of."""
+
+    score: float
+    failing: list[SandboxCheck] = field(default_factory=list)
+    critical: list[SandboxCheck] = field(default_factory=list)
+    #: Score per declared group (0..1). Empty when the task declares no groups.
+    groups: dict[str, float] = field(default_factory=dict)
+
+
+def _group_scores(
+    task: SandboxTask, outcomes: list[tuple[SandboxCheck, bool]]
+) -> dict[str, float]:
+    """Weighted score per check group; unmeasured groups are simply absent."""
+    from lm_optimizer.benchmarks.scoring import weighted_ratio
+
+    grouped: dict[str, list[tuple[float, bool]]] = {}
+    for check, ok in outcomes:
+        if check.group:
+            grouped.setdefault(check.group, []).append((check.weight, ok))
+    return {name: weighted_ratio(items) for name, items in grouped.items()}
+
+
+def _final_score(
+    task: SandboxTask,
+    outcomes: list[tuple[SandboxCheck, bool]],
+    groups: dict[str, float],
+) -> float:
+    """Task score: the grouped profile when declared, else one flat ratio.
+
+    With ``score_weights`` the groups decide the score, so a polished result is
+    not beaten by a longer feature checklist. A group that could not be
+    measured (for example no vision model for the visual judge) is dropped and
+    the remaining weights are renormalised.
+    """
+    from lm_optimizer.benchmarks.scoring import weighted_ratio
+
+    declared = {
+        name: float(weight)
+        for name, weight in (task.score_weights or {}).items()
+        if name in groups and float(weight) > 0
+    }
+    total = sum(declared.values())
+    if declared and total > 0:
+        return sum(groups[name] * weight for name, weight in declared.items()) / total
+    return weighted_ratio([(check.weight, ok) for check, ok in outcomes])
+
+
+def evaluate_attempt(
     task: SandboxTask,
     files: dict[str, str],
     stdout: str = "",
     stderr: str = "",
     exit_code: int | None = 0,
     custom_results: dict[str, tuple[bool | None, str]] | None = None,
-) -> tuple[float, list[SandboxCheck], list[SandboxCheck]]:
+) -> AttemptEvaluation:
     """Evaluate one attempt against the task's checks.
 
-    Returns (score, failing_checks, critical_checks). A critical failure
-    zeroes the score: it vetoes the attempt instead of merely lowering the
-    aggregate.
+    Returns the score, the failing checks, the critical checks and the score
+    per group. A critical failure zeroes the score: it vetoes the attempt
+    instead of merely lowering the aggregate.
 
     The weighted aggregate and the critical veto come from the one scoring
     system in ``lm_optimizer.benchmarks.scoring`` (ScoringEngine +
@@ -2886,12 +2999,12 @@ def score_attempt(
     from lm_optimizer.benchmarks.scoring import (
         HardGate,
         HardGateEngine,
-        weighted_ratio,
     )
 
+    groups = _group_scores(task, outcomes)
     # 0..1 in the sandbox result, unrounded to keep the historical values
     # bit-identical; a critical check is a hard gate, not a deduction.
-    score = weighted_ratio([(check.weight, ok) for check, ok in outcomes])
+    score = _final_score(task, outcomes, groups)
     score = HardGateEngine.apply(
         score,
         [
@@ -2903,7 +3016,33 @@ def score_attempt(
         ],
         digits=None,
     )
-    return score, failing, critical
+    return AttemptEvaluation(
+        score=score, failing=failing, critical=critical, groups=groups
+    )
+
+
+def score_attempt(
+    task: SandboxTask,
+    files: dict[str, str],
+    stdout: str = "",
+    stderr: str = "",
+    exit_code: int | None = 0,
+    custom_results: dict[str, tuple[bool | None, str]] | None = None,
+) -> tuple[float, list[SandboxCheck], list[SandboxCheck]]:
+    """Evaluate one attempt: (score, failing checks, critical checks).
+
+    Backwards-compatible wrapper around :func:`evaluate_attempt`; callers
+    that want the per-group breakdown use the richer form.
+    """
+    evaluation = evaluate_attempt(
+        task,
+        files,
+        stdout=stdout,
+        stderr=stderr,
+        exit_code=exit_code,
+        custom_results=custom_results,
+    )
+    return evaluation.score, evaluation.failing, evaluation.critical
 
 
 def repair_penalty(attempt_index: int) -> float:
@@ -2940,6 +3079,9 @@ class SandboxResult:
     render_s: float | None = None
     #: Per-check results from the independent validator.
     validation_results: dict[str, Any] = field(default_factory=dict)
+    #: Score per check group for the final attempt (visual / functional /
+    #: technical, ...). Empty when the task declares no groups.
+    score_groups: dict[str, float] = field(default_factory=dict)
     #: Decode/prefill speed and model load time for the latest attempt.
     generation_tok_s: float | None = None
     prefill_tok_s: float | None = None
@@ -2997,6 +3139,11 @@ class SandboxResult:
                 round(self.penalized_score, 4)
                 if self.penalized_score is not None
                 else None
+            ),
+            "score_groups": (
+                {name: round(value, 4) for name, value in self.score_groups.items()}
+                if self.score_groups
+                else {}
             ),
             "generation_tok_s": generation,
             "prefill_tok_s": prefill,

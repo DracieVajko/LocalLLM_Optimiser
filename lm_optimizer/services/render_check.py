@@ -199,12 +199,18 @@ def vision_verify(
         data_url = f"data:image/png;base64,{img_b64}"
 
         try:
-            from lm_optimizer.services.host.lm_studio import LMStudioClient
+            # Ask the backend the run is actually using. The old code always
+            # constructed an LM Studio client, so a vision check silently failed
+            # (fail closed) on Ollama, llama.cpp and Unsloth.
+            from lm_optimizer.config import config
+            from lm_optimizer.services.backend_factory import create_backend_client
             import asyncio
 
             async def _ask():
-                client = LMStudioClient()
-                await client.connect(echo_probe=False)
+                client = await create_backend_client(
+                    provider=getattr(config, "backend", "") or "lm-studio",
+                    echo_probe=False,
+                )
                 try:
                     resp = await client.chat_completion(
                         model=vision_model,

@@ -1209,6 +1209,7 @@ def _run_sandbox_one(
     max_output_tokens: int = 0,
     blender_mode: str = "",
     cad_engine: str = "",
+    definition_override: "SandboxTask | None" = None,
 ) -> dict:
     """Execute one sandbox task for one model and return the result dict."""
     from dataclasses import replace as _replace
@@ -1226,7 +1227,7 @@ def _run_sandbox_one(
     kv_quant = kv_quant or declared.get("kv_quant")
     threads = threads if threads not in (None, "") else declared.get("threads")
 
-    definition = SANDBOX_TASKS.get(task_id)
+    definition = definition_override or SANDBOX_TASKS.get(task_id)
     if definition is None:
         raise ValueError(
             f"Unknown sandbox task {task_id!r}. "
@@ -1317,7 +1318,11 @@ def _run_sandbox_one(
     from lm_optimizer.services.sandbox_history import settings_from_reasoning
 
     run_meta: dict = {}
-    temperature = 0.7 if task_id in ("company_website", "minecraft_world") else 0.0
+    temperature = (
+        0.7
+        if task_id in ("company_website", "minecraft_world", "minecraft_iterate")
+        else 0.0
+    )
 
     async def _run_with_gate():
         client = _client()
@@ -1526,11 +1531,7 @@ def _run_sandbox_one(
     # Stamp every generated web / blender artifact with the model that made it,
     # so the sandbox output is self-documenting.
     if model:
-        from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS
-
-        task_def = SANDBOX_TASKS.get(task_id)
-        if task_def is not None:
-            _stamp_model_into_artifacts(task_def, workdir, model)
+        _stamp_model_into_artifacts(definition, workdir, model)
     return payload
 
 
@@ -1649,6 +1650,184 @@ def sandbox(
     console.print(json.dumps(payload, indent=2, ensure_ascii=False))
     clean = {k: v for k, v in payload.items() if k != "workdir"}
     path = _write_json(f"sandbox-{task}.json", clean)
+    console.print(f"\nReport saved: {path}")
+
+
+@app.command("sandbox-iterate")
+def sandbox_iterate(
+    model: str = typer.Option(..., "--model", help="Model that produces the world"),
+    steps: int = typer.Option(
+        3,
+        "--steps",
+        min=1,
+        help="Total generations: the creative world plus (steps-1) follow-ups",
+    ),
+    start_from: str = typer.Option(
+        "",
+        "--start-from",
+        help="Existing index.html to improve instead of generating the first world",
+    ),
+    instruction: list[str] = typer.Option(
+        None,
+        "--instruction",
+        help="Follow-up request; repeat for several. Default: built-in continuations",
+    ),
+    scene: str | None = typer.Option(
+        None, "--scene", help="Scene variation for the creative step"
+    ),
+    context_length: int | None = typer.Option(
+        None, "--context", help="Force context length; iterations raise it when needed"
+    ),
+    reasoning: str = typer.Option("off", "--reasoning"),
+    max_output_tokens: int = typer.Option(
+        0,
+        "--max-output-tokens",
+        help="0 = saved setting, else task default (12288 creative, 16384 iteration)",
+    ),
+    min_speed: float = typer.Option(1.0, "--min-speed"),
+    kv_quant: str = typer.Option("", "--kv-quant"),
+    threads: str = typer.Option("", "--threads"),
+    origin: str = typer.Option("local", "--origin"),
+):
+    """Creative generation, then iterative development, scored after every step.
+
+    The first step tests what the model builds from a short creative brief;
+    every later step tests how well it improves an existing result on a
+    natural follow-up request. Each step is a normal sandbox run (same
+    acceptance criteria, its own history row) with visual, functional and
+    technical group scores.
+    """
+    setup_logging()
+    from datetime import datetime
+    from pathlib import Path
+
+    from lm_optimizer.services.sandbox_lab import (
+        MINECRAFT_CONTINUATIONS,
+        MINECRAFT_ITERATE_TASK,
+        build_minecraft_iteration_prompt,
+        build_minecraft_prompt,
+    )
+
+    followups = [text for text in (instruction or []) if text.strip()]
+    if not followups:
+        followups = list(MINECRAFT_CONTINUATIONS)
+    if not followups:
+        console.print("[red]no follow-up instruction available[/red]")
+        sys.exit(2)
+
+    current_html = ""
+    source_path = Path(start_from).expanduser() if start_from else None
+    if source_path is not None:
+        if not source_path.is_file():
+            console.print(f"[red]--start-from is not a file: {source_path}[/red]")
+            sys.exit(2)
+        current_html = source_path.read_text(encoding="utf-8", errors="replace")
+
+    records: list[dict] = []
+    total = int(steps)
+    for index in range(total):
+        creative = index == 0 and source_path is None
+        follow_index = index if source_path is not None else index - 1
+        if creative:
+            task_id = "minecraft_world"
+            definition = None
+            scene_brief = (scene or "").strip()
+            custom_prompt = build_minecraft_prompt(scene_brief) if scene_brief else None
+            step_label = "creative"
+            step_context = context_length
+        else:
+            task_id = "minecraft_iterate"
+            definition = MINECRAFT_ITERATE_TASK
+            step_label = f"iteration {follow_index + 1}"
+            follow_text = followups[follow_index % len(followups)]
+            custom_prompt = build_minecraft_iteration_prompt(current_html, follow_text)
+            # The follow-up prompt carries the whole current file, and the
+            # answer is a complete rewrite. Reserve context for both.
+            needed = len(custom_prompt) // 3 + int(definition.max_output_tokens) + 2048
+            step_context = max(int(context_length or 0), needed)
+            if context_length and int(context_length) < needed:
+                console.print(
+                    f"[yellow]{step_label}: --context {context_length} is below the "
+                    f"{needed} tokens this step needs; using {step_context}.[/yellow]"
+                )
+
+        console.print(
+            f"\n[bold]{step_label}[/bold] ({index + 1}/{total}) - task {task_id}"
+        )
+        output_cap = _output_override(max_output_tokens)
+        if definition is not None and output_cap:
+            # An iteration rewrites the whole file: a saved global cap that is
+            # smaller than the iteration budget must not truncate it.
+            output_cap = max(int(output_cap), int(definition.max_output_tokens))
+        try:
+            payload = _run_sandbox_one(
+                task_id,
+                model,
+                custom_prompt=custom_prompt,
+                context_length=step_context,
+                reasoning=reasoning,
+                origin=origin,
+                kv_quant=kv_quant or None,
+                threads=threads or None,
+                min_speed=min_speed,
+                max_output_tokens=output_cap,
+                definition_override=definition,
+            )
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            sys.exit(2)
+
+        workdir = Path(payload.get("workdir") or "")
+        html_path = workdir / "index.html"
+        groups = payload.get("score_groups") or {}
+        records.append(
+            {
+                "step": index + 1,
+                "mode": "creative" if creative else "iteration",
+                "task_id": task_id,
+                "instruction": (
+                    "" if creative else followups[follow_index % len(followups)]
+                ),
+                "score": payload.get("final_score"),
+                "score_groups": groups,
+                "first_pass_success": payload.get("first_pass_success"),
+                "final_success": payload.get("final_success"),
+                "repair_count": payload.get("repair_count"),
+                "completion_tokens": payload.get("completion_tokens"),
+                "generate_s": payload.get("generate_s"),
+                "workdir": str(workdir),
+            }
+        )
+        group_text = " ".join(f"{name}={value:.2f}" for name, value in groups.items())
+        console.print(
+            f"  score={payload.get('final_score')} {group_text} "
+            f"final_success={payload.get('final_success')}"
+        )
+        if not html_path.is_file():
+            console.print(
+                f"[red]{step_label} produced no index.html; stopping the chain "
+                f"({workdir})[/red]"
+            )
+            break
+        current_html = html_path.read_text(encoding="utf-8", errors="replace")
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    summary = {
+        "model": model,
+        "steps_requested": total,
+        "start_from": str(source_path) if source_path else "",
+        "steps": records,
+        "final_workdir": records[-1]["workdir"] if records else "",
+    }
+    path = _write_json(f"sandbox-iterate-{stamp}.json", summary)
+    console.print("\n[bold]Iteration chain[/bold]")
+    for row in records:
+        row_groups = row.get("score_groups") or {}
+        group_text = " ".join(f"{k}={v:.2f}" for k, v in row_groups.items())
+        console.print(
+            f"  {row['step']}. {row['mode']:<10} score={row['score']} "
+            f"{group_text} tokens={row['completion_tokens']}"
+        )
     console.print(f"\nReport saved: {path}")
 
 

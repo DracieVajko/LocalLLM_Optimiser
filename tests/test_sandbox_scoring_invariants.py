@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from lm_optimizer.services import sandbox_runner
 from lm_optimizer.services.sandbox_lab import (
+    AttemptEvaluation,
     SandboxPolicy,
     SandboxTask,
     SandboxTaskKind,
@@ -30,8 +31,10 @@ def _check(name):
 def test_passed_attempt_clears_stale_critical_failures(monkeypatch, tmp_path):
     monkeypatch.setattr(
         sandbox_runner,
-        "score_attempt",
-        lambda *a, **k: (1.0, [], [_check("stale_critical")]),
+        "evaluate_attempt",
+        lambda *a, **k: AttemptEvaluation(
+            score=1.0, failing=[], critical=[_check("stale_critical")]
+        ),
     )
     workdir = tmp_path / "wd"
     runner = sandbox_runner.SandboxRunner(
@@ -46,8 +49,12 @@ def test_passed_attempt_clears_stale_critical_failures(monkeypatch, tmp_path):
 def test_full_score_with_critical_cannot_pass(monkeypatch, tmp_path):
     monkeypatch.setattr(
         sandbox_runner,
-        "score_attempt",
-        lambda *a, **k: (1.0, [_check("failing")], [_check("critical")]),
+        "evaluate_attempt",
+        lambda *a, **k: AttemptEvaluation(
+            score=1.0,
+            failing=[_check("failing")],
+            critical=[_check("critical")],
+        ),
     )
     workdir = tmp_path / "wd"
     runner = sandbox_runner.SandboxRunner(

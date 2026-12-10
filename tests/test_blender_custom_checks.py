@@ -64,9 +64,11 @@ def _run(monkeypatch, tmp_path, stats):
 
     def fake_score(*args, **kwargs):
         captured.update(kwargs)
-        return 1.0, [], []
+        from lm_optimizer.services.sandbox_lab import AttemptEvaluation
 
-    monkeypatch.setattr(sandbox_runner, "score_attempt", fake_score)
+        return AttemptEvaluation(score=1.0, failing=[], critical=[])
+
+    monkeypatch.setattr(sandbox_runner, "evaluate_attempt", fake_score)
     runner.run(lambda feedback: _script())
     return captured["custom_results"]
 

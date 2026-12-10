@@ -27,37 +27,48 @@ The comparison tooling and the current score table live in
 
 ## Task: Minecraft-style voxel world
 
-The model must produce **one self-contained HTML file** (`index.html`) that
-renders a Minecraft-style floating voxel island with Three.js from a CDN. No
-build step, no bundler, no external assets (images, sounds or zip files).
+Two modes share one artifact format and one acceptance harness:
 
-### Exact prompt
+| Mode | Task id | What it measures |
+|---|---|---|
+| Creative generation | `minecraft_world` | What the model builds from a short brief |
+| Iterative development | `minecraft_iterate` | How it improves an existing world on a follow-up request |
 
-```text
-Create one single HTML file named index.html — a Minecraft-style voxel world
-rendered with Three.js loaded from a CDN. No build step, no bundler, no server,
-no external assets (no images, sounds or zip files); everything except
-Three.js must be inside this one file.
+The prompt is a short creative brief: a beautiful, playable Minecraft skyblock
+world in one self-contained HTML file, Three.js r160 from the pinned CDN, the
+injected Pixel Perfection atlas (placeholder handshake and per-face UVs), free
+orbit and zoom, and block placement and destruction. Everything else - island
+shape, structures, vegetation, animation, atmosphere, gameplay - is the model's
+decision. The prompt does not prescribe objects or counts.
 
-The page must contain:
-- A hero section that feels like a tiny Minecraft world.
-- Procedural terrain made of colored cubes (grass green, dirt brown,
-  stone gray, water blue).
-- Smooth 60fps rendering with requestAnimationFrame.
-- A camera that automatically orbits the floating island (no player
-  controls are required).
-- Animated sky / day-night feel (moving sun or color gradient).
-- Clean, modern, commented code.
+The exact text lives in
+`lm_optimizer/services/sandbox_lab.py` (`MINECRAFT_BASE_PROMPT`,
+`MINECRAFT_TECHNICAL_CONTRACT`) and is exported by
+`python tools/export_all_prompts.py`; see
+[`prompts/system/minecraft_world_prompt.md`](../../prompts/system/minecraft_world_prompt.md).
 
-Output ONLY the complete HTML in a markdown code fence starting with
-```html and ending with ```. Do not include any other text.
-```
+### Score groups
 
-The committed frontier artifact uses the **visual** interpretation requested
-for the example: a floating skyblock island in the void with textured grass,
-dirt and stone, a pond and a waterfall, five trees, a cabin with a furnace,
-crafting table, bed and porch lantern, a campfire, flowers and rocks, with the
-camera orbiting automatically. It is intentionally not a playable game.
+| Group | Weight | What belongs there |
+|---|---:|---|
+| Visual | 50 % | atlas/UV use, grass/stone/vegetation, vision judge on the render |
+| Functional | 30 % | camera aimed at the island, orbit, place, destroy |
+| Technical | 20 % | one valid HTML file, Three.js loaded, JS parses, non-flat render |
+
+The final score is the weighted mean of the measured groups. A group that
+cannot be measured (no vision model, no browser) is dropped and the remaining
+weights renormalise. A critical failure (no HTML, unparseable JS, empty render)
+vetoes the attempt to `0.0`. The breakdown is stored as `score_groups` next to
+`final_score`.
+
+### Historical artifact
+
+The committed artifact in
+[`deepseek_agent/minecraft_world/`](../../benchmarks/deepseek_agent/minecraft_world/)
+was produced by an older prompt (flat-colour voxels, automatic orbit, no
+player controls) and is kept only as a rendering reference. It is not a
+result of the current benchmark and its 1.0 is not comparable with current
+runs.
 
 ### Textures and license
 
@@ -80,31 +91,24 @@ own textures.
 
 ## Acceptance criteria (same harness for every model)
 
-| Check | What it verifies | Weight | Critical |
-|---|---|---:|---|
-| `index_html_exists` | `index.html` exists | 1.0 | yes |
-| `html_not_empty` | at least 50 characters of HTML | 1.0 | yes |
-| `single_file_html` | starts with `<!DOCTYPE html>` or `<html` | 1.0 | yes |
-| `has_threejs` | a real `<script src=...three...js>` | 1.0 | — |
-| `has_voxel_cubes` | `BoxGeometry(` or `InstancedMesh(` | 1.5 | — |
-| `has_grass` | `grassTop` / `grass:` / `#4caf50` | 1.0 | — |
-| `has_stone` | `stone:` / `#8b939b` / `#808080` | 1.0 | — |
-| `has_water` | `water:` / `waterMat` / `#2f7fd4` | 1.0 | — |
-| `has_camera` | `PerspectiveCamera` / `.lookAt(` | 1.5 | — |
-| `has_render_loop` | `requestAnimationFrame(` / `function animate(` | 1.5 | — |
-| `no_external_assets` | no `.png/.jpg/.jpeg/.gif/.zip` references | 1.0 | — |
+The check list is the `checks` tuple of `MINECRAFT_WORLD_TASK` in
+`lm_optimizer/services/sandbox_lab.py`; each check carries its weight, group
+and a model-facing hint. The groups and weights are described above.
 
-The score is the weighted share of passing checks, **except that a critical
-failure vetoes the attempt to `0.0`**. The regex checks target real code
-constructs, not prose mentions. The static web validator also verifies that the
-HTML parses, has a title/lang/viewport, one `h1`, inline JS syntax, labelled
-inputs and no external scripts/styles.
+The static web validator also verifies that the HTML parses, has a title, lang
+and viewport, inline JS syntax, and no external scripts or missing assets.
+Textures, vegetation and polish are scored in the visual group; a missing
+atlas lowers that score but is not a hard gate, because the world still
+renders and is still judged.
 
 ## Frontier result (DeepSeek V4.1 Flash agent)
 
+The 1.0 below for `minecraft_world` is a historical result of the old
+auto-orbit prompt and is **not** comparable with current runs.
+
 | Task | Score | Pass | Artifact |
 |---|---:|---|---|
-| `minecraft_world` | **1.0** | yes | [index.html](../../benchmarks/deepseek_agent/minecraft_world/index.html) |
+| `minecraft_world` (historical) | **1.0** | yes | [index.html](../../benchmarks/deepseek_agent/minecraft_world/index.html) |
 | `company_website` | **1.0** | yes | [index.html](../../benchmarks/deepseek_agent/company_website/index.html) |
 | `email_write` | **1.0** | yes | [email.txt](../../benchmarks/deepseek_agent/email_write/email.txt) |
 | `blender_city` | **1.0** | yes | [build_scene.py](../../benchmarks/deepseek_agent/blender_city/build_scene.py) |

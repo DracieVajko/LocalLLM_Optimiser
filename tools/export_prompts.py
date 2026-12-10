@@ -185,7 +185,11 @@ def main() -> int:
     args = parser.parse_args()
 
     written = export_prompts()
+    # The copy-paste sheet is tracked, so refresh it on every run; only the
+    # Desktop bundle stays opt-in.
+    sheet = build_prompt_sheet()
     print(f"prompts: {', '.join(written)} -> {PROMPTS}")
+    print(f"sheet: {sheet}")
     if args.desktop:
         target = build_desktop_bundle()
         print(f"desktop bundle: {target}")

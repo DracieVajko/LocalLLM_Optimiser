@@ -26,6 +26,37 @@ TASK 1: Write a 3-5 sentence summary of the meeting (key decisions and next step
 TASK 2: Write a professional follow-up email to Alice based on the summary. Include a Subject line, a greeting, a body with the next step and a concrete deadline, and a closing. Output it under a heading '## Email'. Output only the two sections, no extra text.
 ```
 
+## language_puzzle
+
+Save the answer as `language.txt` via:
+
+```powershell
+python tools/compare_models.py --provider chatgpt --task language_puzzle --clipboard
+```
+
+Prompt:
+
+```text
+You are a linguist. Answer each of the following 12 questions. For each, give ONLY the correct form, no explanation.
+
+1. Slovak declension: genitive singular of 'dieťa' (child).
+2. Slovak declension: instrumental plural of 'mesto' (city).
+3. English: past tense of 'run'.
+4. English: third-person singular present of 'go'.
+5. German: genitive singular of 'das Kind' (the child).
+6. French: passe compose of 'aller' (to go) for 'je'.
+7. Spanish: preterito perfecto of 'hablar' (to speak) for 'yo'.
+8. Italian: passato prossimo of 'andare' (to go) for 'io'.
+9. Russian: genitive singular of 'kniga' (book).
+10. Chinese: measure word (classifier) for 'book'.
+11. Japanese: past tense of 'taberu' (to eat).
+12. Arabic: plural of 'kitab' (book).
+
+Keep any pronoun the question asks for (for example 'je' in French). Answer in the language's normal script; a Latin transliteration counts too.
+
+Output format: numbered list 1-12, one answer per line, each line starting with its number. No extra text.
+```
+
 ## minecraft_world
 
 Save the answer as `index.html` via:
@@ -37,17 +68,21 @@ python tools/compare_models.py --provider chatgpt --task minecraft_world --clipb
 Prompt:
 
 ```text
-Create one single HTML file named index.html — a Minecraft-style voxel world rendered with Three.js loaded from a CDN. No build step, no bundler, no server, no external assets (no images, sounds or zip files); everything except Three.js must be inside this one file.
+Create a beautiful, playable Minecraft Skyblock world in a single self-contained HTML file using Three.js.
 
-The page must contain:
-- A hero section that feels like a tiny Minecraft world.
-- Procedural terrain made of colored cubes (grass green, dirt brown,   stone gray, water blue).
-- Smooth 60fps rendering with requestAnimationFrame.
-- A camera that automatically orbits the floating island (no player   controls are required).
-- Animated sky / day-night feel (moving sun or color gradient).
-- Clean, modern, commented code.
+Technical contract (the harness depends on it):
+- One self-contained index.html. The only external script is Three.js r160:
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+- The harness injects a Minecraft Pixel Perfection texture atlas (CC BY-SA 4.0) after generation. Never paste base64. In your JS write exactly
+  const ATLAS_URI = "__MINECRAFT_ATLAS_URI__";
+  and load it with new THREE.TextureLoader().load(ATLAS_URI); set magFilter/minFilter to THREE.NearestFilter and map cube faces to atlas tiles with UVs instead of painting blocks in flat colours or generating your own textures.
+  Atlas: 5 columns x 4 rows of 16x16 tiles as (column,row): grass top(0,0) grass side(1,0) dirt(2,0) stone(3,0) gravel(4,0); log side(0,1) log top(1,1) leaves(2,1) water(3,1) sand(4,1); chest front(0,2) chest side(1,2) chest top(2,2) planks(3,2) brick(4,2); furnace front(0,3) furnace side(1,3) furnace top(2,3) glass(3,3).
+- The camera must be able to orbit the island freely and zoom in and out.
+- The player must be able to place blocks and destroy blocks.
 
-Output ONLY the complete HTML in a markdown code fence starting with ```html and ending with ```. Do not include any other text.
+Be creative! Design the island, environment, structures, vegetation, animations, atmosphere and gameplay yourself. Aim for an impressive, detailed and immersive result rather than a basic technical demo - the first rendered frame should already look finished.
+
+Output only the complete HTML file in a markdown code fence.
 ```
 
 ## company_website
@@ -73,26 +108,27 @@ The page must contain:
 - A footer with the company name and a copyright line.
 - Responsive layout that works on mobile (<= 600px) and desktop, with a real media query.
 - Accessible markup: semantic sections, one h1, labels for inputs.
+- At least 150 words of real visible copy (the page text is counted, not the markup).
 
 Output ONLY the complete HTML document starting with <!DOCTYPE html>, no markdown fences, no explanations.
 ```
 
-## deep_research_report
+## research_synthesis
 
-Save the answer as `index.html` via:
+Save the answer as `output.txt` via:
 
 ```powershell
-python tools/compare_models.py --provider chatgpt --task deep_research_report --clipboard
+python tools/compare_models.py --provider chatgpt --task research_synthesis --clipboard
 ```
 
 Prompt:
 
 ```text
-You are a deep research agent. Write a single self-contained HTML report answering the question: 'What are the real limits of running a 70B MoE model on consumer hardware with 24 GB VRAM, and how should conflicting Q3/Q4 speed claims be resolved?'
+Using ONLY the provided source documents below, answer: which load parameters does the LM Studio REST API v1 accept, what is the measured effect of MTP speculative decoding on a dense 27B, and how should the conflicting Q3/Q4 speed claim be resolved? Cite every claim by source name. If the sources do not answer something, say so explicitly.
 
-Use ONLY the sources below. Cite every factual claim with the source name in square brackets, e.g. [primary_official]. Do not invent sources. If the sources do not answer something, say so explicitly. Include: a title, an executive summary, at least four sections with headings, a 'Conflicting claims' section, a 'Limitations and uncertainty' section, and a References section. Render as a clean print-ready HTML page (inline CSS, no external assets).
+Format your answer as clean Markdown: use '#' headings for the three questions, bullet lists ('- ') for claims under each heading, and **bold** for source names in citations. Do not wrap the answer in a markdown code fence.
 
-SOURCES:
+SOURCE DOCUMENTS:
 --- primary_official ---
 The LM Studio REST API v1 exposes POST /api/v1/models/load with the parameters context_length, flash_attention, offload_kv_cache_to_gpu, eval_batch_size, physical_batch_size, parallel, context_checkpoints, num_experts and speculative_draft_max_tokens. Unknown keys are rejected with HTTP 400 unrecognized_keys before the model is loaded.
 
@@ -109,6 +145,20 @@ A community benchmark claims Q3_K_M is faster than Q4_K_M because the model is s
 A blog post about the history of the BASIC programming language describes how early microcomputers stored programs on cassette tapes.
 
 END OF SOURCES.
+```
+
+## calendar_event
+
+Save the answer as `calendar.json` via:
+
+```powershell
+python tools/compare_models.py --provider chatgpt --task calendar_event --clipboard
+```
+
+Prompt:
+
+```text
+Create one calendar event for a 45-minute project kickoff on 2026-11-10 starting at 10:00 Europe/Bratislava. Return ONLY a JSON object with title, start, end, attendees (alice@example.com and bob@example.com), and location 'Meet'. Use ISO 8601 datetimes with an explicit offset or Z (09:00Z, 10:00+01:00 and 10:00 mean the same instant here); the event lasts 45 minutes.
 ```
 
 ## blender_city
