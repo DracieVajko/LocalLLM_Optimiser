@@ -494,6 +494,9 @@ async def run_mcp_session(
     repeated_code: dict[str, bool] = {}
     #: The last scene summary, to notice a block that deleted geometry.
     previous_scene: dict = {}
+    #: Last execute_code error and how many times it repeated in a row.
+    previous_error: str = ""
+    repeat_errors: int = 0
 
     # Relative paths in model code would otherwise land in Blender's own
     # working directory (on Windows often a read-only Program Files path,
@@ -750,6 +753,24 @@ async def run_mcp_session(
                         "earlier blocks."
                     )
                 previous_scene = state
+            # Same error over and over: the model is stuck on one wrong API
+            # call (Qwythos city run, 2026-12-10: 20 turns of
+            # "'Mesh' object has no attribute 'scale'"). Escalate instead of
+            # silently letting it burn the whole turn budget.
+            error_text = (reply.error or "").strip()
+            if error_text and error_text == previous_error:
+                repeat_errors += 1
+            else:
+                repeat_errors = 1 if error_text else 0
+            previous_error = error_text
+            if repeat_errors >= 3:
+                exchange += (
+                    f"\n[HARNESS] You have hit the same error "
+                    f"{repeat_errors} times in a row. The approach does not "
+                    "work: CHANGE it. Read the error message, check the exact "
+                    "API you are calling, and try a smaller block that does "
+                    "one thing differently. Do not resend the same code."
+                )
         exchanges.append(exchange)
         if len(exchanges) > MAX_EXCHANGES * 2:
             exchanges = exchanges[-(MAX_EXCHANGES * 2) :]

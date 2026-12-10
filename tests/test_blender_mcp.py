@@ -118,10 +118,13 @@ class _FakeMCPClient:
         workdir: Path | None = None,
         scene: dict | None = None,
         scene_sequence: list[dict] | None = None,
+        code_error: str = "",
     ) -> None:
         self.connected = connected
         self.workdir = workdir
         self.scene_sequence = list(scene_sequence or [])
+        #: When set, every model code block fails with this error.
+        self.code_error = code_error
         self.scene = scene if scene is not None else {
             "objects": {"MESH": 3, "CAMERA": 1, "LIGHT": 1},
             "meshes": 3,
@@ -174,6 +177,8 @@ class _FakeMCPClient:
                 status="success",
                 result={"executed": True, "result": "MCP_SAVED\nMCP_RENDERED\n"},
             )
+        if self.code_error:
+            return MCPReply(ok=False, status="error", error=self.code_error)
         return MCPReply(
             ok=True,
             status="success",
@@ -409,6 +414,39 @@ def test_plain_code_is_sent_unchanged():
 
     plain = "import bpy\nbpy.ops.mesh.primitive_cube_add()"
     assert _as_main_program(plain) == plain
+
+
+def test_repeated_identical_error_escalates(tmp_path: Path):
+    """A model stuck on one wrong API call is told to change approach."""
+    client = _FakeMCPClient(
+        connected=True, workdir=tmp_path, code_error="'Mesh' object has no attribute 'scale'"
+    )
+    replies = [
+        '{"tool": "execute_code", "code": "import bpy\\nstep_one()"}',
+        '{"tool": "execute_code", "code": "import bpy\\nstep_two()"}',
+        '{"tool": "execute_code", "code": "import bpy\\nstep_three()"}',
+        '{"tool": "finish"}',
+    ]
+    seen: list[str] = []
+
+    def generate(feedback: str) -> str:
+        seen.append(feedback)
+        return replies.pop(0) if replies else '{"tool": "finish"}'
+
+    asyncio.run(
+        run_mcp_session(
+            generate=generate,
+            workdir=tmp_path,
+            max_turns=8,
+            timeout_s=30,
+            client=client,
+        )
+    )
+
+    escalations = [text for text in seen if "same error 3 times in a row" in text]
+    assert escalations, "no escalation after three identical errors"
+    # The first two failures are reported normally, without the escalation.
+    assert "same error" not in seen[2]
 
 
 def test_mass_deletion_reason_flags_scene_wipes_but_not_single_objects():
