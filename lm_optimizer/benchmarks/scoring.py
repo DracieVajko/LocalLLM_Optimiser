@@ -318,3 +318,217 @@ PROFILES: dict[str, dict[str, float]] = {
         "safety": 0.05,
     },
 }
+
+
+# --- Aggregation across epochs and models ------------------------------------
+# The functions below answer questions a single run cannot: how precise is a
+# score, is A really better than B on the same items, and which test items
+# carry information at all.
+
+_REDUCERS = ("mean", "median", "min")
+
+
+def _finite(scores) -> list[float]:
+    return [float(x) for x in scores if x is not None]
+
+
+def reduce_scores(scores, how: str = "median") -> float | None:
+    """Collapse repeated epoch scores into one number.
+
+    ``median`` (default), ``mean``, ``min`` (worst case) or ``pass^k`` - the
+    share of epochs that were fully correct, which is the reliability view:
+    a model that solves a task 2 of 3 times is not a 0.67-reliable agent.
+    """
+    values = _finite(scores)
+    if not values:
+        return None
+    if how == "mean":
+        return sum(values) / len(values)
+    if how == "median":
+        ordered = sorted(values)
+        mid = len(ordered) // 2
+        return (
+            ordered[mid]
+            if len(ordered) % 2
+            else (ordered[mid - 1] + ordered[mid]) / 2
+        )
+    if how == "min":
+        return min(values)
+    if how.startswith("pass^"):
+        k = int(how[5:])
+        return 1.0 if len(values) >= k and all(v >= 0.999 for v in values[:k]) else 0.0
+    raise ValueError(how)
+
+
+def summarize_epochs(
+    scores, how: str = "median", boot: int = 2000, seed: int = 0
+) -> dict:
+    """Score, spread and a bootstrap 95 % interval for repeated runs.
+
+    With fewer than three runs the interval is None: two points do not carry
+    an honest 95 % confidence interval.
+    """
+    import random
+    import statistics as st
+
+    values = _finite(scores)
+    out = {
+        "n": len(values),
+        "score": reduce_scores(values, how),
+        "mean": st.fmean(values) if values else None,
+        "sd": st.pstdev(values) if len(values) > 1 else 0.0,
+        "ci95": None,
+    }
+    if len(values) >= 3:
+        rng = random.Random(seed)
+        resampled = sorted(
+            reduce_scores([rng.choice(values) for _ in values], how)
+            for _ in range(boot)
+        )
+        out["ci95"] = (resampled[int(0.025 * boot)], resampled[int(0.975 * boot) - 1])
+    return out
+
+
+def paired_diff(a, b, boot: int = 2000, seed: int = 0) -> dict:
+    """Per-item paired difference a-b with its bootstrap interval.
+
+    Paired is the right comparison for two models on the same tests: it
+    removes the item difficulty that a plain average comparison hides.
+    """
+    import random
+    import statistics as st
+
+    pairs = [(x, y) for x, y in zip(a, b) if x is not None and y is not None]
+    if not pairs:
+        return {"mean_diff": None, "ci95": None, "significant": False, "n": 0}
+    diffs = [float(x) - float(y) for x, y in pairs]
+    rng = random.Random(seed)
+    means = sorted(
+        st.fmean([rng.choice(diffs) for _ in diffs]) for _ in range(boot)
+    )
+    lo, hi = means[int(0.025 * boot)], means[int(0.975 * boot) - 1]
+    return {
+        "mean_diff": round(st.fmean(diffs), 4),
+        "ci95": (round(lo, 4), round(hi, 4)),
+        "significant": not (lo <= 0 <= hi),
+        "n": len(diffs),
+    }
+
+
+def _corr(xs: list[float], ys: list[float]) -> float | None:
+    import statistics as st
+
+    if len(xs) < 3 or st.pstdev(xs) == 0 or st.pstdev(ys) == 0:
+        return None
+    mx, my = st.fmean(xs), st.fmean(ys)
+    cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / len(xs)
+    return cov / (st.pstdev(xs) * st.pstdev(ys))
+
+
+def item_stats(matrix: dict[str, dict[str, float]]) -> dict[str, dict]:
+    """Per-item difficulty and discrimination.
+
+    ``matrix`` is {model: {item: score 0..1}}. ``disc`` correlates the item's
+    score with the model's mean score on the OTHER items - a low value means
+    the item does not separate good models from weak ones. ``status`` is one
+    of saturated (everyone solves it), dead (nobody does), noisy (low
+    discrimination), good, or too_few_models.
+    """
+    import statistics as st
+
+    models = list(matrix)
+    items = sorted({item for scores in matrix.values() for item in scores})
+    out: dict[str, dict] = {}
+    for item in items:
+        pairs = [
+            (model, matrix[model][item])
+            for model in models
+            if item in matrix[model] and matrix[model][item] is not None
+        ]
+        if len(pairs) < 3:
+            out[item] = {"status": "too_few_models", "n": len(pairs)}
+            continue
+        values = [value for _model, value in pairs]
+        mu = st.fmean(values)
+        sd = st.pstdev(values)
+        rest = [
+            st.fmean(
+                [
+                    matrix[model][other]
+                    for other in items
+                    if other != item and matrix[model].get(other) is not None
+                ]
+                or [0]
+            )
+            for model, _value in pairs
+        ]
+        disc = _corr(values, rest)
+        if mu >= 0.95 and sd < 0.1:
+            status = "saturated"
+        elif mu <= 0.05 and sd < 0.1:
+            status = "dead"
+        elif disc is not None and disc < 0.1:
+            status = "noisy"
+        else:
+            status = "good"
+        out[item] = {
+            "mean": round(mu, 3),
+            "sd": round(sd, 3),
+            "disc": None if disc is None else round(disc, 3),
+            "status": status,
+            "n": len(pairs),
+        }
+    return out
+
+
+def keep_items(matrix: dict[str, dict[str, float]]) -> list[str]:
+    """Items worth keeping: informative, or not yet judged (too few models)."""
+    stats = item_stats(matrix)
+    return [
+        item
+        for item, row in stats.items()
+        if row["status"] in ("good", "too_few_models")
+    ]
+
+
+def rank_stability(
+    matrix: dict[str, dict[str, float]],
+    drop_frac: float = 0.2,
+    trials: int = 200,
+    seed: int = 0,
+) -> float:
+    """Agreement of the model ranking when a random share of items is dropped.
+
+    1.0 means the ranking never changes; a low value means the leaderboard is
+    an artifact of which tests happened to be included.
+    """
+    import random
+    import statistics as st
+
+    rng = random.Random(seed)
+    models = list(matrix)
+    items = sorted({item for scores in matrix.values() for item in scores})
+
+    def rank(subset: list[str]) -> dict[str, float]:
+        return {
+            model: st.fmean([matrix[model][i] for i in subset if i in matrix[model]] or [0])
+            for model in models
+        }
+
+    base = rank(items)
+    pairs = [
+        (a, b)
+        for index, a in enumerate(models)
+        for b in models[index + 1 :]
+        if base[a] != base[b]
+    ]
+    if not pairs:
+        return 1.0
+    agree = total = 0
+    for _ in range(trials):
+        subset = rng.sample(items, max(1, int(len(items) * (1 - drop_frac))))
+        current = rank(subset)
+        for a, b in pairs:
+            total += 1
+            agree += (current[a] - current[b]) * (base[a] - base[b]) > 0
+    return agree / total

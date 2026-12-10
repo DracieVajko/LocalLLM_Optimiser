@@ -116,3 +116,64 @@ def test_status_states_distinguish_environment_from_model():
     assert ExecutionStatus.UNSUPPORTED.value == "unsupported"
     assert ExecutionStatus.TIMEOUT.value == "timeout"
     assert ExecutionStatus.PASSED.value == "passed"
+
+
+def test_summarize_epochs_reports_spread_and_ci_only_with_enough_runs():
+    from lm_optimizer.benchmarks.scoring import summarize_epochs
+
+    two = summarize_epochs([90, 40])
+    assert two["n"] == 2
+    assert two["ci95"] is None  # two points: no honest 95 % interval
+
+    three = summarize_epochs([95, 40, 90])
+    assert three["score"] == 90  # median
+    assert three["ci95"] is not None
+    assert three["ci95"][0] <= three["score"] <= three["ci95"][1]
+
+
+def test_reduce_scores_pass_power_k_is_strict():
+    from lm_optimizer.benchmarks.scoring import reduce_scores
+
+    assert reduce_scores([1.0, 1.0], "pass^2") == 1.0
+    assert reduce_scores([1.0, 0.5], "pass^2") == 0.0
+    assert reduce_scores([], "median") is None
+    assert reduce_scores([3, 1, 2], "median") == 2
+
+
+def test_paired_diff_is_significant_when_every_pair_agrees():
+    from lm_optimizer.benchmarks.scoring import paired_diff
+
+    better = paired_diff([1.0, 0.5, 0.2], [0.8, 0.4, 0.0])
+    assert better["significant"] is True
+    assert better["mean_diff"] == round(0.5 / 3, 4)
+
+    coin_flip = paired_diff([1.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 1.0])
+    assert coin_flip["significant"] is False
+
+
+def test_item_stats_flags_saturated_dead_and_good_items():
+    from lm_optimizer.benchmarks.scoring import item_stats, keep_items
+
+    matrix = {
+        "weak": {"easy": 1.0, "hard": 0.0, "mid": 0.2},
+        "mid": {"easy": 1.0, "hard": 0.0, "mid": 0.6},
+        "strong": {"easy": 1.0, "hard": 0.0, "mid": 1.0},
+    }
+    stats = item_stats(matrix)
+    assert stats["easy"]["status"] == "saturated"
+    assert stats["hard"]["status"] == "dead"
+    assert stats["mid"]["status"] == "good"
+    kept = keep_items(matrix)
+    assert "mid" in kept
+    assert "easy" not in kept and "hard" not in kept
+
+
+def test_rank_stability_is_one_when_dropping_items_never_reorders():
+    from lm_optimizer.benchmarks.scoring import rank_stability
+
+    matrix = {
+        "a": {"x": 1.0, "y": 1.0, "z": 0.9},
+        "b": {"x": 0.5, "y": 0.6, "z": 0.4},
+        "c": {"x": 0.0, "y": 0.1, "z": 0.0},
+    }
+    assert rank_stability(matrix, trials=50) == 1.0
