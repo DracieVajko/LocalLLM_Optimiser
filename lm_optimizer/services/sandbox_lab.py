@@ -628,10 +628,17 @@ MINECRAFT_WORLD_TASK = SandboxTask(
         SandboxCheck(
             "camera_orbit",
             "regex",
-            r"(?s)(OrbitControls\.js|controls\s*\.\s*update\s*\(|"
-            r"camera\.position\.[xyz]\s*[+\-]?=|camera\.rotation\.[xy]\s*[+\-]?=|"
-            r"camera\.position\.set\([^)]*(Math\.(cos|sin)|angle|time|clock|elapsed)|"
-            r"(?:addEventListener\(\s*['\"](?:pointermove|mousemove|pointerdown|mousedown)['\"]|on(?:pointer|mouse)(?:move|down)\s*=).{0,4000}?camera\.position\.)",
+            # Two ways to orbit: a controls object updated in the loop, or
+            # input handlers that drive yaw/pitch/camera position. The second
+            # branch must not require camera.position to appear literally
+            # inside the handler - a correct implementation often updates
+            # yaw/pitch there and recomputes the position in a separate
+            # update function (Qwen4, 2026-12-10: real orbit, check missed).
+            r"(?s)(OrbitControls|controls\s*\.\s*update\s*\(|"
+            r"camera\.rotation\.[xy]\s*[+\-]?=|camera\.position\.[xyz]\s*[+\-]?=)"
+            r"|^(?=[\s\S]*addEventListener\(\s*['\"](?:pointermove|mousemove|"
+            r"pointerdown|mousedown|wheel|touchmove)['\"])"
+            r"(?=[\s\S]*(?:yaw|pitch|orbit|rotat|camera\.position))[\s\S]*$",
             weight=1.5,
             group="functional",
             hint="Let the user orbit the camera around the island. THREE.OrbitControls is not in three.min.js: import it as a module (examples/jsm + importmap) with controls.update() in the loop, or handle pointerdown/pointermove yourself and recompute camera.position around the island. A static camera fails this check.",

@@ -198,6 +198,33 @@ def test_deep_research_asks_for_markdown():
     assert {"has_markdown_headings", "has_bullet_lists", "has_subquestions"} <= names
 
 
+def test_minecraft_camera_orbit_accepts_a_hand_written_orbit():
+    """Qwen4's real orbit (yaw/pitch in the handler, position elsewhere) counts."""
+    from lm_optimizer.services.sandbox_lab import MINECRAFT_WORLD_TASK, evaluate_attempt
+
+    html = (
+        "<!DOCTYPE html><html><body><canvas></canvas>\n"
+        "<script>\n"
+        "let orbitYaw = 0.5, orbitPitch = 0.5, orbitDistance = 35;\n"
+        "const orbitTarget = new THREE.Vector3(0, 5, 0);\n"
+        "function updateCamera(){\n"
+        "  const x = orbitDistance * Math.sin(orbitYaw) * Math.cos(orbitPitch);\n"
+        "  camera.position.set(orbitTarget.x + x, orbitTarget.y, orbitTarget.z);\n"
+        "  camera.lookAt(orbitTarget);\n"
+        "}\n"
+        "function onMouseMove(e){ orbitYaw -= e.movementX * 0.005; orbitPitch += e.movementY * 0.005; }\n"
+        "renderer.domElement.addEventListener('mousemove', onMouseMove);\n"
+        "renderer.domElement.addEventListener('wheel', onWheel, {passive: false});\n"
+        "</script></body></html>"
+    )
+    orbit = next(c for c in MINECRAFT_WORLD_TASK.checks if c.name == "camera_orbit")
+    import re
+
+    assert re.search(orbit.value, html, re.IGNORECASE | re.DOTALL)
+    # A static camera with no input handling still fails.
+    assert not re.search(orbit.value, "<html>camera.lookAt(0,0,0)</html>", re.IGNORECASE | re.DOTALL)
+
+
 def test_sandbox_iterate_command_is_registered():
     from lm_optimizer.cli import lab as lab_cli
 
