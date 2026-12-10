@@ -138,7 +138,7 @@ verified there.
 
 | System | Status | Notes |
 |---|---|---|
-| Windows 10/11 + NVIDIA (CUDA) | **Verified live** | Reference host: RTX 3060 6 GB, 16 GB RAM |
+| Windows 10/11 + NVIDIA (CUDA) | **Verified live** | Live runs exist; no machine-specific numbers are part of the repository |
 | Windows + CPU only | Coded and unit-tested | No physical CPU-only run was recorded |
 | Linux | CI (Ubuntu runner) | Launchers exist (`start.sh`); no live LM Studio run recorded here |
 | macOS | CI (macOS runner) | Same as Linux; Apple Silicon memory is reported as unified memory |
@@ -148,7 +148,8 @@ verified there.
 | llama.cpp | **Reachable, unverified** | `lm-optimizer --backend llama-cpp` now returns a client (phase 2 was a hard error before); the client and the config translator exist, but no live `llama-server` was exercised by this repository, so treat every result as unverified |
 | Unsloth Desktop | **Supported** | Inference through the authenticated API at `http://127.0.0.1:8888`; `unsloth-managed` additionally starts its own headless `unsloth run` server per load configuration (records the exact launch command). Unsloth owns loading, so the served context is reported and a requested config stays `UNKNOWN` - see [§8a](#8a-unsloth-desktop) |
 
-Details and the reasoning behind each row: [`docs/HARDWARE.md`](docs/HARDWARE.md).
+Hardware compatibility is described generically; the repository does not keep
+machine-specific records.
 
 ## 4. Prerequisites
 
@@ -707,7 +708,6 @@ MIT - see [`LICENSE`](LICENSE).
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, module map, data flow |
 | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) | Every setting, its default and its effect |
-| [`docs/HARDWARE.md`](docs/HARDWARE.md) | Verified hardware matrix and its limits |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptoms, causes, fixes |
 | [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | How to contribute a change |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Development setup and checks |

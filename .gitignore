@@ -82,3 +82,6 @@ data/
 
 # Rust build output of the desktop shell
 desktop/target/
+
+# Local agent notes and machine-specific comparison runs (never shipped)
+NIGHT_NOTES.md

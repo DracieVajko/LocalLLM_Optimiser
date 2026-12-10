@@ -17,11 +17,29 @@ the global agent rules; the stricter rule wins.
 - When a layout claim is part of a review, state the viewport(s) used and
   whether the check was full-size or side-panel.
 
+## Local data hygiene — mandatory before EVERY commit and push
+
+- GitHub gets a **completely clean application**: source, tests, docs and
+  committed benchmark fixtures only.
+- Never stage, commit or push local run data: `results/` (sandbox runs,
+  bakeoff, history JSONL, artifacts, logs), `data/` (SQLite databases,
+  hardware/capability snapshots, caches, reports, presets), `*.log`,
+  `*.blend`, or any generated benchmark evidence.
+- **Before every commit and push, wipe local runtime state** - hardware
+  records, runs, sandbox artifacts, logs and caches. The machine-specific
+  history must not survive into a commit.
+- Verify with `git status --short` and `git diff --cached --name-only` that no
+  path under `results/`, `data/`, `*.log` or generated artifacts is staged.
+  Unstage and remove anything that slipped in before committing.
+- No run records on GitHub under any circumstances: no sandboxes, no score
+  histories, no hardware fingerprints, no agent work notes containing runs.
+- `benchmarks/vision/` and the committed artifacts in `benchmarks/` are the
+  only evidence allowed in the repository; they are source fixtures, not
+  local runs.
+
 ## Other project rules
 
 - Read `docs/DEVELOPMENT.md` before changing the repository layout or test
   commands; it documents both test roots, the optional external tools and the
   local-data directories.
-- Preserve `results/`, `data/`, `benchmarks/vision/` and committed benchmark
-  artifacts. They are runtime data or evidence, not disposable clutter.
 - Do not commit or push without explicit user consent. Do not force-push.
