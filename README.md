@@ -102,7 +102,7 @@ machine.
 | Speed search | Context length × flash attention × KV placement × batch sizes | **Measured** (server timing) |
 | Quality suite | 6 fixed tests (instruction following, structured JSON, coding, arithmetic reasoning, Slovak translation, hallucination resistance) with hard gates | **Measured** (test output) |
 | Model fit | Whether a model file fits the free VRAM, based on file size and bits per weight | **Estimated** (labelled as such) |
-| Sandbox tasks | 18 built-in tasks across text, web, research, security, Blender and vision, scored by file/keyword/structure checks and pixels for visual output | **Measured** (checks and pixels) |
+| Sandbox tasks | 22 built-in tasks across text, web, research, security, Blender and vision, scored by file/keyword/structure checks and pixels for visual output | **Measured** (checks and pixels) |
 | AI compare | Blind two-pass LLM judge reviews scores **and** output evidence, validates quotes against hard gates, and reports score/output conflicts | **Judged** over measured results |
 | Model bake-off | One model at a time, load time separated from generation time, per-task reports | **Measured** |
 | Frontier comparison | Same prompt for a hosted model, imported and scored with the same checks | **Measured** for the artifact, **not** for the provider's own hardware |
@@ -481,7 +481,7 @@ The task definitions live in
 the checks and their semantics are described in
 [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md).
 
-### Built-in tasks (21)
+### Built-in tasks (22)
 
 | Group | Tasks |
 |---|---|
@@ -489,7 +489,7 @@ the checks and their semantics are described in
 | Web | `company_website`, `minecraft_world` |
 | Research | `research_synthesis` |
 | Security | `security_code_review` |
-| CAD | `cad_mounting_plate`, `cad_shovel_handle` |
+| CAD | `cad_mounting_plate`, `cad_shovel_handle`, `cad_text_plate` |
 | Blender | `blender_city`, `blender_product` |
 | Vision | `vision_describe`, `vision_counting_coins`, `vision_data_budget_chart`, `vision_logic_penrose_triangle`, `vision_ocr_prescription`, `vision_objects_living_room`, `vision_dense_market_street`, `vision_dense_city_traffic`, `vision_ui_confluence_page` |
 

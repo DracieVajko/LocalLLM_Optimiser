@@ -16,7 +16,6 @@ instruction sheet.
 | `minecraft_world` | `prompts/minecraft_world.txt` | `index.html` |
 | `company_website` | `prompts/company_website.txt` | `index.html` |
 | `deep_research_report` | `prompts/deep_research_report.txt` | `index.html` |
-| `blender_city` | `prompts/blender_city.txt` | `build_scene.py` |
 
 Do not shorten the prompt, add follow-up messages, or ask for a different
 design — the comparison only works if every provider gets the same text.
@@ -40,7 +39,6 @@ The importer strips a markdown fence and writes
 scores and screenshots it:
 
 ```powershell
-$env:PATH += ";C:\Program Files\Blender Foundation\Blender 5.3"
 python tools/compare_models.py --tasks all --include-bakeoff
 ```
 

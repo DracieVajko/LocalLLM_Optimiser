@@ -4,7 +4,6 @@
 |---|---|
 | `ARCHITECTURE.md` | Layers, module map and data flow of the whole system. |
 | `CONFIGURATION.md` | Every environment variable, its default and what it influences. |
-| `HARDWARE.md` | What was verified on which hardware - and what was not. |
 | `TROUBLESHOOTING.md` | Symptoms, real causes and the fixes that worked. |
 | `CONTRIBUTING.md` | How to contribute a change (and what the bar is). |
 | `DEVELOPMENT.md` | Development setup, checks, repository layout. |
@@ -15,6 +14,7 @@
 | `UNSLOTH_DESKTOP.md` | Unsloth Desktop integration: connection, endpoints, request rules, live verification and limits. |
 | `BENCHMARK_SUITE_2.md` | The extension plan: benchmark contract, CAD/Blender/Minecraft/Web/Writing/Cyber/Visio designs, sources and roadmap. |
 | `SCORING_ENGINE.md` | Scoring audit and architecture: result states, evidence contract, hard gates, reliability, migration. |
+| `OPTIMIZATION_DEVICES.md` | Measured hot spots (STL, PNG, history) and where a Rust rewrite would actually help; device RAM/CPU guidance. |
 | `metrics_semantics.md` | What every metric means, how medians vs means are computed, and which values are estimates. |
 | `MEASUREMENT_CONTAMINATION.md` | How a polluted machine invalidates a measurement. |
 | `EXAMPLE_RESULTS.md` | Real output examples, including the current verification snapshot and a historical reference run. |
