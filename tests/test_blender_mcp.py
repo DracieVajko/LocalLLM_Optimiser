@@ -455,3 +455,31 @@ def test_viewport_screenshot_round_trip():
     assert result.result == {"image": "iVBORw0KGgo="}
     assert server.received[0]["type"] == "get_viewport_screenshot"
     assert server.received[0]["params"] == {"filepath": "C:/run/viewport.png"}
+
+
+def test_next_turn_sees_the_models_own_code(tmp_path: Path):
+    """Without an echo the model cannot remember what it already ran."""
+    client = _FakeMCPClient(connected=True, workdir=tmp_path)
+    replies = [
+        '{"tool": "execute_code", "code": "import bpy\\nmake_tower()"}',
+        '{"tool": "execute_code", "code": "import bpy\\nmake_blades()"}',
+        '{"tool": "finish"}',
+    ]
+    seen: list[str] = []
+
+    def generate(feedback: str) -> str:
+        seen.append(feedback)
+        return replies.pop(0) if replies else '{"tool": "finish"}'
+
+    asyncio.run(
+        run_mcp_session(
+            generate=generate,
+            workdir=tmp_path,
+            max_turns=6,
+            timeout_s=30,
+            client=client,
+        )
+    )
+
+    assert "make_tower()" in seen[1]
+    assert "make_blades()" in seen[2]

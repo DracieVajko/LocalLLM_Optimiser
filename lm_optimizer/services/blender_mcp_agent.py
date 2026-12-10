@@ -627,8 +627,16 @@ async def run_mcp_session(
         if not reply.ok:
             result.tool_call_errors += 1
         summary = _summarise_result(reply)
+        # Echo the model's own code back: without it the next turn sees only
+        # tool results and repeats the same block (it cannot remember what it
+        # wrote). The full code is on disk in the run directory.
+        code_echo = (
+            f"```python\n{code[:600]}{'...' if len(code) > 600 else ''}\n```\n"
+            if tool == "execute_code"
+            else ""
+        )
         exchange = (
-            f"[ASSISTANT TOOL CALL] {tool}\n[TOOL RESULT ok={reply.ok} "
+            f"[ASSISTANT TOOL CALL] {tool}\n{code_echo}[TOOL RESULT ok={reply.ok} "
             f"status={reply.status}]\n{summary}"
         )
         if tool == "execute_code":
