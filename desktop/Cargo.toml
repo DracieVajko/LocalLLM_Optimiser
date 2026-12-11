@@ -21,6 +21,11 @@ eframe = { version = "0.38.0", default-features = false, features = ["glow", "de
 ureq = { version = "3.6.0", default-features = false }
 serde_json = "1.0.157"
 
+# winit needs a windowing backend on Linux: eframe's defaults provide x11
+# and wayland, which our default-features=false build does not enable.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+
 [profile.release]
 lto = true
 strip = true
