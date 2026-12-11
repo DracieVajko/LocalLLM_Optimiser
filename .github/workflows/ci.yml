@@ -146,3 +146,41 @@ jobs:
           npx --yes eslint@8 --no-eslintrc --env browser,es2022 \
             --parser-options '{"ecmaVersion":2022}' \
             --rule 'no-undef:error' "$RUNNER_TEMP/workspace_inline.js"
+
+  # The desktop front-end is Rust and must build on every OS we claim to
+  # support. The binaries are attached to the run as artifacts (no releases).
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux window dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev \
+            libxi-dev libgl1-mesa-dev
+      - name: Build native front-end
+        working-directory: desktop
+        run: cargo build --release
+      - name: Package binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ -f desktop/target/release/llm-optimiser-desktop.exe ]; then
+            cp desktop/target/release/llm-optimiser-desktop.exe dist/
+          else
+            cp desktop/target/release/llm-optimiser-desktop dist/
+          fi
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llm-optimiser-desktop-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error

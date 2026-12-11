@@ -68,13 +68,79 @@ fn probe_version(port: u16) -> Option<String> {
     }
 }
 
+/// Per-user data directory for an installed app (never the exe's folder).
+fn data_home() -> std::path::PathBuf {
+    use std::path::PathBuf;
+
+    #[cfg(windows)]
+    {
+        if let Ok(base) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(base).join("LocalLLM Optimiser");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("LocalLLM Optimiser");
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Ok(base) = std::env::var("XDG_DATA_HOME") {
+            return PathBuf::from(base).join("local-llm-optimiser");
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("local-llm-optimiser");
+        }
+    }
+    std::env::temp_dir().join("local-llm-optimiser")
+}
+
+/// Working directory for the server: its `data/`, `results/` and `logs/`
+/// land here instead of next to the exe (which may be Downloads or the
+/// Desktop).
+///
+/// `LM_OPTIMIZER_HOME` wins; then a checkout (the exe lives inside the
+/// repository, recognised by `pyproject.toml` + the package); otherwise one
+/// per-user app folder.
+fn app_root() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("LM_OPTIMIZER_HOME") {
+        if !home.trim().is_empty() {
+            return std::path::PathBuf::from(home);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for dir in exe.ancestors().skip(1) {
+            if dir.join("pyproject.toml").is_file() && dir.join("lm_optimizer").is_dir() {
+                return dir.to_path_buf();
+            }
+        }
+    }
+    data_home()
+}
+
 /// Start the web server on `port`; returns the child we own.
 fn start_server(port: u16) -> Option<Child> {
-    for launcher in ["python", "py"] {
+    let root = app_root();
+    let _ = std::fs::create_dir_all(&root);
+    #[cfg(windows)]
+    let launchers = ["python", "py"];
+    #[cfg(not(windows))]
+    let launchers = ["python3", "python"];
+    for launcher in launchers {
         let mut command = Command::new(launcher);
         command
             .args(["-m", "lm_optimizer.web_main"])
-            .env("WEB_UI_PORT", port.to_string());
+            .env("WEB_UI_PORT", port.to_string())
+            // Relative paths (data/, results/, logs/) resolve here, not in
+            // whatever folder the exe was opened from.
+            .current_dir(&root);
         // A GUI app must not flash a console window for its server.
         #[cfg(windows)]
         {

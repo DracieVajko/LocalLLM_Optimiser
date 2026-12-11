@@ -18,20 +18,47 @@ is spawned with `CREATE_NO_WINDOW` - no popup, no admin prompt.
 
 ## Requirements
 
-- Rust (the GNU Windows target works with MinGW-w64).
-- The Python package installed and on `PATH` (`python` or `py`).
-- For `--webui` only: the WebView2 runtime (part of Windows 10/11 via Edge).
+- Rust (the GNU Windows target works with MinGW-w64; Linux and macOS use the default toolchain).
+- The Python package installed and on `PATH` (`python`/`py` on Windows, `python3`/`python` elsewhere).
+- For `--webui` only: the WebView2 runtime on Windows, WebKitGTK on Linux.
+
+## Where runtime files go
+
+The server's `data/`, `results/` and `logs/` never appear next to the exe in
+Downloads or on the Desktop:
+
+1. `LM_OPTIMIZER_HOME` if set,
+2. the repository root when the exe runs from a checkout (a parent folder has
+   `pyproject.toml` and `lm_optimizer/`),
+3. otherwise one per-user app folder:
+   `%LOCALAPPDATA%\LocalLLM Optimiser` (Windows),
+   `~/Library/Application Support/LocalLLM Optimiser` (macOS),
+   `~/.local/share/local-llm-optimiser` (Linux).
 
 ## Build
+
+Windows:
 
 ```powershell
 # From this directory. On Windows with the GNU toolchain, put MinGW on PATH:
 #   $env:PATH = "<mingw64>\bin;" + $env:PATH
-powershell -ExecutionPolicy Bypass -File .\build.ps1
+powershell -ExecutionPolicy Bypass -File .\build.ps1            # native
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -WebUi     # + --webui
 ```
 
-`build.ps1` runs the release build and copies `WebView2Loader.dll` next to the
-exe (needed only by the `--webui` mode; the native window does not use it).
+Linux / macOS:
+
+```bash
+./build.sh                 # native window
+./build.sh --features webui  # optional embedded Web UI (needs WebKitGTK on Linux)
+```
+
+On Linux the native window needs `libxkbcommon-dev libwayland-dev libx11-dev
+libxi-dev libgl1-mesa-dev`; for `--features webui` also `libwebkit2gtk-4.1-dev
+libgtk-3-dev`.
+
+The CI `desktop` job builds all three platforms and attaches the binaries to
+the run as artifacts (this repository publishes no releases).
 
 ## Run
 
