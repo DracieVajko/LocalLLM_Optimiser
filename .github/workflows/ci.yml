@@ -108,10 +108,23 @@ jobs:
                   log = stderr_log.read_text(errors="replace")[-2000:]
                   print("browser stderr:\n" + log)
                   raise SystemExit("browser did not expose DevToolsActivePort")
-              with urllib.request.urlopen(
-                  f"http://127.0.0.1:{port}/json/version", timeout=5
-              ) as response:
-                  assert response.status == 200, response.status
+              # The port file appears before the HTTP endpoint is ready: retry
+              # until the deadline instead of one 5 s request that can time out.
+              ok = False
+              while time.time() < deadline:
+                  try:
+                      with urllib.request.urlopen(
+                          f"http://127.0.0.1:{port}/json/version", timeout=5
+                      ) as response:
+                          if response.status == 200:
+                              ok = True
+                              break
+                  except Exception:
+                      time.sleep(0.5)
+              if not ok:
+                  log = stderr_log.read_text(errors="replace")[-2000:]
+                  print("browser stderr:\n" + log)
+                  raise SystemExit(f"CDP endpoint did not answer on port {port}")
               print(f"headless launch + CDP OK on port {port}")
           finally:
               proc.terminate()
