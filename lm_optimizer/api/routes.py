@@ -2923,7 +2923,13 @@ def _duel_files_dir(job_id: str):
 def delete_duel(job_id: str) -> dict[str, Any]:
     """Delete a duel record plus its generated files."""
 
+    import re
     import shutil
+
+    # The id becomes a directory name under the sandbox root: reject anything
+    # that is not a plain id before rmtree can follow it outside.
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
+        raise HTTPException(status_code=400, detail="invalid duel id")
 
     try:
         shutil.rmtree(_duel_files_dir(job_id), ignore_errors=True)

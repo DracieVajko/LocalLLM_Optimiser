@@ -189,6 +189,8 @@ def inspect_blend(blend_path: Path, *, timeout_s: float = 120.0) -> BlendStats:
                     "--background",
                     # Deterministic inspect: ignore the user's add-ons/prefs.
                     "--factory-startup",
+                    # Never run Python embedded in a model-generated .blend.
+                    "--disable-autoexec",
                     str(blend_path.resolve()),
                     "--python",
                     str(script),

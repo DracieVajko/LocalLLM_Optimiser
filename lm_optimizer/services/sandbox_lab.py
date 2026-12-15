@@ -2210,6 +2210,36 @@ def validate_custom_prompt(spec: dict) -> dict:
 # --- 13.5 Security --------------------------------------------------------
 
 
+#: Shell operators that could chain a second command behind an allowlisted
+#: one: ``run_command`` executes through a shell, so the executable check
+#: alone would not stop ``python x.py & powershell ...``.
+_SHELL_OPERATORS = frozenset(";&|<>(){}[]^\n\r")
+#: Characters a shell expands even inside double quotes (cmd: %VAR% !VAR!,
+#: PowerShell: $var `cmd): always rejected.
+_SHELL_EXPANSIONS = frozenset("$`%!")
+
+
+def _has_shell_metacharacters(command: str) -> bool:
+    """True when the command could chain or expand into a second command.
+
+    Operators count only outside quotes (``python -c "a; b"`` is one command);
+    expansion characters count everywhere because double quotes do not stop
+    the shell from expanding them.
+    """
+    quote = ""
+    for ch in command:
+        if ch in _SHELL_EXPANSIONS:
+            return True
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch in _SHELL_OPERATORS:
+            return True
+    return False
+
+
 def _basename_any(path_token: str) -> str:
     """Basename for both Windows and POSIX path styles.
 
@@ -2265,6 +2295,8 @@ class SandboxPolicy:
         except ValueError:
             return False
         if not parts:
+            return False
+        if _has_shell_metacharacters(command):
             return False
         exe = _normalize_executable(_basename_any(parts[0]))
         return exe in {_normalize_executable(e) for e in self.allowed_executables}

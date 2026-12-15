@@ -46,3 +46,40 @@ def test_mutating_request_requires_token(monkeypatch):
             headers={"X-API-Token": "secret"},
         )
         assert present.status_code != 401
+
+
+def test_duel_delete_rejects_a_traversing_id(monkeypatch, tmp_path):
+    """The id becomes a directory name: rmtree must never leave the root."""
+    from lm_optimizer.services import sandbox as _sb
+
+    root = tmp_path / "sandbox"
+    root.mkdir()
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("keep", encoding="utf-8")
+    monkeypatch.setattr(_sb, "DEFAULT_SANDBOX_ROOT", root)
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.delete("/api/duels/..%5Cvictim")
+
+    assert response.status_code == 400
+    assert (victim / "keep.txt").exists()
+
+
+def test_duel_html_is_served_in_an_opaque_origin(monkeypatch, tmp_path):
+    """Model-written HTML must carry the sandbox CSP, not run same-origin."""
+    from lm_optimizer.services import sandbox as _sb
+
+    monkeypatch.setattr(_sb, "DEFAULT_SANDBOX_ROOT", tmp_path)
+    side = tmp_path / "job1" / "A"
+    side.mkdir(parents=True)
+    (side / "index.html").write_text(
+        "<html><script>fetch('/api/settings')</script></html>", encoding="utf-8"
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/sandbox/files/job1/A/index.html")
+
+    assert response.status_code == 200
+    csp = response.headers.get("content-security-policy", "")
+    assert "sandbox" in csp and "allow-same-origin" not in csp

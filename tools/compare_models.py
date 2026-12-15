@@ -194,14 +194,18 @@ def screenshot(path: Path, out: Path, full_page: bool = False) -> str | None:
     if out.exists() and out.stat().st_size > 0:
         return out.relative_to(OUT).as_posix()
 
-    cmd = (
-        f'npx playwright screenshot --browser=chromium '
-        f'--viewport-size="1280,{height}" --wait-for-timeout=4000 '
-        f'{"--full-page " if full_page else ""}"{uri}" "{out}"'
-    )
+    argv = [
+        "npx", "playwright", "screenshot", "--browser=chromium",
+        f"--viewport-size=1280,{height}", "--wait-for-timeout=4000",
+    ]
+    if full_page:
+        argv.append("--full-page")
+    # An argv list (no shell) keeps a crafted artifact name from injecting
+    # extra commands into the fallback screenshot call.
+    argv += [uri, str(out)]
     try:
         proc = subprocess.run(
-            cmd, shell=True, capture_output=True, text=True, timeout=300
+            argv, capture_output=True, text=True, timeout=300
         )
     except Exception as exc:
         print(f"[visual] {path.name}: {type(exc).__name__}: {exc}")

@@ -50,9 +50,13 @@ def default_ollama_home() -> Path:
 def resolve_ollama_defaults_path(model_id: str, home: Path | None = None) -> Path:
     """Resolve the path to an Ollama model's optimizer defaults file."""
     home = home or default_ollama_home()
-    # Sanitize model_id for filesystem safety
-    safe_id = model_id.replace(":", "_").replace("/", os.sep)
-    return home / "optimizer-defaults" / f"{safe_id}.json"
+    # Sanitize model_id for filesystem safety: ":" is Ollama's tag separator
+    # and "/" a namespace separator that stays inside the defaults directory.
+    # "." / ".." segments and backslashes would escape it.
+    parts = [part for part in model_id.replace(":", "_").split("/") if part]
+    if not parts or any(part in (".", "..") or "\\" in part for part in parts):
+        raise DefaultsError(f"Invalid Ollama model id: {model_id!r}")
+    return home / "optimizer-defaults" / Path(*parts[:-1], parts[-1] + ".json")
 
 
 def _read_ollama_document(path: Path) -> tuple[dict, bool]:

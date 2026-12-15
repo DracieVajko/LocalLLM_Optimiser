@@ -498,6 +498,25 @@ def test_policy_blocks_unlisted_executables(tmp_path):
     assert not policy.is_command_allowed("curl https://example.com")
 
 
+def test_policy_blocks_shell_chaining_behind_an_allowed_executable(tmp_path):
+    """The allowlist checks only the first token; shell operators must not chain."""
+    policy = SandboxPolicy(workdir=tmp_path, allowed_executables=("python",))
+    assert policy.is_command_allowed("python script.py")
+    # A quoted ';' is part of one program, not a second command.
+    assert policy.is_command_allowed('python -c "import sys; sys.exit(3)"')
+    for command in (
+        "python script.py & powershell -Command calc",
+        "python script.py; curl https://example.com",
+        "python script.py | powershell",
+        "python script.py && del important.txt",
+        "python `script.py`",
+        "python $(whoami).py",
+        "python script.py > out.txt",
+        "python script.py\npowershell",
+    ):
+        assert not policy.is_command_allowed(command), command
+
+
 def test_policy_with_empty_allowlist_blocks_everything(tmp_path):
     policy = SandboxPolicy(workdir=tmp_path)
     assert not policy.is_command_allowed("python script.py")

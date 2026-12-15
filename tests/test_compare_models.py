@@ -87,3 +87,34 @@ def test_discover_ignores_unknown_directories(tmp_path: Path) -> None:
 
     expected = tmp_path / "chatgpt" / "minecraft_world" / "index.html"
     assert found == [("chatgpt", "minecraft_world", expected)]
+
+
+def test_screenshot_fallback_uses_an_argv_list_without_a_shell(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """A crafted artifact name must not reach a shell in the fallback path."""
+    import subprocess
+
+    page = tmp_path / "index.html"
+    page.write_text("<html></html>", encoding="utf-8")
+    out = tmp_path / "shot.png"
+
+    class FakeHtmlShot:
+        @staticmethod
+        def capture(*args, **kwargs):
+            raise RuntimeError("browser unavailable")
+
+    monkeypatch.setattr(compare, "_html_shot", lambda: FakeHtmlShot)
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        seen["shell"] = kwargs.get("shell")
+        return subprocess.CompletedProcess(argv, 1, "", "failed")
+
+    monkeypatch.setattr(compare.subprocess, "run", fake_run)
+
+    assert compare.screenshot(page, out) is None
+    assert isinstance(seen["argv"], list)
+    assert seen["shell"] is None
+    assert str(out) in seen["argv"]

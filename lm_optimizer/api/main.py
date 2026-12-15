@@ -475,7 +475,13 @@ async def sandbox_file(job_id: str, side: str) -> dict[str, Any]:
 
         raise _HE(status_code=404, detail="file not found")
 
-    return Response(content=html, media_type="text/html")
+    # The HTML is model output: serve it in an opaque origin like every other
+    # generated artifact, so it cannot call the workspace API same-origin.
+    from lm_optimizer.api.routes import _artifact_headers
+
+    return Response(
+        content=html, media_type="text/html", headers=_artifact_headers()
+    )
 
 
 
