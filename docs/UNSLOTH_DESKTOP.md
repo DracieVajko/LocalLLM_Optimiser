@@ -83,6 +83,13 @@ python scripts/verify_thinkguard_live.py     # cancellation + thinking handoff
 python scripts/verify_prompt_tokens.py       # served prompt == local template
 ```
 
+A live pytest suite also covers the endpoint itself (opt-in, never loads a
+model; the chat check skips unless one is already loaded):
+
+```bash
+pytest tests/test_unsloth_live.py -m live_unsloth -v
+```
+
 1. **Server-side cancellation.** It opens a streaming request that is asked to
    produce thousands of tokens, reads a few chunks, closes the response, then
    waits for `/slots` to report idle and samples

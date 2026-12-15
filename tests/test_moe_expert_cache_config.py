@@ -34,16 +34,20 @@ def _get_test_class():
     return mod.TestMoEExpertCache
 
 
-def test_expert_cache_excluded_by_default():
-    """`pytest -q` should NOT collect expert_cache tests.
+def _default_marker_expression() -> str:
+    """The -m expression in pyproject addopts (the default selection)."""
+    import re
 
-    Verifies that pyproject.toml addopts = ["-m", "not expert_cache"]
-    effectively excludes expert_cache tests from the default suite.
-    """
     pyproject = Path("pyproject.toml").read_text(encoding="utf-8")
-    assert 'addopts = ["-m", "not expert_cache"]' in pyproject, (
-        "pyproject.toml must have addopts = [\"-m\", \"not expert_cache\"] "
-        f"to exclude expert_cache tests by default. Got:\n{pyproject}"
+    match = re.search(r'addopts\s*=\s*\[\s*"-m",\s*"([^"]+)"', pyproject)
+    assert match, f"pyproject.toml must set addopts = [\"-m\", ...]. Got:\n{pyproject}"
+    return match.group(1)
+
+
+def test_expert_cache_excluded_by_default():
+    """`pytest -q` should NOT collect expert_cache tests."""
+    assert "not expert_cache" in _default_marker_expression(), (
+        "pyproject.toml addopts must exclude expert_cache tests by default"
     )
 
 
@@ -62,8 +66,7 @@ def test_expert_cache_included_with_explicit_marker():
 
 def test_expert_cache_excluded_when_explicitly_disabled():
     """`-m "not expert_cache"` should exclude expert_cache tests explicitly."""
-    pyproject = Path("pyproject.toml").read_text(encoding="utf-8")
-    assert 'addopts = ["-m", "not expert_cache"]' in pyproject
+    assert "not expert_cache" in _default_marker_expression()
 
 
 @pytest.mark.asyncio
