@@ -48,6 +48,26 @@ def test_mutating_request_requires_token(monkeypatch):
         assert present.status_code != 401
 
 
+def test_cross_origin_mutation_is_refused():
+    """A visited web page can send simple POSTs to loopback: refuse them.
+
+    CORS only hides the response - it does not stop the side effect - so the
+    server itself must reject a non-loopback Origin on mutating requests.
+    """
+    with TestClient(app, raise_server_exceptions=False) as client:
+        evil = client.post(
+            "/api/connect?url=http://127.0.0.1:1234",
+            headers={"Origin": "https://evil.example.com"},
+        )
+        assert evil.status_code == 403
+
+        local = client.post(
+            "/api/connect?url=http://127.0.0.1:1234",
+            headers={"Origin": "http://127.0.0.1:9999"},
+        )
+        assert local.status_code != 403
+
+
 def test_duel_delete_rejects_a_traversing_id(monkeypatch, tmp_path):
     """The id becomes a directory name: rmtree must never leave the root."""
     from lm_optimizer.services import sandbox as _sb

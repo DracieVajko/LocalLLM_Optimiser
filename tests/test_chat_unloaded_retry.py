@@ -9,9 +9,9 @@ from lm_optimizer.services.host import lm_studio
 from lm_optimizer.services.host.lm_studio import LMStudioClient
 
 
-def _unloaded_error() -> httpx.HTTPStatusError:
+def _unloaded_error(message: str = "Model is unloaded.") -> httpx.HTTPStatusError:
     response = httpx.Response(
-        500, json={"error": {"message": "Model is unloaded."}}
+        500, json={"error": {"message": message}}
     )
     return httpx.HTTPStatusError(
         "500", request=httpx.Request("POST", "http://test/api/v1/chat"), response=response
@@ -20,6 +20,10 @@ def _unloaded_error() -> httpx.HTTPStatusError:
 
 def test_unloaded_error_detector():
     assert lm_studio._is_model_unloaded_error(_unloaded_error())
+    # The variant LM Studio returns right after an explicit load request.
+    assert lm_studio._is_model_unloaded_error(
+        _unloaded_error("Model unloaded by user or API request.")
+    )
 
     other = httpx.Response(500, json={"error": {"message": "boom"}})
     exc = httpx.HTTPStatusError(

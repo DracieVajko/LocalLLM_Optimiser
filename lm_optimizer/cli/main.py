@@ -114,6 +114,10 @@ app.add_typer(_lab.app, name="lab")
 from lm_optimizer.cli.scheduler import scheduler_app as _scheduler_app
 app.add_typer(_scheduler_app, name="schedule")
 
+from lm_optimizer.cli import security as _security  # noqa: E402
+
+app.add_typer(_security.app, name="security")
+
 console = Console()
 
 logger = get_logger(__name__)
@@ -354,6 +358,79 @@ async def _execute_optimization_workflow(
         gpu_via_cli=gpu_via_cli,
         progress_cb=advanced.pop("progress_cb", None),
     )
+
+
+def _security_static_preflight(model: str) -> dict[str, Any] | None:
+    """Print static model-security findings and abort on HIGH/CRITICAL risk."""
+    try:
+        from lm_optimizer.services.model_security import (
+            SEVERITY_ORDER,
+            static_security_scan,
+        )
+
+        report = static_security_scan(model)
+    except Exception as exc:  # noqa: BLE001 - a scan failure must not crash the CLI
+        logger.debug("Static security preflight unavailable", error=str(exc)[:160])
+        return None
+    status = str(report.get("status", "CLEAN"))
+    if status == "CLEAN":
+        return report
+    console.print(f"[yellow]Security preflight ({model}): {status}[/yellow]")
+    findings = list(report.get("findings") or [])
+    for finding in findings:
+        sev = str(finding.get("severity", ""))
+        if SEVERITY_ORDER.get(sev, 0) < SEVERITY_ORDER["WARNING"]:
+            continue
+        color = "red" if sev in ("HIGH", "CRITICAL") else "yellow"
+        evidence = str(finding.get("evidence", "") or "")[:160]
+        suffix = f" — {evidence}" if evidence else ""
+        console.print(
+            f"  [{color}]{sev}[/{color}] {finding.get('category')}: "
+            f"{finding.get('detail')}{suffix}"
+        )
+    if report.get("action_required"):
+        console.print(
+            "[bold red]Security preflight aborted: HIGH/CRITICAL risk. Inspect with "
+            "`lm-optimizer security scan <model>`; pass --no-security to override.[/bold red]"
+        )
+        sys.exit(1)
+    return report
+
+
+async def _security_canary_preflight(client, model: str) -> dict[str, Any] | None:
+    """Run the canary probes before an optimization and abort on CRITICAL."""
+    try:
+        from lm_optimizer.services.model_security import probe_model
+
+        report = await probe_model(client, model)
+    except Exception as exc:  # noqa: BLE001 - probe is best-effort before the run
+        logger.warning(
+            "Security canary probe unavailable", model=model, error=str(exc)[:160]
+        )
+        return None
+    status = str(report.get("status", "CLEAN"))
+    if status != "CLEAN":
+        from lm_optimizer.cli.security import _print_probe_report
+
+        _print_probe_report(report)
+    if status == "CRITICAL":
+        console.print(
+            "[bold red]Security canary CRITICAL: blocking automatic tests for this "
+            "model (pass --no-security to override).[/bold red]"
+        )
+        sys.exit(1)
+    return report
+
+
+def _show_canary_report_from_result(result: Any) -> None:
+    """Print the canary report attached to a benchmark result, if present."""
+    generation = getattr(result, "generation", None) or {}
+    report = generation.get("security_canary") if isinstance(generation, dict) else None
+    if not isinstance(report, dict):
+        return
+    from lm_optimizer.cli.security import _print_probe_report
+
+    _print_probe_report(report)
 
 
 def _host_info_dict(hardware, note: str | None = None) -> dict:
@@ -1129,6 +1206,11 @@ def benchmark(
         "--max-tokens-scale",
         help="Scale case max-tokens 0.25-1.0 for slow models (may fail quality gates)",
     ),
+    security: bool = typer.Option(
+        True,
+        "--security/--no-security",
+        help="Run static GGUF security scan and behavioral canary probes",
+    ),
 ):
     """Run benchmark with specific configuration."""
 
@@ -1150,6 +1232,9 @@ def benchmark(
                 console.print("[red]Stale models loaded, aborting. Unload them first.[/red]")
 
                 sys.exit(1)
+
+            if security:
+                _security_static_preflight(model)
 
             # Unsloth owns loading: read the context it actually serves so the
             # report never presents the requested --context as loaded.
@@ -1173,6 +1258,7 @@ def benchmark(
                 client,
                 benchmark_config=_benchmark_config_obj(repetitions, max_tokens_scale),
                 style=style,
+                security_probe=security,
             )
 
             with console.status("Running benchmark..."):
@@ -1183,6 +1269,7 @@ def benchmark(
             _display_benchmark_result(
                 result, model, backend=backend, loaded_context=loaded_context
             )
+            _show_canary_report_from_result(result)
 
         except Exception as e:
             logger.exception("Benchmark failed")
@@ -1904,6 +1991,11 @@ def optimize(
     non_interactive: bool = typer.Option(
         False, "--non-interactive", help="Never prompt; unspecified experiments stay OFF"
     ),
+    security: bool = typer.Option(
+        True,
+        "--security/--no-security",
+        help="Run static GGUF security scan and behavioral canary probes",
+    ),
     wait_interval: float = typer.Option(
         60.0,
         "--wait-interval",
@@ -2293,6 +2385,9 @@ def optimize(
 
                 return
 
+            if security:
+                _security_static_preflight(model)
+
             advanced.update(effective["experimental"])
 
             advanced["min_speed"] = min_speed
@@ -2373,6 +2468,9 @@ def optimize(
                     )
 
                 advanced["progress_cb"] = _bar
+
+                if security:
+                    await _security_canary_preflight(client, model)
 
                 result = await _execute_optimization_workflow(
                     client,

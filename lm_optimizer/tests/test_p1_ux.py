@@ -418,9 +418,9 @@ class TestWebsocket:
 
         opt = _optimizer_with_state([_cfg_result(ctx=4096, gen=41.2)])
         opt.state.run.stage = OptimizationStage.COARSE_SEARCH
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api.state import registry
 
-        routes._current_optimizer = opt
+        registry.set(opt, opt.state.run.id)
         sent = []
 
         class FakeWS:
@@ -428,7 +428,7 @@ class TestWebsocket:
                 sent.append(data)
 
         asyncio.run(ws.send_current_state(opt.state.run.id, FakeWS()))
-        routes._current_optimizer = None
+        registry.clear()
         kinds = {m.get("type") for m in sent}
         assert "progress" in kinds and "log" in kinds
         prog = next(m for m in sent if m.get("type") == "progress")

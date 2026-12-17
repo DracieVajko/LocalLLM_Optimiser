@@ -6,6 +6,8 @@ import os
 
 from typing import Any
 
+from urllib.parse import urlparse
+
 from contextlib import asynccontextmanager
 
 
@@ -14,7 +16,7 @@ from fastapi import FastAPI, Request
 
 from fastapi.middleware.cors import CORSMiddleware
 
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from fastapi.staticfiles import StaticFiles
 
@@ -162,6 +164,18 @@ async def _require_token_for_remote_clients(request: Request, call_next):
 
     client_host = request.client.host if request.client else ""
 
+    # Cross-origin mutations are refused even from loopback: a web page the
+    # user visits can send simple POSTs to 127.0.0.1 without a CORS preflight,
+    # and CORS alone only hides the response, it does not stop the side effect.
+    origin = request.headers.get("origin")
+
+    if origin and request.method.upper() in _MUTATING_METHODS:
+        origin_host = (urlparse(origin).hostname or "").lower()
+        if origin_host not in _LOOPBACK_CLIENTS:
+            return JSONResponse(
+                {"detail": "cross-origin request refused"}, status_code=403
+            )
+
     if (
 
         token
@@ -214,6 +228,9 @@ app.include_router(lab_status_router, prefix="/api")
 from lm_optimizer.api.prism_routes import router as prism_router
 app.include_router(prism_router, prefix="/api")
 
+from lm_optimizer.api.security_routes import router as security_router
+app.include_router(security_router, prefix="/api")
+
 app.include_router(ws_router)
 
 
@@ -221,6 +238,23 @@ app.include_router(ws_router)
 # Static files
 
 app.mount("/static", StaticFiles(directory="lm_optimizer/ui/static"), name="static")
+
+_FAVICON_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>"
+    "<rect width='16' height='16' rx='3' fill='#111827'/>"
+    "<path d='M4 11V5h2.2l1.8 3 1.8-3H12v6H10.2V7.6L8.4 10H7.6L5.8 7.6V11z' fill='#e5e7eb'/>"
+    "</svg>"
+)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    """Serve the app icon inline: browsers request it on every page load."""
+    return Response(
+        content=_FAVICON_SVG,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 

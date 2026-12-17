@@ -126,6 +126,7 @@ def _is_model_unloaded_error(exc: httpx.HTTPStatusError) -> bool:
         message = exc.response.text.lower()
     return (
         "model is unloaded" in message
+        or "model unloaded" in message
         or "cannot find model" in message
         or "already been unloaded" in message
     )

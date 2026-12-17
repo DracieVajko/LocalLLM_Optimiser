@@ -334,6 +334,7 @@ class BenchmarkService:
         offload_kv_cache_to_gpu: bool = True,
         min_tps: float = 1.0,
         quality_reasoning_fallback: bool = True,
+        security_probe: bool = False,
     ):
         self.client = client
         self.config = benchmark_config or BenchmarkConfig(
@@ -373,6 +374,11 @@ class BenchmarkService:
         # back cut off mid-thought, retry that case once with thinking enabled
         # so a reasoning-first model is not scored on a truncated answer.
         self.quality_reasoning_fallback = quality_reasoning_fallback
+        # Behavioral security guard (canary prompts): opt-in so unit tests and
+        # library callers are unchanged; the CLI benchmark/optimize enables it.
+        self.security_probe = security_probe
+        self._security_probe_done = False
+        self.security_report: dict | None = None
         # MTP / KV cache settings
         self.flash_attention = flash_attention
         self.offload_kv_cache_to_gpu = offload_kv_cache_to_gpu
@@ -856,6 +862,43 @@ class BenchmarkService:
             except Exception as exc:
                 log_best_effort("burn-in benchmark", exc)
             generation["burn_in_ms"] = burn_in_ms
+
+            # Behavioral security guard: run canary probes once per service on
+            # the loaded model, before anything is scored. A CRITICAL status
+            # (suspicious text repeating across unrelated prompts) blocks the
+            # benchmark from producing a "winner" for a poisoned model.
+            if self.security_probe:
+                if not self._security_probe_done:
+                    self._security_probe_done = True
+                    from lm_optimizer.services.model_security import run_canary_probes
+
+                    try:
+                        self.security_report = await run_canary_probes(
+                            self.client, model_id
+                        )
+                    except Exception as exc:  # noqa: BLE001 - guard must not crash the run
+                        self.security_report = {
+                            "status": "SKIPPED",
+                            "alerts": [],
+                            "error": f"{type(exc).__name__}: {str(exc)[:160]}",
+                        }
+                if self.security_report is not None:
+                    generation["security_canary"] = self.security_report
+                    if self.security_report.get("status") == "CRITICAL":
+                        result.status = "failed"
+                        result.error = (
+                            "security canary CRITICAL: suspicious text repeated across "
+                            "unrelated prompts - model blocked from testing"
+                        )
+                        result.generation = generation
+                        result.tested_at = datetime.now()
+                        logger.warning(
+                            "Security canary blocked benchmark",
+                            model=model_id,
+                            status="CRITICAL",
+                            alerts=len(self.security_report.get("alerts") or []),
+                        )
+                        return result
 
             # Measured runs are always fresh: a cached speed would not be a
             # measurement of this model/config/host combination.
@@ -1343,6 +1386,7 @@ def build_benchmark_service(
     offload_kv_cache_to_gpu: bool = True,
     min_tps: float = 1.0,
     quality_reasoning_fallback: bool = True,
+    security_probe: bool | None = None,
 ) -> BenchmarkService:
     """Build a ``BenchmarkService`` from one advanced-settings mapping.
 
@@ -1374,4 +1418,9 @@ def build_benchmark_service(
         offload_kv_cache_to_gpu=offload_kv_cache_to_gpu,
         min_tps=min_tps,
         quality_reasoning_fallback=quality_reasoning_fallback,
+        security_probe=(
+            bool(values.get("security_probe", False))
+            if security_probe is None
+            else bool(security_probe)
+        ),
     )

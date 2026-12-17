@@ -3,6 +3,7 @@
 import json
 import os
 from datetime import datetime
+from urllib.parse import urlparse
 from uuid import UUID
 
 import structlog
@@ -28,6 +29,14 @@ def _remote_client_denied(websocket: WebSocket) -> bool:
     Browsers cannot set headers on a WebSocket handshake, so the token may
     also be passed as the ``token`` query parameter.
     """
+    # A web page from any origin can open ws://127.0.0.1: a WebSocket is not
+    # subject to the same-origin policy, so the Origin header is the only
+    # browser-enforced signal. Refuse non-loopback origins outright.
+    origin = websocket.headers.get("origin")
+    if origin:
+        origin_host = (urlparse(origin).hostname or "").lower()
+        if origin_host not in _LOOPBACK_CLIENTS:
+            return True
     token = os.environ.get("LM_OPTIMIZER_API_TOKEN")
     if not token:
         return False
@@ -96,9 +105,9 @@ async def optimization_websocket(websocket: WebSocket, run_id: UUID) -> None:
                     await websocket.send_json({"type": "pong"})
                 elif msg.get("type") == "cancel":
                     # Browser-triggered cancellation: checkpoint before ack.
-                    from lm_optimizer.api import routes as _routes
+                    from lm_optimizer.api.state import registry
 
-                    opt = _routes._current_optimizer
+                    opt = registry.optimizer
                     if opt and opt.state and opt.state.run.id == run_id:
                         opt.checkpoint_now(reason="browser-cancel")
                     await websocket.send_json({"type": "cancel_ack", "run_id": str(run_id)})
@@ -177,10 +186,9 @@ def _progress_payload(run_id: UUID, configs: list, extra: dict) -> dict:
 
 async def send_current_state(run_id: UUID, websocket: WebSocket) -> None:
     """Send current optimization state to WebSocket."""
-    # Lazy import to avoid circular dependency at module load.
-    from lm_optimizer.api import routes as _routes
+    from lm_optimizer.api.state import registry
 
-    opt = _routes._current_optimizer
+    opt = registry.optimizer
     if opt and opt.state and opt.state.run.id == run_id:
         from lm_optimizer.services.orchestration.optimizer import _display_total
 
@@ -242,7 +250,9 @@ async def send_current_state(run_id: UUID, websocket: WebSocket) -> None:
         )
         return
 
-    run = _routes.run_repo.get(str(run_id))
+    from lm_optimizer.api.routes import run_repo
+
+    run = run_repo.get(str(run_id))
     if not run:
         await websocket.send_json({"type": "error", "message": "Run not found"})
         return

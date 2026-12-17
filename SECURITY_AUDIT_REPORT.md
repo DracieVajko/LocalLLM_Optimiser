@@ -34,7 +34,7 @@ The remaining risk concentrates in **execution of untrusted model output** (in-p
 |---|---:|---:|---:|
 | Critical | 0 | 0 | 0 |
 | High | 1 | 1 | 0 |
-| Medium | 4 | 2 | 2 |
+| Medium | 5 | 3 | 2 |
 | Low | 7 | 4 | 3 |
 | Informational | 3 | 0 | 3 |
 
@@ -127,6 +127,13 @@ Counts reflect verified findings after deduplication and false-positive removal,
 - **Root cause:** most rendering goes through the escaping helpers, but several interpolations of API-sourced strings (model ids/names, statuses, profile names, stored URLs) are inserted raw. A model or setting name containing HTML would execute in the workspace origin.
 - **Impact:** requires a crafted model name / stored value; the app is local. Documented instead of mass-rewritten - a full escaping pass touches many UI paths and needs visual regression tests.
 
+### F-16 - Cross-origin mutations and WebSocket access from a visited web page (Medium) - FIXED
+- **Files:** `lm_optimizer/api/main.py` (HTTP middleware), `lm_optimizer/api/websocket.py`.
+- **Root cause:** loopback was the only trust criterion. A page the user visits can send *simple* cross-origin POSTs to `127.0.0.1:8080` (no CORS preflight; CORS only hides the response) and can open `ws://127.0.0.1` at will (WebSockets are not subject to the same-origin policy). CORS blocked reads but not side effects.
+- **Evidence:** `POST /api/connect?url=...` with `Origin: https://evil.example.com` returned **200** before the fix; with the fix it returns **403**. WebSocket with an evil Origin was **accepted** before; after the fix the handshake is rejected with HTTP 403 while a loopback origin is accepted.
+- **Remediation:** reject mutating HTTP requests whose `Origin` host is not loopback (regardless of client address), and reject WebSocket handshakes from non-loopback origins.
+- **Verification:** regression tests `test_cross_origin_mutation_is_refused`, `test_non_loopback_origin_is_denied_even_from_loopback`; live probes above; 65 API/WS tests pass.
+
 ### False positives (documented, no action)
 - Semgrep: SHA1 in `blender_mcp_agent._code_fingerprint` (dedupe fingerprint, not cryptography); Jinja2 without autoescape in `scripts/verify_prompt_tokens.py` (renders text for token counting, not HTML).
 - SQL f-strings in `database/manager.py` migrations: column names and DDL are hardcoded constants.
@@ -142,13 +149,15 @@ Counts reflect verified findings after deduplication and false-positive removal,
 | `lm_optimizer/services/blend_inspect.py` | Blender invoked with `--disable-autoexec`. |
 | `lm_optimizer/services/blender_render.py` | Blender invoked with `--disable-autoexec`. |
 | `lm_optimizer/api/routes.py` | `DELETE /api/duels/{job_id}` validates the id before `rmtree` (path traversal). |
-| `lm_optimizer/api/main.py` | Duel `index.html` served with the opaque-origin sandbox CSP. |
+| `lm_optimizer/api/main.py` | Duel `index.html` served with the opaque-origin sandbox CSP; mutating requests with a non-loopback `Origin` refused (403). |
+| `lm_optimizer/api/websocket.py` | WebSocket handshakes from non-loopback origins refused. |
 | `lm_optimizer/services/ollama_defaults.py` | Ollama defaults path rejects `..` segments and backslashes. |
 | `uv.lock` (+ local `.venv`) | filelock 4.2.7 -> 4.6.1 (targeted upgrade only). |
 | `tests/test_sandbox_lab.py` | Regression test for shell chaining behind an allowed executable (quoted `;` still allowed). |
 | `tests/test_compare_models.py` | Regression test: fallback screenshot uses argv, never `shell`. |
 | `tests/test_blender_render.py` | Regression tests: `--disable-autoexec` in render and inspect argv. |
-| `tests/test_security_model.py` | Regression tests: duel-delete traversal rejected, artifact CSP present. |
+| `tests/test_security_model.py` | Regression tests: duel-delete traversal rejected, artifact CSP present, cross-origin mutation refused. |
+| `tests/test_websocket_security.py` | Regression test: non-loopback WebSocket origin denied even from loopback. |
 | `tests/test_ollama_defaults.py` | New: model ids cannot escape the defaults directory. |
 | `tests/test_moe_expert_cache_config.py` | Assert the exclusion property (`not expert_cache` in `-m`), not the exact addopts literal - the literal assertion broke after the pre-existing `live_unsloth` marker was added to `addopts`. |
 
@@ -172,6 +181,7 @@ No secrets were introduced, nothing was committed, and no dependency tree was up
 5. **Tests:** baseline full suite before changes: 2282 passed, 2 failed, 1 skipped - both failures caused by the pre-existing uncommitted `addopts` change, fixed in `tests/test_moe_expert_cache_config.py`. Focused suites after all fixes: **112 passed** (`test_sandbox_lab`, `test_sandbox_runner`, `test_security_model`, `test_ollama_defaults`, `test_compare_models`, `test_blender_render`, `test_moe_expert_cache_config`). Final full suite after every change: **2299 passed, 1 skipped, 8 deselected** in 3:39.
 6. **Lint gate:** `ruff check --select F821` on every changed file - clean.
 7. **Dynamic smoke test** of the Web UI at `127.0.0.1:8080`: `GET /api/version` 200; `GET /api/settings` masks `api_token` and `unsloth_api_key` (both `""`); `GET /api/sandbox/files?file_path=../../pyproject.toml` -> 403; `GET /api/prism/output/..%2F..%2Fpyproject.toml` -> 404; CORS preflight from `https://evil.example.com` -> 400 without `Access-Control-Allow-Origin`, from `http://127.0.0.1:8080` -> 200 with it.
+8. **Origin enforcement (F-16):** `POST /api/connect` with `Origin: https://evil.example.com` -> 403 after the fix (200 before); loopback and no-origin requests pass the middleware. WebSocket probe: evil origin -> HTTP 403, loopback origin -> accepted.
 
 ## H. Recommendations
 

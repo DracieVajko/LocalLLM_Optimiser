@@ -19,12 +19,25 @@ from lm_optimizer.api.main import app
 from lm_optimizer.api.websocket import _remote_client_denied
 
 
-def _socket(host: str, *, header_token: str = "", query_token: str = ""):
+def _socket(host: str, *, header_token: str = "", query_token: str = "", origin: str = ""):
+    headers = {}
+    if header_token:
+        headers["x-api-token"] = header_token
+    if origin:
+        headers["origin"] = origin
     return SimpleNamespace(
         client=SimpleNamespace(host=host),
-        headers={"x-api-token": header_token} if header_token else {},
+        headers=headers,
         query_params={"token": query_token} if query_token else {},
     )
+
+
+def test_non_loopback_origin_is_denied_even_from_loopback(monkeypatch):
+    """A page on evil.example.com can open ws://127.0.0.1 - refuse its origin."""
+    monkeypatch.delenv("LM_OPTIMIZER_API_TOKEN", raising=False)
+    assert _remote_client_denied(_socket("127.0.0.1", origin="https://evil.example.com")) is True
+    assert _remote_client_denied(_socket("127.0.0.1", origin="http://127.0.0.1:8080")) is False
+    assert _remote_client_denied(_socket("127.0.0.1", origin="http://localhost:8080")) is False
 
 
 def test_no_token_configured_means_no_restriction(monkeypatch):

@@ -31,6 +31,7 @@ def build_optimizer(
     quality_threshold: float = 0.97,
     benchmark_config: BenchmarkConfig | None = None,
     gpu_via_cli: bool | None = None,
+    security_probe: bool | None = None,
 ) -> AdaptiveOptimizer:
     """Compose the benchmark/quality/search services into an optimizer."""
     values = AdvancedSettings.coerce(settings)
@@ -40,6 +41,7 @@ def build_optimizer(
         benchmark_config=benchmark_config,
         style=style,
         gpu_via_cli=gpu_via_cli,
+        security_probe=security_probe,
     )
     quality_evaluator = QualityEvaluator(QualityConfig(minimum_score=quality_threshold))
     search_generator = SearchSpaceGenerator(client)
