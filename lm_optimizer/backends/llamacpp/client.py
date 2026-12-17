@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -16,6 +17,29 @@ from lm_optimizer.domain.models import ModelIdentity
 from lm_optimizer.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+
+@dataclass
+class LlamaCppCapabilities:
+    """What a llama-server endpoint exposes (it owns its loaded model)."""
+
+    version: str = "llama-server"
+    supports_load: bool = False
+    supports_unload: bool = False
+    supports_flash_attention: bool = True
+    supports_kv_cache_offload: bool = True
+
+    def get_supported_load_params(self) -> list[str]:
+        """Load parameters llama-server accepts on its command line."""
+        return [
+            "context_length",
+            "flash_attention",
+            "offload_kv_cache_to_gpu",
+            "eval_batch_size",
+            "physical_batch_size",
+            "parallel",
+            "context_checkpoints",
+        ]
 
 
 class LlamaCppClient:
@@ -28,6 +52,7 @@ class LlamaCppClient:
         self._process: subprocess.Popen[str] | None = None
         self._connected = False
         self._model_ids: set[str] = set()
+        self._capabilities = LlamaCppCapabilities()
 
     async def connect(self, *args: Any, **kwargs: Any) -> None:
         """Check if llama-server is reachable."""
@@ -77,6 +102,15 @@ class LlamaCppClient:
     def _loaded_models(self) -> set[str]:
         """Cached ids from the last list_models() call (protocol parity)."""
         return set(self._model_ids)
+
+    def get_loaded_model(self, model_id: str) -> str | None:
+        """The loaded instance id for a model, or None when not listed.
+
+        llama-server serves one model at a time, so any model the last
+        list_models() returned is the loaded one. Never claims a model is
+        loaded that the server did not list.
+        """
+        return model_id if model_id in self._model_ids else None
 
     async def get_model(self, model_id: str) -> ModelIdentity | None:
         """Get one model's metadata by id."""
@@ -249,17 +283,10 @@ class LlamaCppClient:
         self._connected = False
         return True
 
-    def capabilities(self) -> dict[str, bool | str]:
-        """Return backend capabilities."""
-        return {
-            "backend": "llamacpp",
-            "supports_gpu_ratio": True,
-            "supports_parallel": True,
-            "supports_flash_attn": True,
-            "supports_kv_quant": True,
-            "supports_rope": True,
-            "supports_moe_offload": True,
-        }
+    @property
+    def capabilities(self) -> LlamaCppCapabilities:
+        """Backend capabilities (property, matching every other client)."""
+        return self._capabilities
 
     async def close(self) -> None:
         """Close the client."""
