@@ -204,6 +204,8 @@ pre { font-family: var(--font-mono); }
   text-transform: uppercase;
 }
 .nav-item {
+  text-decoration: none;
+  cursor: pointer;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -220,6 +222,7 @@ pre { font-family: var(--font-mono); }
   transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .nav-item .od-icon { --od-icon-size: 18px; color: var(--muted); }
+.new-run-label-short { display: none; }
 .nav-item:hover { background: var(--surface-warm); color: var(--fg); }
 .nav-item:hover .od-icon { color: var(--accent); }
 .nav-item.is-active { background: var(--surface-warm); color: var(--accent); }
@@ -575,9 +578,19 @@ tbody tr:hover { background: var(--surface-warm); }
 .modal::backdrop { background: var(--scrim); }
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; padding: var(--space-5); border-bottom: 1px solid var(--border-soft); }
 .modal-head h2 { margin-top: var(--space-1); font-size: var(--text-lg); }
-.modal-body { padding: var(--space-5); display: grid; gap: var(--space-4); }
+.modal-body { padding: var(--space-5); display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.modal .field-input, .modal .field-select, .modal textarea,
+.modal-body select, .modal-body input, .modal-body textarea { min-width: 0; width: 100%; max-width: 100%; }
+.modal-body .field { min-width: 0; }
+.modal .field-row { grid-template-columns: minmax(0, 1fr); }
 .modal-foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-4) var(--space-5); border-top: 1px solid var(--border-soft); }
 .confirm-copy { color: var(--fg-2); font-size: var(--text-sm); }
+
+.backend-banner { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-4) var(--space-6) 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: var(--radius-sm); background: var(--surface-warm); color: var(--fg-2); font-size: var(--text-sm); }
+.backend-banner[hidden] { display: none; }
+.backend-banner p { flex: 1 1 auto; margin: 0; }
+.backend-banner .od-icon { --od-icon-size: 18px; color: var(--warn); flex: none; }
+@media (max-width: 640px) { .backend-banner { margin-inline: var(--space-3); flex-wrap: wrap; } }
 
 .toast-stack { position: fixed; z-index: 80; right: var(--space-5); bottom: var(--space-5); display: grid; gap: var(--space-2); }
 .toast {
@@ -629,8 +642,9 @@ tbody tr:hover { background: var(--surface-warm); }
   .crumb span:first-child, .crumb-sep { display: none; }
   .crumb { min-width: 0; }
   .crumb strong { display: block; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The icon stays and keeps its aria-label; the label costs 74px. */
-  #new-run-btn span { display: none; }
+  /* Keep a short label on phones instead of a bare plus icon. */
+  #new-run-btn .new-run-label { display: none; }
+  #new-run-btn .new-run-label-short { display: inline; }
   #new-run-btn { padding-inline: var(--space-2); }
   /* A select's min-content width is its longest option; without this the
      Overview toolbar forces the whole content column to 472px at 390px. */
@@ -944,6 +958,10 @@ body.has-compare .content { padding-bottom: 120px; }
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
             <span>System info</span>
           </button>
+          <a class="nav-item" href="/settings">
+            <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            <span>Settings</span>
+          </a>
         </nav>
 
         <div class="sidebar-foot">
@@ -972,10 +990,16 @@ body.has-compare .content { padding-bottom: 120px; }
             </button>
             <button class="btn btn-primary btn-sm" type="button" id="new-run-btn" data-action="new-run" aria-label="New run" title="New run">
               <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-              <span>New run</span>
+              <span class="new-run-label">New run</span><span class="new-run-label-short">New</span>
             </button>
           </div>
         </header>
+
+        <div class="backend-banner" id="backend-banner" role="status" hidden>
+          <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+          <p><strong>LM Studio is offline.</strong> Start LM Studio, or check its URL in Settings, before starting a benchmark or sandbox run. Browsing existing runs still works.</p>
+          <a class="btn btn-secondary btn-sm" href="/settings">Open settings</a>
+        </div>
 
         <main class="content" id="view-root" tabindex="-1"><div class="view"><div class="empty"><p class="snapshot-note">Loading workspace data…</p></div></div></main>
       </div>
@@ -1007,11 +1031,12 @@ body.has-compare .content { padding-bottom: 120px; }
     </div>
 
     <dialog class="modal" id="new-run-dialog" aria-labelledby="new-run-title">
-      <div class="modal-head"><div><p class="eyebrow">Sandbox</p><h2 id="new-run-title">Start a real sandbox run</h2></div>
+      <div class="modal-head"><div><p class="eyebrow">New run</p><h2 id="new-run-title">Start a sandbox run</h2></div>
         <button class="icon-btn" type="button" data-close-dialog aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <div class="modal-body">
         <p class="snapshot-note">This starts a real sandbox task through <code>/api/lab/sandbox-run</code>. Progress and the final score come from the backend; nothing is simulated.</p>
+        <p class="snapshot-note">Looking for a <strong>benchmark</strong> or <strong>optimization</strong> run? Those start from the CLI - see <button class="link-btn" type="button" data-action="goto-cli">CLI &amp; scripts</button>.</p>
         <label class="field"><span>Model</span><select id="nr-model"></select></label>
         <label class="field"><span>Sandbox task</span><select id="nr-task"></select></label>
         <label class="field" id="nr-blender-field" hidden><span>Blender backend — MCP drives the live session, script runs the model's Python</span><select id="nr-blender-mode"><option value="mcp">MCP — live Blender session (default)</option><option value="script">Script — Blender CLI runs the model's Python</option></select></label>
@@ -1660,7 +1685,7 @@ body.has-compare .content { padding-bottom: 120px; }
         <select class="field-select" data-bind="model-filter" aria-label="Filter by model"><option value="all">All models</option>${MODELS.filter((m) => m.kind === 'chat').map((m) => `<option value="${esc(m.id)}" ${state.modelFilter === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
         <select class="field-select" data-bind="status-filter" aria-label="Filter by status">${[['all', 'All statuses'], ['success', 'Success'], ['completed', 'Completed'], ['failed', 'Failed'], ['running', 'Running'], ['not_measured', 'Not measured'], ['archived', 'Archived']].map(([v, l]) => `<option value="${v}" ${state.statusFilter === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <select class="field-select" data-bind="sort" aria-label="Sort runs">${[['recent', 'Newest first'], ['score', 'Highest score'], ['decode', 'Fastest decode'], ['latency', 'Lowest latency'], ['name', 'Name A–Z']].map(([v, l]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      </div><button class="btn ${state.tidy ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-action="toggle-tidy">${icon(state.tidy ? 'check' : 'tag')} ${state.tidy ? 'Done tidying' : 'Tidy up'}</button></div>
+      </div><button class="btn ${state.tidy ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-action="toggle-tidy" title="${state.tidy ? 'Leave tidy mode' : 'Select runs to archive or delete them'}">${icon(state.tidy ? 'check' : 'tag')} ${state.tidy ? 'Done tidying' : 'Tidy up'}</button></div>
         ${bulk}
         <div class="table-wrap"><table><thead><tr><th class="cell-check"></th><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Latency</th><th></th></tr></thead><tbody>${grouped || `<tr><td colspan="8"><div class="empty">${icon('search')}<h3>No runs match</h3><p>Try a different search or clear the filters.</p><button class="btn btn-secondary btn-sm" type="button" data-action="clear-filters">Clear filters</button></div></td></tr>`}</tbody></table></div>
         <div class="panel-foot">Showing ${runs.length} of ${state.runs.length} runs</div></section>
@@ -2050,7 +2075,7 @@ body.has-compare .content { padding-bottom: 120px; }
   function allScripts() { return DEFAULT_SCRIPTS.concat(state.customScripts.map((s, i) => Object.assign({ custom: true, index: i }, s))); }
   function renderCli() {
     const scripts = allScripts();
-    const rows = scripts.map((s) => `<tr><td class="cell-main"><strong>${esc(s.name)}</strong><small>${esc(s.desc)}</small></td><td><span class="tag">${esc(s.group)}</span>${s.custom ? ' <span class="tag">custom</span>' : ''}</td><td class="cmd-cell"><code>${esc(s.cmd)}</code></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="run-task">${icon('bolt')} Run task</button><button class="btn btn-ghost btn-sm" type="button" data-action="copy-script" data-index="${scripts.indexOf(s)}">${icon('copy')} Copy</button>${s.custom ? `<button class="btn btn-ghost btn-sm" type="button" data-action="edit-script" data-index="${s.index}">${icon('settings')} Edit</button><button class="btn btn-ghost btn-sm" type="button" data-action="delete-script" data-index="${s.index}" aria-label="Delete script">${icon('trash')}</button>` : ''}</td></tr>`).join('');
+    const rows = scripts.map((s) => `<tr><td class="cell-main"><strong>${esc(s.name)}</strong><small>${esc(s.desc)}</small></td><td><span class="tag">${esc(s.group)}</span>${s.custom ? ' <span class="tag">custom</span>' : ''}</td><td class="cmd-cell"><code>${esc(s.cmd)}</code></td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="run-task" title="Starts a sandbox run with this script preset - it does not execute the shell command">${icon('bolt')} Run in sandbox</button><button class="btn btn-ghost btn-sm" type="button" data-action="copy-script" data-index="${scripts.indexOf(s)}">${icon('copy')} Copy</button>${s.custom ? `<button class="btn btn-ghost btn-sm" type="button" data-action="edit-script" data-index="${s.index}">${icon('settings')} Edit</button><button class="btn btn-ghost btn-sm" type="button" data-action="delete-script" data-index="${s.index}" aria-label="Delete script">${icon('trash')}</button>` : ''}</td></tr>`).join('');
     const configText = esc(JSON.stringify(state.config, null, 2));
     const s = window.__REF_SETTINGS || {};
     const provider = s.provider_override || '';
@@ -2064,7 +2089,7 @@ body.has-compare .content { padding-bottom: 120px; }
         <label class="field"><span>LM Studio URL</span><input class="field-input" id="st-lms" value="${esc(s.lm_studio_url || '')}"/></label>
         <label class="field"><span>Image endpoint URL</span><input class="field-input" id="st-prism" value="${esc(s.prism_url || 'http://127.0.0.1:8101')}"/></label>
         <label class="field"><span>Ollama URL</span><input class="field-input" id="st-ollama" value="${esc(s.ollama_url || 'http://127.0.0.1:11434')}"/></label>
-        <label class="field"><span>llama.cpp URL</span><input class="field-input" id="st-llamacpp" value="${esc(s.llamacpp_url || 'http://127.0.0.1:8080')}"/></label>
+        <label class="field"><span>llama.cpp URL</span><small>Use a different port than the web UI (8080) when both run.</small><input class="field-input" id="st-llamacpp" value="${esc(s.llamacpp_url || 'http://127.0.0.1:8080')}"/></label>
         <label class="field"><span>Unsloth URL</span><input class="field-input" id="st-unsloth" value="${esc(s.unsloth_url || 'http://127.0.0.1:8888')}"/></label>
         <label class="field"><span>Unsloth API key</span><input class="field-input" id="st-unsloth-key" type="password" value="" placeholder="${s.unsloth_api_key ? 'Stored key — leave blank to keep' : 'Optional'}"/></label>
         <label class="field"><span>Provider override</span><select class="field-select" id="st-provider"><option value="">auto (config default)</option><option value="lmstudio" ${isProvider('lmstudio') ? 'selected' : ''}>LM Studio</option><option value="ollama" ${isProvider('ollama') ? 'selected' : ''}>Ollama</option><option value="llamacpp" ${isProvider('llamacpp') ? 'selected' : ''}>llama.cpp</option><option value="unsloth" ${isProvider('unsloth') ? 'selected' : ''}>Unsloth Desktop</option></select></label>
@@ -3024,6 +3049,7 @@ body.has-compare .content { padding-bottom: 120px; }
         renderView(); toast('Custom script saved'); break;
       }
       case 'run-task': openNewRun(); break;
+      case 'goto-cli': document.querySelectorAll('dialog[open]').forEach((d) => d.close()); state.view = 'cli'; renderView(); break;
       case 'copy-script': { const s = allScripts()[Number(el.dataset.index)]; if (s) copyText(s.cmd, 'Command copied'); break; }
       case 'delete-script': confirmAction('Delete this custom script?', 'Delete', () => { state.customScripts.splice(Number(el.dataset.index), 1); saveJSON('llm-optimiser-scripts', state.customScripts); renderView(); }); break;
       case 'save-config': saveConfig(); break;
@@ -3336,6 +3362,10 @@ body.has-compare .content { padding-bottom: 120px; }
       if (dot) dot.className = 'dot ' + (online ? 'dot-ok' : 'dot-bad');
       if (label) label.textContent = name + ' · ' + (online ? 'online' : 'offline');
       if (endpoint && endpoint.url) el.title = endpoint.url;
+      if (id === 'backend-lm') {
+        const banner = document.getElementById('backend-banner');
+        if (banner) banner.hidden = online;
+      }
     };
     setLine('backend-lm', 'LM Studio');
     setLine('backend-image', 'Image endpoint');
