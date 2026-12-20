@@ -12,6 +12,9 @@
 | `PARAMETERS.md` | The load/inference parameter reference. |
 | `LM_STUDIO_DEFAULTS.md` | Per-model load-defaults file: layout, verified echo test, field mapping and safety rules for persisting a winner. |
 | `UNSLOTH_DESKTOP.md` | Unsloth Desktop integration: connection, endpoints, request rules, live verification and limits. |
+| `UNSLOTH_STUDIO.md` | Unsloth Studio control surface: CLI, OpenAI API, settings in the app DB, recommended values and how to run the same llama.cpp outside the app. |
+| `RASPBERRY_PI_ENGINES.md` | Raspberry Pi 5 engine inventory and measured results (openset-llm, llama.cpp, LiteRT-LM, mote). |
+| `ENGINES.md` | Every inference engine the optimiser can test, its default endpoint, and how to change anything it accepts. |
 | `BENCHMARK_SUITE_2.md` | The extension plan: benchmark contract, CAD/Blender/Minecraft/Web/Writing/Cyber/Visio designs, sources and roadmap. |
 | `SCORING_ENGINE.md` | Scoring audit and architecture: result states, evidence contract, hard gates, reliability, migration. |
 | `OPTIMIZATION_DEVICES.md` | Measured hot spots (STL, PNG, history) and where a Rust rewrite would actually help; device RAM/CPU guidance. |

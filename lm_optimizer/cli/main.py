@@ -36,6 +36,8 @@ from rich.table import Table
 
 from lm_optimizer.config import config
 
+from lm_optimizer.engines import ALL_BACKENDS, OPENAI_COMPAT_ENGINES
+
 from lm_optimizer.database.repositories import (
     capability_repo,
     preset_repo,
@@ -181,7 +183,7 @@ def get_client(base_url: str | None = None) -> "LMStudioClient | OllamaClient | 
     return _lm_studio_client(base_url)
 
 
-_VALID_BACKENDS = ("lm-studio", "ollama", "llama-cpp", "unsloth", "unsloth-managed")
+_VALID_BACKENDS = ALL_BACKENDS
 
 
 def _require_backend(backend: str) -> str:
@@ -236,6 +238,17 @@ def get_backend_client(
         from lm_optimizer.services.host.unsloth_managed import UnslothManagedClient
 
         return UnslothManagedClient()
+
+    if resolved in OPENAI_COMPAT_ENGINES:
+        from lm_optimizer.backends.openai_compat import OpenAICompatClient
+
+        return OpenAICompatClient(
+            engine=resolved,
+            base_url=base_url or config.engine_base_url or None,
+            server_command=config.engine_command or None,
+            extra_args=config.engine_extra_args,
+            extra_body=config.engine_extra_body,
+        )
 
     raise NotImplementedError("llama.cpp backend is phase 2")
 

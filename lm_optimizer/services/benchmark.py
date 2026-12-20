@@ -1070,11 +1070,20 @@ class BenchmarkService:
                 log_best_effort("best-effort operation failed", exc)
     @staticmethod
     def _extract_response(response: dict) -> tuple[dict, str, dict]:
-        """Split a converted chat dict into (usage, output_text, stats)."""
+        """Split a converted chat dict into (usage, output_text, stats).
+
+        A reasoning model can spend its whole budget in reasoning_content and
+        leave content empty. That is still generated output (and the retry
+        path decides whether to ask for an answer), so it is never reported
+        as an empty generation.
+        """
         usage = response.get("usage", {})
         choices = response.get("choices", [])
         choice = choices[0] if choices else {}
-        output_text = choice.get("message", {}).get("content", "")
+        message = choice.get("message", {}) or {}
+        output_text = message.get("content", "") or ""
+        if not output_text.strip():
+            output_text = message.get("reasoning_content") or message.get("reasoning") or ""
         stats = response.get("_stats", {}) or {}
         return usage, output_text, stats
 

@@ -1,10 +1,12 @@
 """Configuration management for LM Studio Auto Optimizer."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from lm_optimizer.engines import ALL_BACKENDS
 
 
 class HardwareConfig(BaseSettings):
@@ -238,9 +240,13 @@ class Config(BaseSettings):
     model_gate: ModelGateConfig = Field(default_factory=ModelGateConfig)
     watchdog: WatchdogConfig = Field(default_factory=WatchdogConfig)
 
-    backend: Literal["lm-studio", "ollama", "llama-cpp", "unsloth", "unsloth-managed"] = Field(
+    backend: str = Field(
         default="lm-studio",
-        description="Inference backend (llama-cpp is phase 2; Unsloth is inference-only)",
+        description=(
+            "Inference backend: an engine name from lm_optimizer.engines "
+            "(strata, mote, ik-llama, litert, colibri, openset, vllm, sglang, ...) "
+            "or lm-studio/ollama/llama-cpp/unsloth/unsloth-managed"
+        ),
     )
     ollama_base_url: str = Field(
         default="http://127.0.0.1:11434", description="Ollama API base URL"
@@ -251,6 +257,29 @@ class Config(BaseSettings):
     unsloth_base_url: str = Field(
         default="http://127.0.0.1:8888", description="Unsloth Desktop API base URL"
     )
+    # Generic control over the OpenAI-compatible engines (see lm_optimizer.engines):
+    # a server command template with a {model} placeholder, extra CLI flags and
+    # extra request-body fields. Set as JSON in the environment, e.g.
+    #   ENGINE_COMMAND='["/home/me/pi-engine.sh","ik"]'
+    #   ENGINE_EXTRA_ARGS='["--threads","4"]'
+    #   ENGINE_EXTRA_BODY='{"chat_template_kwargs":{"enable_thinking":false}}'
+    engine_command: list[str] = Field(default_factory=list)
+    engine_extra_args: list[str] = Field(default_factory=list)
+    engine_extra_body: dict[str, Any] = Field(default_factory=dict)
+    #: Override the selected engine's default endpoint, e.g.
+    #: http://100.109.224.38:8020 for a Raspberry Pi server. Root URL (no /v1).
+    engine_base_url: str = Field(default="")
+
+    @field_validator("engine_base_url", mode="before")
+    @classmethod
+    def validate_engine_base_url(cls, v: str) -> str:
+        """Empty means 'use the preset default'; otherwise http(s) root URL."""
+        if not v:
+            return ""
+        v = v.strip().rstrip("/")
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("Engine base URL must start with http:// or https://")
+        return v
 
     @field_validator(
         "ollama_base_url", "llamacpp_base_url", "unsloth_base_url", mode="before"
@@ -264,6 +293,17 @@ class Config(BaseSettings):
         if not (v.startswith("http://") or v.startswith("https://")):
             raise ValueError("Backend URL must start with http:// or https://")
         return v
+
+    @field_validator("backend", mode="before")
+    @classmethod
+    def validate_backend_name(cls, v: str) -> str:
+        """Validate the backend against the engine registry."""
+        normalized = (v or "").strip().lower()
+        if normalized not in ALL_BACKENDS:
+            raise ValueError(
+                f"Unknown backend {v!r}; expected one of: {', '.join(ALL_BACKENDS)}"
+            )
+        return normalized
 
     def ensure_directories(self) -> None:
         """Create all configured directories."""

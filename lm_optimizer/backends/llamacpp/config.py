@@ -15,7 +15,7 @@ Maps optimizer concepts to llama.cpp flags:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from lm_optimizer.domain.models import LoadConfiguration
 
@@ -42,6 +42,8 @@ class LlamaCppArgs:
     no_mmap: bool = False
     temperature: float = 0.7
     seed: int = 42
+    #: Arbitrary llama-server flags appended verbatim (last, so they win).
+    extra_args: list[str] = field(default_factory=list)
 
     def to_cli_args(self) -> list[str]:
         """Convert to a list of CLI argument strings."""
@@ -73,6 +75,8 @@ class LlamaCppArgs:
             args.append("--no-mmap")
         args.extend(["--temp", str(self.temperature)])
         args.extend(["--seed", str(self.seed)])
+        # Verbatim pass-through last: an explicit user flag overrides ours.
+        args.extend(self.extra_args)
         return args
 
     def to_cli_string(self) -> str:
@@ -114,6 +118,7 @@ def from_load_config(
     args.threads = threads
     args.cache_type_k = config.kv_cache_quant or "f16"
     args.cache_type_v = config.kv_cache_quant or "f16"
+    args.extra_args = list(config.extra_args or [])
 
     # GPU layers: derive from gpu_ratio (default: full offload)
     ratio = 1.0 if config.gpu_ratio is None else float(config.gpu_ratio)
