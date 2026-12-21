@@ -447,7 +447,13 @@ def _show_canary_report_from_result(result: Any) -> None:
 
 
 def _host_info_dict(hardware, note: str | None = None) -> dict:
-    """Host facts for reports (KV quant is a GUI preset, REST cannot read it)."""
+    """Host facts for reports (KV quant is a GUI preset, REST cannot read it).
+
+    When the engine endpoint is remote (e.g. a Raspberry Pi), the harness only
+    knows the local machine's hardware, so the endpoint and whatever the
+    server exposes about itself are recorded separately instead of being
+    presented as the inference host.
+    """
 
     try:
         from lm_optimizer.services.host.hostguard import storage_info as _storage_info
@@ -466,6 +472,34 @@ def _host_info_dict(hardware, note: str | None = None) -> dict:
         "kv_quant": "Q4 starter (GUI preset, REST cannot set)",
         "storage": _storage,
     }
+
+    try:
+        from lm_optimizer.config import config as _config
+
+        endpoint = (_config.engine_base_url or "").rstrip("/")
+    except Exception:
+        endpoint = ""
+    if endpoint and not any(
+        marker in endpoint for marker in ("127.0.0.1", "localhost", "0.0.0.0", "[::1]")
+    ):
+        info["endpoint"] = endpoint
+        try:
+            import json as _json
+            import urllib.request as _urllib
+
+            with _urllib.urlopen(f"{endpoint}/props", timeout=3) as _resp:
+                _props = _json.load(_resp)
+            if isinstance(_props, dict):
+                _model_path = str(_props.get("model_path") or "")
+                if _model_path:
+                    info["served_model"] = _model_path.replace("\\", "/").rsplit("/", 1)[-1]
+                _build = str(_props.get("build_info") or "")
+                if _build:
+                    info["server_build"] = _build
+        except Exception:
+            # The endpoint can be down mid-run; the endpoint line above is
+            # already recorded and this enrichment is optional.
+            pass
 
     try:
         ver = _version_info()

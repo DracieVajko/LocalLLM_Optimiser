@@ -925,6 +925,19 @@ def save_best_report(
             "",
             "## Host",
             "",
+        ]
+        + (
+            [
+                f"- Inference endpoint: {host.get('endpoint')} (remote)",
+                f"- Served model: {host.get('served_model', 'unknown')}",
+                f"- Server build: {host.get('server_build', 'unknown')}",
+                "- NOTE: GPU/CPU/RAM below describe the machine running the optimizer, "
+                "not the inference server.",
+            ]
+            if host.get("endpoint")
+            else []
+        )
+        + [
             f"- GPU: {host.get('gpu', 'unknown')}",
             f"- CPU: {host.get('cpu', 'unknown')}",
             f"- CPU threads: {host.get('threads', 'unknown')}",

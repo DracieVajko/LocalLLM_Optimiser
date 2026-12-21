@@ -569,3 +569,31 @@ class TestExperimentalDetailReport:
         run.benchmark_params.pop("experimental_detail", None)
         text = save_best_report(run, out_dir=tmp_path).read_text(encoding="utf-8")
         assert "Experimental detail" in text
+
+
+class TestRemoteEndpointHost:
+    def test_remote_endpoint_is_labelled(self, tmp_path):
+        from lm_optimizer.services.reporting import save_best_report
+
+        run, _ = _run([_result()])
+        host = {
+            "gpu": "none (CPU-only)",
+            "cpu": "AMD Ryzen 7 PRO 8845HS (8P/16L)",
+            "ram": "15.3GB",
+            "endpoint": "http://100.109.224.38:8020",
+            "served_model": "gemma-e2b-ik.gguf",
+            "server_build": "b4000-test",
+        }
+        text = save_best_report(run, out_dir=tmp_path, host=host).read_text(encoding="utf-8")
+        assert "Inference endpoint: http://100.109.224.38:8020 (remote)" in text
+        assert "Served model: gemma-e2b-ik.gguf" in text
+        assert "Server build: b4000-test" in text
+        assert "describe the machine running the optimizer" in text
+
+    def test_local_host_has_no_endpoint_block(self, tmp_path):
+        from lm_optimizer.services.reporting import save_best_report
+
+        run, _ = _run([_result()])
+        host = {"gpu": "x", "cpu": "y", "ram": "1GB"}
+        text = save_best_report(run, out_dir=tmp_path, host=host).read_text(encoding="utf-8")
+        assert "Inference endpoint" not in text
