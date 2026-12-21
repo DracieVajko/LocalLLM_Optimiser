@@ -1714,6 +1714,13 @@ async def run_sandbox_task(
                 applied = loaded.loaded_config.to_dict()
             echo_mismatches = getattr(loaded, "echo_mismatches", None)
 
+            # A slow engine (e.g. a CPU-only Pi) can need far longer than the
+            # client's default read timeout for one answer. Give the request
+            # the task's own budget when the backend accepts a timeout.
+            gen_timeout: dict[str, float] = {}
+            if "timeout_s" in inspect.signature(client.chat_completion).parameters:
+                gen_timeout["timeout_s"] = policy.timeout_s
+
             async def _generate(feedback: str) -> str:
                 prompt = task.prompt
                 if feedback:
@@ -1727,6 +1734,7 @@ async def run_sandbox_task(
                     input_text=prompt,
                     temperature=temperature,
                     max_output_tokens=max_output_tokens,
+                    **gen_timeout,
                 )
                 segments = [response.get("_stats") or {}]
                 choices = response.get("choices") or []
@@ -1757,6 +1765,7 @@ async def run_sandbox_task(
                             ),
                             temperature=temperature,
                             max_output_tokens=max_output_tokens,
+                            **gen_timeout,
                         )
                         cont_choices = cont.get("choices") or []
                         if not cont_choices:

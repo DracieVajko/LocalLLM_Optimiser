@@ -181,6 +181,32 @@ async def test_server_timings_feed_stats():
         await client.close()
 
 
+async def test_timeout_cap_semantics():
+    """Cap alone is the budget; it still limits an explicit timeout."""
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/chat/completions":
+            seen.update(request.extensions.get("timeout") or {})
+            return httpx.Response(200, json=CHAT_PAYLOAD)
+        return httpx.Response(200, json=MODELS_PAYLOAD)
+
+    client = OpenAICompatClient(
+        engine="ik-llama", transport=httpx.MockTransport(handler), timeout=120.0
+    )
+    try:
+        await client.chat_completion(model="gemma-e2b-ik", input_text="hi", timeout_cap_s=1800.0)
+        assert seen["read"] == 1800.0
+
+        seen.clear()
+        await client.chat_completion(
+            model="gemma-e2b-ik", input_text="hi", timeout_s=3600.0, timeout_cap_s=600.0
+        )
+        assert seen["read"] == 600.0
+    finally:
+        await client.close()
+
+
 async def test_load_model_is_verified_noop():
     client = _client()
     try:

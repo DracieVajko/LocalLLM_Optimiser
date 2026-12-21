@@ -441,7 +441,9 @@ class OpenAICompatClient:
         effective_timeout = timeout_s
         if timeout_cap_s is not None:
             cap = max(1.0, float(timeout_cap_s))
-            effective_timeout = min(effective_timeout or self.timeout, cap)
+            # A cap alone is the caller's budget for this request (e.g. a slow
+            # CPU engine); it only limits an explicitly requested timeout.
+            effective_timeout = cap if effective_timeout is None else min(effective_timeout, cap)
         content: Any = input_text
         if images:
             content = [{"type": "text", "text": input_text}]
