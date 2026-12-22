@@ -1,7 +1,7 @@
-# Blender MCP Integration — LocalLLM Optimiser
+# Blender MCP Integration — LLMOptimiser
 
 ## Overview
-Models can generate 3D scenes in Blender. The LocalLLM Optimiser can benchmark
+Models can generate 3D scenes in Blender. The LLMOptimiser can benchmark
 and score these scripts via the `blender_city` sandbox task and the `code_runner`
 subprocess harness. For live control, the optimizer connects to Blender directly
 via TCP (port 9876) — **no separate MCP-Link server is needed**.
@@ -22,9 +22,29 @@ If the add-on is missing, it attempts to install it automatically via `uvx`.
 ## How it works
 - The `blender-mcp` add-on (ahujasid's, MIT license) starts a TCP server on
   port 9876 inside Blender.
-- LocalLLM Optimiser connects directly to this socket and sends JSON commands:
+- LLMOptimiser connects directly to this socket and sends JSON commands:
   `execute_code`, `get_scene_info`, `get_viewport_screenshot`, `ping`, etc.
 - No separate MCP-Link server, no config files, no copy-paste.
+
+## Bridge variants
+
+- `BLENDER_MCP_BACKEND=auto` (default): use the **stdio bridge**
+  (`lm_optimizer/services/blender_mcp_stdio.py`, a Python port of the Cindy
+  `blender-mcp` plugin worker) when a local `mcp-for-blender` executable is
+  found, otherwise talk directly to the add-on TCP socket.
+- `BLENDER_MCP_BACKEND=stdio`: spawn `mcp-for-blender` (resolved from
+  `BLENDER_MCP_EXE`, PATH, `~/.local/bin` or the `uv` tool directory) and
+  expose its 12 tools - including `get_addon_status`, `look`, `search_assets`,
+  `import_asset` and the generators. Telemetry is disabled in the child.
+- `BLENDER_MCP_BACKEND=socket`: legacy direct TCP client on `127.0.0.1:9876`.
+
+See [BLENDER_MCP_REVERSE_ENGINEERING.md](BLENDER_MCP_REVERSE_ENGINEERING.md)
+for the full protocol trace of the Cindy plugin and `mcp-for-blender`.
+
+Asset and generator tools need network access; the sandbox enables them only
+when a task sets `network_allowed=True`. Offline benchmark tasks keep
+`get_addon_status`, `look`, `execute_code`, `get_scene_info`, `finish` and the
+skill tools.
 
 ## How the optimizer uses Blender
 
@@ -70,9 +90,13 @@ For interactive agents, these external skill collections go deeper:
 | [oh-ashen-one/blender-agent-skills](https://github.com/oh-ashen-one/blender-agent-skills) | Five MCP-focused skills: isolated MCP sessions on their own port, staged scene construction, honest visual gates, voxel dioramas, rig verification. MIT. |
 | [Blender MCP server (Blender Lab)](https://www.blender.org/lab/mcp-server/) | Blender's own MCP server project. |
 
-They are not bundled here (the repo ships no skill directory), and a sandbox
-model cannot load skills at run time - that is why the distilled rules live in
-the prompt itself.
+They are now bundled, together with CAD/engineering/rendering skills, in
+[`skills/`](../skills/README.md) (45 MIT-licensed skills, provenance in
+`skills/SOURCES.json`). A sandbox model can load them at run time with the
+harness tools `{"tool": "list_skills"}` and
+`{"tool": "read_skill", "name": "blender/blender-core"}`; people can browse
+them with `lm-optimizer skills list|search|show`. The distilled craft rules in
+`MCP_SYSTEM_SPEC` remain the always-present baseline.
 
 ## Troubleshooting
 - **Blender MCP not detected**: Start Blender with the MCP add-on enabled.

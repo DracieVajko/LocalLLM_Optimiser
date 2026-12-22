@@ -1,4 +1,4 @@
-"""Tests for LM Studio Optimizer."""
+"""Tests for LLMOptimiser."""
 
 import pytest
 

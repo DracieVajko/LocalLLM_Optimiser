@@ -1,4 +1,4 @@
-"""Configuration management for LM Studio Auto Optimizer."""
+"""Configuration management for LLMOptimiser."""
 
 from pathlib import Path
 from typing import Any, Literal

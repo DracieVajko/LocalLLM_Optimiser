@@ -248,7 +248,8 @@ class TestMaxTokensScale:
     def test_cli_clamps(self):
         from lm_optimizer.cli.main import _benchmark_config_obj
 
-        assert _benchmark_config_obj(3, 2.0).max_tokens_scale == 1.0
+        assert _benchmark_config_obj(3, 2.0).max_tokens_scale == 2.0
+        assert _benchmark_config_obj(3, 9.0).max_tokens_scale == 4.0
         assert _benchmark_config_obj(3, 0.1).max_tokens_scale == 0.25
         assert _benchmark_config_obj(3).max_tokens_scale == 1.0
 

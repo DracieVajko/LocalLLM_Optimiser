@@ -2,7 +2,7 @@
 name = "llm-optimiser-desktop"
 version = "0.1.0"
 edition = "2021"
-description = "Native desktop shell for the LocalLLM Optimiser Web UI"
+description = "Native desktop shell for the LLMOptimiser Web UI"
 
 [[bin]]
 name = "llm-optimiser-desktop"

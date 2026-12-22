@@ -4,7 +4,7 @@ Date: 2026-10-02. Status: approved by owner (Ollama first, adapters in 1 repo).
 
 ## Problem
 
-LM Studio Optimiser tunes runtime configs only for LM Studio. The owner also
+LLMOptimiser tunes runtime configs only for LM Studio. The owner also
 runs Ollama and llama-server and wants the same workflow (sweep → winner →
 editable profile → apply) for both, with one shared UI/scoring/DB instead of
 three copied projects.

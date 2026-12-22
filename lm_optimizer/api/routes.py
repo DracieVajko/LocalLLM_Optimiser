@@ -526,7 +526,7 @@ async def get_status() -> dict[str, Any]:
 
 @router.get("/version")
 async def get_version() -> dict:
-    """Report the running LM Studio Optimizer version."""
+    """Report the running LLMOptimiser version."""
     from lm_optimizer import __version__
     return {"version": __version__}
 

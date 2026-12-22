@@ -1,8 +1,8 @@
-# OpenCode Master Prompt — LM Studio Optimiser Audit, Architecture Plan and Implementation Roadmap
+# OpenCode Master Prompt — LLMOptimiser Audit, Architecture Plan and Implementation Roadmap
 
 ## Rola
 
-Pracuješ ako senior Python softvérový architekt, performance engineer, benchmark metodik, cross-platform systems engineer a product engineer pre projekt **LM Studio Optimiser**.
+Pracuješ ako senior Python softvérový architekt, performance engineer, benchmark metodik, cross-platform systems engineer a product engineer pre projekt **LLMOptimiser**.
 
 Tvojou úlohou nie je bezhlavo prepisovať projekt ani okamžite implementovať všetky nápady. Najprv musíš dôkladne preskúmať existujúci repozitár, aktuálne necommitnuté zmeny, testy, databázové modely, API klientov, Web UI a existujúcu optimalizačnú metodiku. Až potom pripravíš presný gap audit a realizovateľný implementačný plán.
 
@@ -23,7 +23,7 @@ Ak nájdeš rozdiel medzi špecifikáciou a reálnou capability, neprispôsobuj 
 
 # 1. Hlavný cieľ
 
-Rozšíriť existujúci LM Studio Optimiser na modulárnu experimentálnu platformu, ktorá dokáže:
+Rozšíriť existujúci LLMOptimiser na modulárnu experimentálnu platformu, ktorá dokáže:
 
 - benchmarkovať aktuálnu konfiguráciu bez jej zmeny,
 - optimalizovať runtime jedného modelu,
@@ -1053,7 +1053,7 @@ Raw metrics nikdy nenahrádzaj iba agregovaným skóre.
 Odpovedz v tejto štruktúre:
 
 ```markdown
-# LM Studio Optimiser Audit and Plan
+# LLMOptimiser Audit and Plan
 
 ## 1. Repository state
 ## 2. Uncommitted changes

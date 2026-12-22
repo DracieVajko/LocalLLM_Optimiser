@@ -1,4 +1,4 @@
-//! Native (pure Rust) window for the LocalLLM Optimiser.
+//! Native (pure Rust) window for the LLMOptimiser.
 //!
 //! The Web UI is still served by the Python engine and stays usable in a
 //! browser; this window is the optional desktop front-end. It talks to the
@@ -491,7 +491,7 @@ impl eframe::App for NativeApp {
             .frame(egui::Frame::NONE.fill(CARD).inner_margin(egui::Margin::symmetric(14, 8)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("LocalLLM Optimiser").strong().size(17.0));
+                    ui.label(egui::RichText::new("LLMOptimiser").strong().size(17.0));
                     if !self.version.is_empty() {
                         badge(ui, &format!("v{}", self.version), PRIMARY, BG);
                     }
@@ -589,11 +589,11 @@ pub fn run(port: Option<u16>, child: Option<Child>) -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
-            .with_title("LocalLLM Optimiser"),
+            .with_title("LLMOptimiser"),
         ..Default::default()
     };
     eframe::run_native(
-        "LocalLLM Optimiser",
+        "LLMOptimiser",
         options,
         Box::new(move |cc| {
             apply_theme(&cc.egui_ctx);

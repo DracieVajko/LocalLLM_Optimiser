@@ -1,4 +1,4 @@
-// LM Studio Auto Optimizer - Results Page
+// LLMOptimiser - Results Page
 
 import { API } from './api.js?v=47';
 import { UI } from './ui.js?v=47';

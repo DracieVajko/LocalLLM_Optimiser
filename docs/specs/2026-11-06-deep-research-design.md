@@ -1,4 +1,4 @@
-# LM Studio Auto Optimizer — Deep Research Design Document
+# LLMOptimiser — Deep Research Design Document
 
 **Date:** 2026-11-06  
 **Source:** Deep research prompt `deepresearch lmstudiuo.txt`  
@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-This design document consolidates the deep research findings into a single specification for the LM Studio Auto Optimizer. It covers:
+This design document consolidates the deep research findings into a single specification for the LLMOptimiser. It covers:
 
 - LM Studio per-model load defaults persistence
 - Ollama backend integration

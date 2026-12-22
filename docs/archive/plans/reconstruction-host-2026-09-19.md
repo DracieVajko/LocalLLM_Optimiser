@@ -1,4 +1,4 @@
-# Reconstruction of LM Studio Optimizer on the host (2026-09-19)
+# Reconstruction of LLMOptimiser on the host (2026-09-19)
 
 Source: handover from the tablet (work done on the tablet, verified against LM Studio on this host).
 Goal: bring the host copy (baseline 2026-08-29) to the state described in the handover,

@@ -1,4 +1,4 @@
-// LM Studio Auto Optimizer - Charts
+// LLMOptimiser - Charts
 
 export const Charts = {
     colors: {

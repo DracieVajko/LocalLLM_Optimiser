@@ -197,7 +197,7 @@ def startup(
         _startup_dir().mkdir(parents=True, exist_ok=True)
         path.write_text(
             "@echo off\r\n"
-            "rem Start the LocalLLM Optimiser scheduler with the user session.\r\n"
+            "rem Start the LLMOptimiser scheduler with the user session.\r\n"
             f'"{sys.executable}" -m lm_optimizer.cli.main schedule daemon\r\n',
             encoding="utf-8",
         )

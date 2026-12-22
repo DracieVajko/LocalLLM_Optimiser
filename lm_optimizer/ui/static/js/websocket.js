@@ -1,4 +1,4 @@
-// LM Studio Auto Optimizer - WebSocket Manager
+// LLMOptimiser - WebSocket Manager
 
 export class WebSocketManager {
     constructor() {

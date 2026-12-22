@@ -1,4 +1,4 @@
-# LM Studio Auto Optimizer — Optimization Method (v0.1.1)
+# LLMOptimiser — Optimization Method (v0.1.1)
 
 > HISTORICAL as of 2026-09-24: the stage flow below (§2.x) is the legacy
 > path (kept in code, tested, used only to resume pre-Phase-A/B runs).

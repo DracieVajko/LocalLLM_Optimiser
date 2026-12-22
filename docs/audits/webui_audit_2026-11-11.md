@@ -1,4 +1,4 @@
-# WebUI audit — LM Studio Auto Optimizer (2026-11-11)
+# WebUI audit — LLMOptimiser (2026-11-11)
 
 Scope: `lm_optimizer/ui/` — templates, JS modules, CSS, screenshot capture via
 `tools/html_shot.py`. Pages reviewed: `/`, `/sandbox`, `/history`, `/lab`,

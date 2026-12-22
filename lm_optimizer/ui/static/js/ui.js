@@ -1,4 +1,4 @@
-// LM Studio Auto Optimizer - UI Components
+// LLMOptimiser - UI Components
 
 const escapeHtml = (value) => String(value ?? '')
     .replace(/&/g, '&amp;')

@@ -85,7 +85,7 @@ Spravím to ako technický audit pre optimizer: oddelím REST inference parametr
 
 
 Reasoned for 14s
-Áno. Pre LM Studio Optimiser, ktorý má testovať maximum kombinácií, nestačí iba OpenAI-compatible endpoint. Potrebuješ rozdeliť parametre na:
+Áno. Pre LLMOptimiser, ktorý má testovať maximum kombinácií, nestačí iba OpenAI-compatible endpoint. Potrebuješ rozdeliť parametre na:
 
 load-time parametre: vyžadujú unload/load modelu,
 inference-time parametre: meniteľné pri každom requeste,
@@ -853,7 +853,7 @@ https://github.com/DracieVajko/LM_Studio_Optimiser
 Copilot said:
 Pozriem priamo aktuálny verejný stav repozitára a porovnám jeho architektúru s tým, čo sme zistili o LM Studio endpointoch. Necommitnuté lokálne zmeny samozrejme v GitHube neuvidím, takže audit verejnej verzie jasne oddelím od toho, čo bude treba doplniť z tvojho lokálneho diffu.
 
-Áno, teraz už mám konkrétny kontext. LM Studio Auto Optimizer nie je iba jednoduchý benchmark skript. Verejná verzia už má rozumnú modulárnu architektúru rozdelenú na API, benchmarky, discovery, hardvér, optimizer, scoring, storage, testy, CLI a webové UI.
+Áno, teraz už mám konkrétny kontext. LLMOptimiser nie je iba jednoduchý benchmark skript. Verejná verzia už má rozumnú modulárnu architektúru rozdelenú na API, benchmarky, discovery, hardvér, optimizer, scoring, storage, testy, CLI a webové UI.
 github
 
 Čo už verejná verzia robí
@@ -1144,7 +1144,7 @@ XTC a reasoning režimy
 Load-time mmap, keep-in-memory a ďalšie backend-specific parametre
 LLM-as-a-judge, ktorý je už v README vedený ako plánovaný
 Dôležité obmedzenie auditu
-Z GitHubu vidím iba commitnutý stav LM Studio Auto Optimizer. Tvoje nové lokálne necommitnuté zmeny v tomto audite nie sú zahrnuté. Preto je možné, že napríklad MTP, streaming TTFT alebo cache quantization už lokálne implementuješ.
+Z GitHubu vidím iba commitnutý stav LLMOptimiser. Tvoje nové lokálne necommitnuté zmeny v tomto audite nie sú zahrnuté. Preto je možné, že napríklad MTP, streaming TTFT alebo cache quantization už lokálne implementuješ.
 
 Najlepší vstup pre ďalšie presné porovnanie je lokálny výstup:
 
@@ -1573,7 +1573,7 @@ Rozumiem. Nechceš ďalšie všeobecné odhady, ale databázu reálnych behov: p
 
 Reasoned for 1s
 
-Áno, odporúčanie modelov podľa hardvéru je veľmi dobrý ďalší modul pre tvoj LM Studio Optimiser. Ale treba oddeliť dve veci:
+Áno, odporúčanie modelov podľa hardvéru je veľmi dobrý ďalší modul pre tvoj LLMOptimiser. Ale treba oddeliť dve veci:
 
 Capability predictor: čo sa pravdepodobne zmestí a spustí.
 Empirical recommender: čo bolo skutočne namerané na rovnakom alebo podobnom hardvéri.
@@ -4514,7 +4514,7 @@ Pripravím z toho jeden veľký „master specification“ dokument pre OpenCode
 Reasoned for 1s
 Hotovo. Vytvoril som jeden veľký master dokument v slovenčine, pripravený ako príloha pre OpenCode.
 
-Stiahnuť LM Studio Optimiser Master Specification
+Stiahnuť LLMOptimiser Master Specification
 
 Dokument má približne 1 760 riadkov a obsahuje:
 

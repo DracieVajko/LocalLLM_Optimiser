@@ -14,7 +14,7 @@ def update(
     apply: bool = typer.Option(False, "--apply", help="Download and apply the update."),
     target: str = typer.Option(".", "--target", help="Project root to update."),
 ):
-    """Check GitHub for a newer version of LM Studio Optimizer."""
+    """Check GitHub for a newer version of LLMOptimiser."""
     info = check_update()
     console.print(f"Current version: [bold]{info.current}[/bold]")
     if info.error:

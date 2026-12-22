@@ -1,4 +1,4 @@
-# LocalLLM Optimiser
+# LLMOptimiser
 
 [![ci](https://github.com/DracieVajko/LocalLLM_Optimiser/actions/workflows/ci.yml/badge.svg)](https://github.com/DracieVajko/LocalLLM_Optimiser/actions/workflows/ci.yml)
 [![python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
@@ -8,7 +8,7 @@
 **Benchmark, optimize and stress-test local LLMs on your own hardware - then
 compare models on real sandbox tasks with evidence, not vibes.**
 
-LocalLLM Optimiser measures instead of guessing. It talks to your local
+LLMOptimiser measures instead of guessing. It talks to your local
 inference server ([LM Studio](https://lmstudio.ai), Unsloth Desktop, Ollama),
 sweeps the settings the server exposes over REST, and keeps the fastest
 configuration that still passes a fixed quality suite. It also runs a model
@@ -113,7 +113,7 @@ The closest project in spirit is
 [llm-optimizer](https://github.com/bentoml/llm-optimizer) (BentoML): it also
 searches inference configurations, but for a different job.
 
-| | LocalLLM Optimiser | llm-optimizer (BentoML) |
+| | LLMOptimiser | llm-optimizer (BentoML) |
 |---|---|---|
 | Target runtime | Consumer/local servers: LM Studio, Unsloth Desktop, Ollama, llama.cpp | Datacenter serving frameworks: vLLM, SGLang |
 | What is searched | Load configuration (context, flash attention, KV placement, batches) with quality gates | Server/client parameters (parallelism, batching, concurrency) |

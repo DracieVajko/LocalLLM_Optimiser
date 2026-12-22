@@ -16,7 +16,7 @@ use crate::HOST;
 fn error_page(message: &str) -> String {
     format!(
         "data:text/html,<body style='font:15px system-ui;padding:2rem'>\
-         <h1>LocalLLM Optimiser</h1><p>{message}</p>\
+         <h1>LLMOptimiser</h1><p>{message}</p>\
          <p>Start it with <code>python -m lm_optimizer.web_main</code> \
          (optionally <code>WEB_UI_PORT=8090</code>) and reopen this window.</p>",
     )
@@ -25,7 +25,7 @@ fn error_page(message: &str) -> String {
 pub fn run(port: Option<u16>, mut child: Option<Child>) {
     let event_loop = EventLoopBuilder::new().build();
     let window = WindowBuilder::new()
-        .with_title("LocalLLM Optimiser")
+        .with_title("LLMOptimiser")
         .with_inner_size(LogicalSize::new(1440.0, 900.0))
         .build(&event_loop)
         .expect("window");

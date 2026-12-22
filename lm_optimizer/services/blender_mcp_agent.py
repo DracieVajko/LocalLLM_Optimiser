@@ -31,13 +31,14 @@ from pathlib import Path
 from typing import Any
 
 from lm_optimizer.logging_config import get_logger
-from lm_optimizer.services.blender_mcp_client import BlenderMCPClient
+from lm_optimizer.services.blender_mcp_client import BlenderMCPClient, MCPReply
 from lm_optimizer.services.blender_render import (
     RENDER_FRAME,
     RENDER_HEIGHT,
     RENDER_SAMPLES,
     RENDER_WIDTH,
 )
+from lm_optimizer.services.skills import read_skill, skill_index_text
 
 logger = get_logger(__name__)
 
@@ -45,6 +46,81 @@ logger = get_logger(__name__)
 RESULT_TRUNCATE = 3500
 #: Number of recent exchanges kept in the prompt transcript.
 MAX_EXCHANGES = 8
+
+#: Tools offered by mcp-for-blender that work offline against the live session.
+LOCAL_MCP_TOOLS = ("get_addon_status", "look")
+#: Tools that need network access (asset libraries / generators).
+NETWORK_MCP_TOOLS = (
+    "search_assets",
+    "import_asset",
+    "generate_3d",
+    "generate_gaussian_world",
+    "generate_image",
+    "generate_video",
+)
+#: Harness-local skill tools (they read the bundled skills library).
+SKILL_TOOLS = ("list_skills", "read_skill")
+
+#: Arguments copied from a model action for each mcp-for-blender tool.
+_TOOL_ARG_KEYS: dict[str, tuple[str, ...]] = {
+    "get_scene_info": ("fields", "query", "root", "limit"),
+    "look": (
+        "mode",
+        "shading",
+        "target",
+        "views",
+        "distance",
+        "frames",
+        "frame_count",
+        "view",
+        "image",
+        "max_size",
+    ),
+    "search_assets": (
+        "source",
+        "query",
+        "asset_type",
+        "category",
+        "attributes",
+        "min_size_m",
+        "licence",
+        "animated",
+        "limit",
+        "previews",
+    ),
+    "import_asset": (
+        "source",
+        "id",
+        "asset_type",
+        "target_size",
+        "apply_to",
+        "resolution",
+        "file_format",
+    ),
+    "generate_3d": (
+        "prompt",
+        "image",
+        "name",
+        "provider",
+        "quality",
+        "bbox_condition",
+        "pose_mode",
+        "job",
+        "wait_seconds",
+    ),
+    "generate_gaussian_world": ("prompt", "image", "name", "resolution", "job", "wait_seconds"),
+    "generate_image": ("prompt", "images", "frame", "name", "aspect_ratio", "job", "wait_seconds"),
+    "generate_video": (
+        "prompt",
+        "references",
+        "frame_start",
+        "frame_end",
+        "resolution",
+        "name",
+        "job",
+        "wait_seconds",
+    ),
+}
 
 #: Code that wipes every object/mesh in the scene. Once the model has built
 #: something, a "start over" block destroys its own work (Qwen4 windmill run,
@@ -266,6 +342,12 @@ def _tool_name(action: dict[str, Any]) -> str:
         "inspect": "get_scene_info",
         "done": "finish",
         "complete": "finish",
+        "list_skill": "list_skills",
+        "use_skill": "read_skill",
+        "load_skill": "read_skill",
+        "get_skill": "read_skill",
+        "viewport": "look",
+        "screenshot": "look",
     }
     return aliases.get(name, name)
 
@@ -295,12 +377,51 @@ def _as_main_program(code: str) -> str:
     )
 
 
+def _tool_arguments(action: dict[str, Any], tool: str) -> dict[str, Any]:
+    """Collect the arguments for *tool* from a model action."""
+    nested = action.get("arguments") or action.get("params")
+    args: dict[str, Any] = dict(nested) if isinstance(nested, dict) else {}
+    for key in _TOOL_ARG_KEYS.get(tool, ()):
+        if key not in args and action.get(key) is not None:
+            args[key] = action[key]
+    if tool in ("execute_blender_code", "execute_code"):
+        args.setdefault("code", _action_code(action))
+    return args
+
+
+def _bridge_call(mcp: Any, tool: str, args: dict[str, Any], timeout: float) -> MCPReply:
+    """Call one tool through the bridge, falling back to the classic methods."""
+    call_tool = getattr(mcp, "call_tool", None)
+    if callable(call_tool):
+        reply = call_tool(tool, args, timeout=timeout)
+        if isinstance(reply, MCPReply):
+            return reply
+    if tool in ("execute_blender_code", "execute_code"):
+        return mcp.execute_code(str(args.get("code") or ""), timeout=timeout)
+    if tool == "get_scene_info":
+        return mcp.get_scene_info(timeout=timeout)
+    return MCPReply(
+        ok=False,
+        status="unsupported",
+        error=f"tool {tool!r} is not supported by the active Blender bridge",
+    )
+
+
 def _summarise_result(reply: Any, limit: int = RESULT_TRUNCATE) -> str:
     if reply.result is not None:
-        try:
-            text = json.dumps(reply.result, ensure_ascii=False)
-        except (TypeError, ValueError):
-            text = str(reply.result)
+        result = reply.result
+        if isinstance(result, dict) and isinstance(result.get("text"), str) and "result" not in result:
+            text = result["text"]
+            if result.get("images"):
+                files = result.get("image_files") or []
+                text += f"\n[IMAGE returned: {result['images']} image(s)" + (
+                    f" saved at {', '.join(files)}" if files else ""
+                ) + "]"
+        else:
+            try:
+                text = json.dumps(result, ensure_ascii=False)
+            except (TypeError, ValueError):
+                text = str(result)
     else:
         text = reply.message or reply.error or reply.status
     if len(text) > limit:
@@ -462,9 +583,11 @@ async def run_mcp_session(
     workdir: Path,
     max_turns: int = 20,
     timeout_s: float = 900.0,
-    client: BlenderMCPClient | None = None,
+    client: Any = None,
     host: str = "",
     port: int | None = None,
+    allow_network_tools: bool = False,
+    enable_skills: bool = True,
 ) -> MCPResult:
     """Drive the live Blender session with the model's tool calls.
 
@@ -654,6 +777,80 @@ async def run_mcp_session(
                 error=reply.error,
                 result_chars=reply.result_chars,
             )
+        elif tool in LOCAL_MCP_TOOLS:
+            args = _tool_arguments(action, tool)
+            reply = _bridge_call(mcp, tool, args, call_timeout)
+            call = MCPCall(
+                tool=tool,
+                ok=reply.ok,
+                duration_s=reply.duration_s,
+                error=reply.error,
+                result_chars=reply.result_chars,
+            )
+        elif tool in NETWORK_MCP_TOOLS:
+            if not allow_network_tools:
+                result.tool_call_errors += 1
+                exchanges.append(
+                    f"[HARNESS] {tool} needs asset/generator network access, which "
+                    "this offline task does not allow. Build the geometry with "
+                    "execute_code instead."
+                )
+                continue
+            args = _tool_arguments(action, tool)
+            reply = _bridge_call(mcp, tool, args, call_timeout)
+            call = MCPCall(
+                tool=tool,
+                ok=reply.ok,
+                duration_s=reply.duration_s,
+                error=reply.error,
+                result_chars=reply.result_chars,
+            )
+        elif tool in SKILL_TOOLS:
+            if not enable_skills:
+                result.tool_call_errors += 1
+                exchanges.append("[HARNESS] Skills are disabled for this run.")
+                continue
+            if tool == "list_skills":
+                text = skill_index_text() or "(no skills bundled)"
+                reply = MCPReply(ok=True, status="success", result={"text": text}, result_chars=len(text))
+            else:
+                skill_name = str(
+                    action.get("name")
+                    or action.get("skill")
+                    or action.get("skill_id")
+                    or ""
+                ).strip()
+                if not skill_name:
+                    nested = action.get("arguments")
+                    if isinstance(nested, dict):
+                        skill_name = str(nested.get("name") or nested.get("skill_id") or "").strip()
+                if not skill_name:
+                    text = (
+                        "read_skill requires a skill name, for example "
+                        '{"tool": "read_skill", "name": "blender/blender-core"}. Call list_skills first.'
+                    )
+                    reply = MCPReply(ok=False, status="invalid", error=text, result_chars=len(text))
+                else:
+                    try:
+                        max_chars = int(action.get("max_chars") or 6000)
+                    except (TypeError, ValueError):
+                        max_chars = 6000
+                    text = read_skill(skill_name, max_chars=max(1000, min(max_chars, 14000)))
+                    ok = not text.startswith("Unknown skill")
+                    reply = MCPReply(
+                        ok=ok,
+                        status="success" if ok else "unknown_skill",
+                        result={"text": text} if ok else None,
+                        error="" if ok else text,
+                        result_chars=len(text),
+                    )
+            call = MCPCall(
+                tool=tool,
+                ok=reply.ok,
+                duration_s=0.0,
+                error=reply.error,
+                result_chars=reply.result_chars,
+            )
         elif tool == "execute_code":
             code = _action_code(action)
             if not code.strip():
@@ -721,9 +918,13 @@ async def run_mcp_session(
             )
         else:
             result.tool_call_errors += 1
+            available = ["get_scene_info", "execute_code", "finish", *LOCAL_MCP_TOOLS]
+            if enable_skills:
+                available.extend(SKILL_TOOLS)
+            if allow_network_tools:
+                available.extend(NETWORK_MCP_TOOLS)
             exchanges.append(
-                f"[HARNESS] Unknown tool {tool!r}. Use get_scene_info, "
-                "execute_code or finish."
+                f"[HARNESS] Unknown tool {tool!r}. Use one of: {', '.join(available)}."
             )
             continue
 

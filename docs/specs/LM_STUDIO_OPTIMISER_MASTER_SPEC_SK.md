@@ -1,8 +1,8 @@
-# LM Studio Optimiser — Master Product and Implementation Specification
+# LLMOptimiser — Master Product and Implementation Specification
 
 ## 0\. Účel dokumentu
 
-Tento dokument je hlavná špecifikácia ďalšieho vývoja projektu **LM Studio Optimiser**. Má slúžiť ako kompletný kontext pre OpenCode/AI agenta aj pre človeka, ktorý bude projekt analyzovať, plánovať alebo implementovať.
+Tento dokument je hlavná špecifikácia ďalšieho vývoja projektu **LLMOptimiser**. Má slúžiť ako kompletný kontext pre OpenCode/AI agenta aj pre človeka, ktorý bude projekt analyzovať, plánovať alebo implementovať.
 
 Dokument nevychádza z predstavy jednoduchého benchmark skriptu. Cieľom je vytvoriť hardvérovo uvedomelý, empirický a cross-platform optimalizačný nástroj pre LM Studio, ktorý bude vedieť:
 
@@ -1752,7 +1752,7 @@ Agent nesmie tvrdiť, že parameter alebo endpoint existuje iba na základe tejt
 
 ## 27\. Konečná vízia
 
-Výsledný LM Studio Optimiser nemá byť obyčajný „VRAM calculator“ ani skript, ktorý otestuje niekoľko powers-of-two. Má byť experimentálna platforma, ktorá vie odpovedať:
+Výsledný LLMOptimiser nemá byť obyčajný „VRAM calculator“ ani skript, ktorý otestuje niekoľko powers-of-two. Má byť experimentálna platforma, ktorá vie odpovedať:
 
 * Aký model je najlepší pre môj hardvér a môj účel?
 * Ktorý quant je výhodnejší pri reálnej kvalite?

@@ -1,4 +1,4 @@
-# Security Audit Report - LM Studio Optimiser
+# Security Audit Report - LLMOptimiser
 
 - **Date:** 2026-12-15
 - **Workspace:** `D:\AI\Projekty\LM_Studio_Optimiser`
@@ -7,7 +7,7 @@
 
 ## A. Executive summary
 
-LM Studio Optimiser is a local-first developer tool: a FastAPI + Jinja2 web UI, a Typer CLI, a SQLite store and a set of host clients that talk to LM Studio, Ollama, llama.cpp, Unsloth and Blender. It is designed to run on `127.0.0.1` without authentication, which is the dominant factor for every severity call below.
+LLMOptimiser is a local-first developer tool: a FastAPI + Jinja2 web UI, a Typer CLI, a SQLite store and a set of host clients that talk to LM Studio, Ollama, llama.cpp, Unsloth and Blender. It is designed to run on `127.0.0.1` without authentication, which is the dominant factor for every severity call below.
 
 Overall the codebase showed **unusually good security hygiene** for a local tool: every file-serving endpoint has a `resolve()` + `relative_to()` traversal guard, sandbox HTML artifacts are served in an opaque origin (`CSP sandbox allow-scripts`, `nosniff`), model-rendered pages in headless Chrome get `--host-resolver-rules=MAP * ~NOTFOUND` (only pinned CDN hosts reachable), the WebSocket enforces the API token for non-loopback clients, the web server refuses to bind non-loopback without an explicit opt-in, and the CI workflow uses least-privilege permissions. No secrets exist in tracked files or in 523 commits of history.
 

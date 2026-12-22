@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Web UI entry point for LocalLLM Optimiser."""
+"""Web UI entry point for LLMOptimiser."""
 
 import os
 

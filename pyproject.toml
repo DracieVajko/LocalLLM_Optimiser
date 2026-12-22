@@ -1,7 +1,7 @@
 [project]
-name = "lm-optimizer"
+name = "llmoptimiser"
 dynamic = ["version"]
-description = "Hardware-aware automatic benchmark and optimization tool for LM Studio. Finds empirically optimized runtime configurations for speed, context, memory, and quality across different hardware, with an offline model sandbox and a load-vs-generation bake-off harness."
+description = "LLMOptimiser - hardware-aware benchmark and optimization tool for local LLMs (LM Studio, Unsloth, Ollama). Finds empirically optimized runtime configurations for speed, context, memory, and quality across different hardware, with an offline model sandbox and a load-vs-generation bake-off harness."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -32,6 +32,9 @@ dev = [
 ]
 
 [project.scripts]
+llmoptimiser = "lm_optimizer.cli.main:app"
+llmoptimiser-web = "lm_optimizer.web_main:main"
+# Backwards-compatible aliases
 lm-optimizer = "lm_optimizer.cli.main:app"
 lm-optimizer-web = "lm_optimizer.web_main:main"
 

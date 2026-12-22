@@ -1,4 +1,4 @@
-"""CLI commands for LocalLLM Optimiser."""
+"""CLI commands for LLMOptimiser."""
 
 import asyncio
 
@@ -100,8 +100,8 @@ from lm_optimizer.services.search_space import SearchSpaceGenerator
 from lm_optimizer.services.best_effort import log_best_effort
 
 app = typer.Typer(
-    name="lm-optimizer",
-    help="LocalLLM Optimiser - Automatically discover the best inference configuration",
+    name="llmoptimiser",
+    help="LLMOptimiser - Automatically discover the best inference configuration",
     add_completion=False,
 )
 
@@ -300,7 +300,9 @@ def _benchmark_config_obj(repetitions: int, max_tokens_scale: float = 1.0, warmu
     """Duck-typed benchmark config (repetitions/warmup/timeouts/scale)."""
 
     try:
-        scale = min(1.0, max(0.25, float(max_tokens_scale)))
+        # Below 1.0 saves time on slow models at the risk of truncation; above
+        # 1.0 gives verbose or slow models room to finish their answer.
+        scale = min(4.0, max(0.25, float(max_tokens_scale)))
 
     except (TypeError, ValueError):
         scale = 1.0
@@ -354,6 +356,11 @@ async def _execute_optimization_workflow(
         console.print(
             "[yellow]max-tokens scaled to "
             f"{max_tokens_scale}: faster, but truncation may fail quality gates.[/yellow]"
+        )
+    elif max_tokens_scale > 1.0:
+        console.print(
+            f"[yellow]max-tokens scaled to {max_tokens_scale}: longer answers allowed, "
+            "so every case can take proportionally longer.[/yellow]"
         )
 
     from lm_optimizer.services.orchestration.optimization_workflow import run_optimization_workflow
@@ -970,7 +977,7 @@ def callback(
         help="Inference backend: lm-studio (default), ollama, llama-cpp, unsloth",
     ),
 ):
-    """LocalLLM Optimiser."""
+    """LLMOptimiser."""
 
     if verbose:
         import logging
@@ -1251,7 +1258,7 @@ def benchmark(
     max_tokens_scale: float = typer.Option(
         1.0,
         "--max-tokens-scale",
-        help="Scale case max-tokens 0.25-1.0 for slow models (may fail quality gates)",
+        help="Scale case max-tokens 0.25-4.0 (<1 saves time on slow models, >1 lets verbose models finish)",
     ),
     security: bool = typer.Option(
         True,
@@ -1877,7 +1884,7 @@ def optimize(
     max_tokens_scale: float = typer.Option(
         1.0,
         "--max-tokens-scale",
-        help="Scale case max-tokens 0.25-1.0 for slow models (may fail quality gates)",
+        help="Scale case max-tokens 0.25-4.0 (<1 saves time on slow models, >1 lets verbose models finish)",
     ),
     min_speed: float = typer.Option(
         0.0,
@@ -3903,7 +3910,7 @@ def auto(
     max_tokens_scale: float = typer.Option(
         1.0,
         "--max-tokens-scale",
-        help="Scale case max-tokens 0.25-1.0 for slow models (may fail quality gates)",
+        help="Scale case max-tokens 0.25-4.0 (<1 saves time on slow models, >1 lets verbose models finish)",
     ),
     min_speed: float = typer.Option(
         0.0,
@@ -7686,6 +7693,8 @@ from lm_optimizer.cli.sandbox_duel import sandbox_duel
 
 from lm_optimizer.cli.blender_mcp import blender_mcp
 
+from lm_optimizer.cli.skills import skills_app
+
 from lm_optimizer.cli.update import update
 
 app.command()(auto_run)
@@ -7695,6 +7704,7 @@ app.command(name="sandbox-duel")(sandbox_duel)
 app.command(name="host-watch")(host_watch)
 
 app.command(name="blender-mcp")(blender_mcp)
+app.add_typer(skills_app, name="skills")
 app.command(name="update")(update)
 
 if __name__ == "__main__":

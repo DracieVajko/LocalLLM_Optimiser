@@ -1,4 +1,4 @@
-"""FastAPI application for LM Studio Auto Optimizer."""
+"""FastAPI application for LLMOptimiser."""
 
 
 
@@ -60,7 +60,7 @@ templates = Jinja2Templates(directory="lm_optimizer/ui/templates")
 async def lifespan(app: FastAPI) -> dict[str, Any]:
     """Application lifespan handler (shutdown writes checkpoint first)."""
 
-    logger.info("Starting LM Studio Auto Optimizer")
+    logger.info("Starting LLMOptimiser")
 
     registry.clear()
 
@@ -98,7 +98,7 @@ async def lifespan(app: FastAPI) -> dict[str, Any]:
 
     registry.clear()
 
-    logger.info("Shutting down LM Studio Auto Optimizer")
+    logger.info("Shutting down LLMOptimiser")
 
 
 
@@ -106,7 +106,7 @@ async def lifespan(app: FastAPI) -> dict[str, Any]:
 
 app = FastAPI(
 
-    title="LM Studio Auto Optimizer",
+    title="LLMOptimiser",
 
     description="Finds empirically validated configurations optimized for your hardware, model and selected goal",
 

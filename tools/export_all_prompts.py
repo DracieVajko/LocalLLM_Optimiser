@@ -192,7 +192,7 @@ def export_all(out: Path) -> Path:
     export_builders(out, index)
 
     lines = [
-        "# Every prompt in LocalLLM Optimiser",
+        "# Every prompt in LLMOptimiser",
         "",
         "Each file starts with a `source:` line naming the code location it was",
         "exported from. Edit the code, then re-run `python tools/export_all_prompts.py`",

@@ -1,4 +1,4 @@
-// LM Studio Auto Optimizer - API Client
+// LLMOptimiser - API Client
 
 export const API = {
     baseURL: '/api',

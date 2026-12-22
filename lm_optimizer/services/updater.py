@@ -1,4 +1,4 @@
-"""GitHub auto-update for LM Studio Optimizer.
+"""GitHub auto-update for LLMOptimiser.
 
 Checks the GitHub repository for a newer release/tag and optionally applies
 it (download ZIP -> extract -> replace files, with a backup of the old tree).
@@ -59,7 +59,7 @@ def _parse_version(v: str) -> tuple[int, ...]:
 
 def _http_get_json(url: str, timeout: float = 10.0) -> Any:
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
-                                              "User-Agent": "lm-studio-optimizer-updater"})
+                                              "User-Agent": "llmoptimiser-updater"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 

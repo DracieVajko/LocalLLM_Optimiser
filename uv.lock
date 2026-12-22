@@ -501,7 +501,7 @@ wheels = [
 ]
 
 [[package]]
-name = "lm-optimizer"
+name = "llmoptimiser"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

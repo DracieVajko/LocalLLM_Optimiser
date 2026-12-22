@@ -31,9 +31,9 @@ Downloads or on the Desktop:
 2. the repository root when the exe runs from a checkout (a parent folder has
    `pyproject.toml` and `lm_optimizer/`),
 3. otherwise one per-user app folder:
-   `%LOCALAPPDATA%\LocalLLM Optimiser` (Windows),
-   `~/Library/Application Support/LocalLLM Optimiser` (macOS),
-   `~/.local/share/local-llm-optimiser` (Linux).
+   `%LOCALAPPDATA%\LLMOptimiser` (Windows),
+   `~/Library/Application Support/LLMOptimiser` (macOS),
+   `~/.local/share/llmoptimiser` (Linux).
 
 ## Build
 

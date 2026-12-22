@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Main entry point for LM Studio Optimizer CLI."""
+"""Main entry point for LLMOptimiser CLI."""
 
 from lm_optimizer.cli.main import app
 

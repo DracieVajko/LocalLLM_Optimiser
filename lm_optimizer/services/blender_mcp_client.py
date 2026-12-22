@@ -212,6 +212,47 @@ class BlenderMCPClient:
     def get_scene_info(self, *, timeout: float = 15.0) -> MCPReply:
         return self.call("get_scene_info", {}, timeout=timeout)
 
+    def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        timeout: float = 60.0,
+    ) -> MCPReply:
+        """Adapter for the mcp-for-blender tool names used by the agent.
+
+        The direct add-on socket only implements a subset; the full tool
+        surface (assets, generators, rich ``look``) needs the stdio bridge in
+        :mod:`lm_optimizer.services.blender_mcp_stdio`.
+        """
+        args = arguments or {}
+        if name in ("execute_blender_code", "execute_code"):
+            return self.execute_code(str(args.get("code") or ""), timeout=timeout)
+        if name == "get_scene_info":
+            return self.get_scene_info(timeout=timeout)
+        if name == "get_addon_status":
+            reply = self.call("get_addon_info", {}, timeout=timeout)
+            if reply.ok and isinstance(reply.result, dict):
+                text = json.dumps(reply.result, ensure_ascii=False)
+                reply.result = {"text": text}
+                reply.result_chars = len(text)
+            return reply
+        if name == "look":
+            reply = self.get_viewport_screenshot(timeout=timeout)
+            if reply.ok and isinstance(reply.result, dict):
+                text = str(reply.result.get("result") or "viewport captured")
+                reply.result = {"text": text[:600]}
+                reply.result_chars = len(text[:600])
+            return reply
+        return MCPReply(
+            ok=False,
+            status="unsupported",
+            error=(
+                f"tool {name!r} is not available over the direct add-on socket; "
+                "use the mcp-for-blender stdio bridge"
+            ),
+        )
+
     def execute_code(self, code: str, *, timeout: float = 120.0) -> MCPReply:
         return self.call("execute_code", {"code": code}, timeout=timeout)
 

@@ -1,9 +1,9 @@
 ---
-name: lm-studio-optimiser
+name: llmoptimiser
 description: Benchmark, optimise and stress-test local LLMs on the user's own hardware - sweep the settings an inference server exposes, keep the fastest configuration that still passes a quality suite, and run sandbox tasks to compare models with real artifacts. Use when tuning local model speed, comparing models, or investigating a slow local LLM.
 ---
 
-# LocalLLM Optimiser
+# LLMOptimiser
 
 Measures instead of guessing: it talks to a local inference server (LM Studio,
 Unsloth Desktop, Ollama), sweeps what the server actually accepts and keeps the

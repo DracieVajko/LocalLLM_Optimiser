@@ -1,4 +1,4 @@
-# LM Studio Auto Optimizer - Next Steps Roadmap
+# LLMOptimiser - Next Steps Roadmap
 
 This document outlines the prioritized roadmap for future development. Designed for frontier AI systems to continue development seamlessly.
 

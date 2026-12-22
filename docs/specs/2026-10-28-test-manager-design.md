@@ -1,4 +1,4 @@
-# Test Manager + Recommender Design (Integrated in LM Studio Optimizer)
+# Test Manager + Recommender Design (Integrated in LLMOptimiser)
 
 **Status:** Approved by user (`ok`)
 **Scope:** Direct integration into `lm-optimizer` repo; no separate repo; no external folder leaks.

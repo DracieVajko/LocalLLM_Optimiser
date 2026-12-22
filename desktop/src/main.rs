@@ -1,4 +1,4 @@
-//! Desktop front-end for the LocalLLM Optimiser.
+//! Desktop front-end for the LLMOptimiser.
 //!
 //! Two interchangeable front-ends over the same Python engine:
 //!
@@ -75,7 +75,7 @@ fn data_home() -> std::path::PathBuf {
     #[cfg(windows)]
     {
         if let Ok(base) = std::env::var("LOCALAPPDATA") {
-            return PathBuf::from(base).join("LocalLLM Optimiser");
+            return PathBuf::from(base).join("LLMOptimiser");
         }
     }
     #[cfg(target_os = "macos")]
@@ -84,22 +84,22 @@ fn data_home() -> std::path::PathBuf {
             return PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("LocalLLM Optimiser");
+                .join("LLMOptimiser");
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if let Ok(base) = std::env::var("XDG_DATA_HOME") {
-            return PathBuf::from(base).join("local-llm-optimiser");
+            return PathBuf::from(base).join("llmoptimiser");
         }
         if let Ok(home) = std::env::var("HOME") {
             return PathBuf::from(home)
                 .join(".local")
                 .join("share")
-                .join("local-llm-optimiser");
+                .join("llmoptimiser");
         }
     }
-    std::env::temp_dir().join("local-llm-optimiser")
+    std::env::temp_dir().join("llmoptimiser")
 }
 
 /// Working directory for the server: its `data/`, `results/` and `logs/`

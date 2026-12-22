@@ -1,4 +1,4 @@
-# LM Studio Auto Optimizer - Enhancements Design Document
+# LLMOptimiser - Enhancements Design Document
 
 ## Overview
 This document describes the implementation of enhanced optimization workflows including pre-run configuration, speed floor enforcement, presets, stage selection, context strategies, and final sandbox validation.

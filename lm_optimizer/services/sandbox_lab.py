@@ -216,6 +216,13 @@ write a script file. Every reply must be exactly ONE JSON object, nothing else:
   {"tool": "execute_code", "code": "<python code>"}
   {"tool": "finish", "summary": "<one sentence>"}
 
+Also available: {"tool": "get_addon_status"}; {"tool": "look", "shading": "solid"}
+(returns a screenshot you can inspect); {"tool": "list_skills"} and
+{"tool": "read_skill", "name": "<skill id>"} (load a craft skill such as
+blender/blender-core or blender/blender-staged-scene-construction before you
+build); and, when the task allows network access, search_assets, import_asset,
+generate_3d and generate_image.
+
 Rules:
 - Use execute_code to run Python in the live Blender session. `bpy` is
   available and the current scene is the one you are building.

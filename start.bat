@@ -1,6 +1,6 @@
 @echo off
 REM =====================================================================
-REM  LocalLLM Optimiser - unified launcher (Windows)
+REM  LLMOptimiser - unified launcher (Windows)
 REM  One entry point for everything: Web UI, optimize, tests, cleanup.
 REM =====================================================================
 @echo off
@@ -10,7 +10,7 @@ cd /d "%~dp0"
 set LOGFILE=data\logs\startup.log
 if not exist "data\logs" mkdir "data\logs" 2>nul
 
-call :log "=== LocalLLM Optimiser launcher ==="
+call :log "=== LLMOptimiser launcher ==="
 call :log "WorkDir: %CD%"
 
 REM --- Python / venv check ------------------------------------------------
@@ -54,7 +54,7 @@ REM --- Menu ---------------------------------------------------------------
 :menu
 echo.
 echo ========================================
-echo  LocalLLM Optimiser
+echo  LLMOptimiser
 echo ========================================
 echo  [1] Start Web UI - server plus browser
 echo  [2] Optimize one model
@@ -85,10 +85,10 @@ goto menu
 REM --- Web UI -------------------------------------------------------------
 :webui
 echo.
-echo Starting LocalLLM Optimiser Web UI...
+echo Starting LLMOptimiser Web UI...
 call :log "starting web server"
 REM Start server in a new window; readiness is verified by polling /api/status below.
-start "LocalLLM Optimiser Server" "%PYBIN%" -m lm_optimizer.web_main
+start "LLMOptimiser Server" "%PYBIN%" -m lm_optimizer.web_main
 echo [INFO] Waiting for http://127.0.0.1:8080 ...
 set READY=0
 for /L %%i in (1,1,30) do call :poll_once
@@ -106,7 +106,7 @@ goto :eof
 
 :ready
 echo.
-echo LocalLLM Optimiser is running:
+echo LLMOptimiser is running:
 echo   http://127.0.0.1:8080
 echo.
 echo Opening browser...
@@ -119,7 +119,7 @@ echo.
 echo Press any key to STOP the server and return to the menu.
 pause >nul
 call :log "stopping server"
-taskkill /FI "WINDOWTITLE eq LocalLLM Optimiser Server*" >nul 2>&1
+taskkill /FI "WINDOWTITLE eq LLMOptimiser Server*" >nul 2>&1
 goto menu
 
 REM --- Optimize one model -------------------------------------------------
@@ -345,7 +345,7 @@ goto end
 :fail_timeout
 echo.
 echo ====================================
-echo LocalLLM Optimiser FAILED
+echo LLMOptimiser FAILED
 echo ====================================
 echo Reason: server did not answer /api/status within 30 seconds.
 echo.
@@ -363,7 +363,7 @@ goto end
 :fail
 echo.
 echo ====================================
-echo LocalLLM Optimiser FAILED
+echo LLMOptimiser FAILED
 echo ====================================
 echo Reason: %~1
 echo Command: %~2

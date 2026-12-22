@@ -1,4 +1,4 @@
-// Shared UI components for the LM Studio Optimizer web UI.
+// Shared UI components for the LLMOptimiser web UI.
 // Every page reuses these instead of re-inventing markup inline.
 
 // Escape every dynamic value before it enters template HTML. Model names,

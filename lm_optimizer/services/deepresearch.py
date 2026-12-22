@@ -1,4 +1,4 @@
-"""DeepResearch Bench integration for LM Studio Optimizer.
+"""DeepResearch Bench integration for LLMOptimiser.
 
 This module provides integration with the DeepResearch Bench benchmark suite
 for evaluating Deep Research Agents on 100 PhD-level research tasks.

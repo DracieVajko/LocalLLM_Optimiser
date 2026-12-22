@@ -301,7 +301,8 @@ class BenchmarkConfig:
     load_timeout_seconds: float = 60.0
     generation_timeout_seconds: float = 120.0
     # Cost control for slow models: scales every case's max_tokens
-    # (0.25-1.0). Below 1.0 risks truncation-failed quality gates.
+    # (0.25-4.0). Below 1.0 risks truncation-failed quality gates; above 1.0
+    # gives verbose models room to finish (proportionally slower).
     max_tokens_scale: float = 1.0
 
 

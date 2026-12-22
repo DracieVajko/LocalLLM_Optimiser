@@ -536,6 +536,9 @@ class SandboxRunner:
     #: Optional BlenderMCP socket overrides (else env / 127.0.0.1:9876).
     mcp_host: str = ""
     mcp_port: int | None = None
+    #: Blender MCP bridge: "auto" (stdio when mcp-for-blender is installed,
+    #: else direct socket), "stdio" or "socket". Env: BLENDER_MCP_BACKEND.
+    mcp_backend: str = ""
 
     def _collected_artifacts(self) -> list[str]:
         """Files on disk that count as artifacts.
@@ -993,18 +996,44 @@ class SandboxRunner:
         run silently in its place.
         """
         from lm_optimizer.services.blender_mcp_agent import run_mcp_session
+        from lm_optimizer.services.blender_mcp_client import BlenderMCPClient
 
         result = SandboxResult(task_id=self.task.id)
         result.execution_backend = "mcp"
         self.workdir.mkdir(parents=True, exist_ok=True)
-        session = await run_mcp_session(
-            generate=generate,
-            workdir=self.workdir,
-            max_turns=int(getattr(self.task, "mcp_max_turns", 20) or 20),
-            timeout_s=self.policy.timeout_s,
-            host=self.mcp_host,
-            port=self.mcp_port,
-        )
+
+        backend = (self.mcp_backend or os.environ.get("BLENDER_MCP_BACKEND") or "auto").strip().lower()
+        # An explicit host/port selects the direct socket path even in auto mode.
+        has_socket_override = bool(self.mcp_host) or self.mcp_port is not None
+        client: object = None
+        if backend == "stdio" or (backend == "auto" and not has_socket_override):
+            from lm_optimizer.services.blender_mcp_stdio import (
+                BlenderMcpStdioClient,
+                find_mcp_blender_executable,
+            )
+
+            if backend == "stdio" or find_mcp_blender_executable():
+                client = BlenderMcpStdioClient(image_dir=self.workdir / "images")
+        if client is None:
+            if backend == "stdio":
+                from lm_optimizer.services.blender_mcp_stdio import BlenderMcpStdioClient
+
+                client = BlenderMcpStdioClient(image_dir=self.workdir / "images")
+            else:
+                client = BlenderMCPClient(host=self.mcp_host, port=self.mcp_port)
+        try:
+            session = await run_mcp_session(
+                generate=generate,
+                workdir=self.workdir,
+                max_turns=int(getattr(self.task, "mcp_max_turns", 20) or 20),
+                timeout_s=self.policy.timeout_s,
+                client=client,
+                allow_network_tools=bool(self.task.network_allowed),
+            )
+        finally:
+            close = getattr(client, "close", None)
+            if callable(close):
+                close()
         result.backend_connection_status = session.connection_status
         result.tool_call_count = session.tool_call_count
         result.tool_call_errors = session.tool_call_errors

@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "notes": "Provenance for the bundled CAD and 3D modeling agent skills. Every bundled skill is MIT licensed.",
+  "sources": {
+    "original": {
+      "source": "LocalLLM Optimiser repository",
+      "license": "MIT",
+      "description": "Original blender-studio skill shipped with the repository."
+    },
+    "blender": {
+      "source": "EL4CTEO/blender-skills",
+      "url": "https://github.com/EL4CTEO/blender-skills",
+      "commit": "164b01d081a3a45920402b527c0dddb4b02a3b14",
+      "license": "MIT",
+      "version": "2.1.1",
+      "description": "28 Blender 5.x agent skills (modeling, materials, rigging, animation, rendering, export, QA) and 45 headless tools."
+    },
+    "blender-agent": {
+      "source": "oh-ashen-one/blender-agent-skills",
+      "url": "https://github.com/oh-ashen-one/blender-agent-skills",
+      "commit": "e45ebb2b4ef29eace83572f083daff94c10215a1",
+      "license": "MIT",
+      "description": "Five MCP-focused Blender skills: isolated sessions, staged scene construction, visual gates, voxel dioramas, rig verification."
+    },
+    "cad/cad": {
+      "source": "earthtojake/text-to-cad (cad skill)",
+      "url": "https://github.com/earthtojake/text-to-cad",
+      "license": "MIT",
+      "description": "Parametric build123d CAD modeling, inspection, export and manufacturing checks."
+    },
+    "cad/engineering-drawing": {
+      "source": "installed agent skill (engineering-drawing)",
+      "license": "MIT",
+      "description": "Dimensioned orthographic engineering drawings projected from a 3D model."
+    },
+    "cad/fea": {
+      "source": "installed agent skill (fea)",
+      "license": "MIT",
+      "description": "Linear static finite-element strength studies."
+    },
+    "cad/print3d": {
+      "source": "installed agent skill (print3d)",
+      "license": "MIT",
+      "description": "Slice STL/3MF/OBJ and hand off to a 3D printer."
+    },
+    "cad/sendcutsend": {
+      "source": "installed agent skill (sendcutsend)",
+      "license": "MIT",
+      "description": "Check DXF/STEP files against SendCutSend ordering specs."
+    },
+    "modeling": {
+      "source": "installed agent skills (opencode blender-* set)",
+      "license": "MIT",
+      "description": "Blender Python integration, Geometry Nodes, hard-surface modeling and rigging workflows."
+    },
+    "render": {
+      "source": "installed agent skill (render)",
+      "license": "MIT",
+      "description": "Photoreal Blender/Cycles renders of CAD models and products."
+    },
+    "simulation": {
+      "source": "installed agent skill (robot-simulation)",
+      "license": "MIT",
+      "description": "URDF/SRDF/MJCF robot and world descriptions."
+    }
+  }
+}

@@ -65,7 +65,7 @@ def main() -> int:
         zf.writestr("test_results/pytest.txt", test_text)
         zf.writestr(
             "README_PACKAGE.md",
-            "# LM Studio Optimizer — full test package\n\n"
+            "# LLMOptimiser — full test package\n\n"
             "This archive ships the real backend (`lm_optimizer/`), the test suite\n"
             "(`tests/`, `lm_optimizer/tests/`), `pyproject.toml`, `conftest.py` and\n"
             "`test_results/pytest.txt` (the exact run captured when the ZIP was built).\n\n"

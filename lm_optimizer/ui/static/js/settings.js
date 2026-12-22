@@ -1,4 +1,4 @@
-// LM Studio Auto Optimizer - Settings Page
+// LLMOptimiser - Settings Page
 
 import { API } from './api.js?v=47';
 import { UI } from './ui.js?v=47';
@@ -46,7 +46,7 @@ const SettingsPage = {
             <div class="max-w-3xl mx-auto space-y-8">
                 <div>
                     <h1 class="text-3xl font-bold text-gray-900">Settings</h1>
-                    <p class="text-gray-500 mt-1">Configure LM Studio Auto Optimizer</p>
+                    <p class="text-gray-500 mt-1">Configure LLMOptimiser</p>
                 </div>
 
                 <form id="settings-form" class="space-y-8">
@@ -368,7 +368,7 @@ const SettingsPage = {
             });
             if (apply && apply.success) {
                 if (status) status.textContent = 'Updated ' + apply.from + ' → ' + apply.to + '. Restart the app.';
-                UI.showToast('Update applied — restart LM Studio Optimizer', 'success');
+                UI.showToast('Update applied — restart LLMOptimiser', 'success');
             } else {
                 if (status) status.textContent = 'Update failed: ' + (apply?.reason || 'unknown');
                 UI.showToast('Update failed', 'error');

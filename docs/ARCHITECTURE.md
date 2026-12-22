@@ -1,14 +1,14 @@
-# LocalLLM Optimiser - Architecture Documentation
+# LLMOptimiser - Architecture Documentation
 
 ## Overview
 
-This document provides a comprehensive technical overview of the LocalLLM Optimiser architecture for frontier AI systems to understand, extend, and maintain the codebase.
+This document provides a comprehensive technical overview of the LLMOptimiser architecture for frontier AI systems to understand, extend, and maintain the codebase.
 
 ## System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                            LocalLLM Optimiser                           │
+│                            LLMOptimiser                           │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌────────────┐ │

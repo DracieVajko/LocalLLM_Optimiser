@@ -1,4 +1,4 @@
-# Release Audit v1.0.0-beta — LM Studio Auto Optimizer
+# Release Audit v1.0.0-beta — LLMOptimiser
 
 Date: 2026-08-29  
 Auditor: Automated release preparation + manual review  

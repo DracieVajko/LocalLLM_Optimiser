@@ -1,4 +1,4 @@
-"""LM Studio Auto Optimizer - Main package."""
+"""LLMOptimiser - Main package."""
 
 from .config import config
 from .logging_config import get_logger, setup_logging

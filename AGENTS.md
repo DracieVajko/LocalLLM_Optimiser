@@ -1,4 +1,4 @@
-# Agent instructions — LocalLLM Optimiser
+# Agent instructions — LLMOptimiser
 
 Project-specific rules for agents working in this repository. They supplement
 the global agent rules; the stricter rule wins.
