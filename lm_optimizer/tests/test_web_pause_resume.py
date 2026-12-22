@@ -17,9 +17,9 @@ class TestWebPauseResume:
     @patch("lm_optimizer.api.routes.run_repo")
     @patch("lm_optimizer.api.routes.checkpoint_dir")
     @patch("lm_optimizer.api.routes.Path")
-    @patch("lm_optimizer.api.routes.orjson")
+    @patch("lm_optimizer.api.routes.json")
     @patch("lm_optimizer.api.routes.datetime")
-    def test_pause_run_endpoint(self, mock_datetime, mock_orjson, mock_path, mock_checkpoint_dir, mock_run_repo, client):
+    def test_pause_run_endpoint(self, mock_datetime, mock_json, mock_path, mock_checkpoint_dir, mock_run_repo, client):
         """Test POST /api/runs/{run_id}/pause endpoint."""
         uuid4()
         mock_run = MagicMock()
@@ -29,7 +29,7 @@ class TestWebPauseResume:
 
         with patch("lm_optimizer.api.routes.checkpoint_dir"), \
              patch("lm_optimizer.api.routes.Path") as mock_path, \
-             patch("lm_optimizer.api.routes.orjson"), \
+             patch("lm_optimizer.api.routes.json"), \
              patch("lm_optimizer.api.routes.datetime") as mock_datetime:
 
             mock_datetime.now.return_value.isoformat.return_value = "2024-01-01T12:00:00"

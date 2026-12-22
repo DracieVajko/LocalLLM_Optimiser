@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-import orjson
+import json
 
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger
@@ -232,7 +232,7 @@ def save_checkpoint(state: Any, reason: str = "periodic") -> Path | None:
     with _lock_for(run_id):
         try:
             payload = build_checkpoint_payload(state, reason=reason)
-            data = orjson.dumps(payload, option=orjson.OPT_INDENT_2)
+            data = json.dumps(payload, indent=2, ensure_ascii=False, default=str).encode("utf-8")
         except Exception as e:
             logger.error("CHECKPOINT_SAVE_FAILED", error=f"serialize: {e}", run_id=run_id)
             return None
@@ -279,7 +279,7 @@ def save_checkpoint(state: Any, reason: str = "periodic") -> Path | None:
 
             # Read-back verification: never leave a corrupt checkpoint behind.
             try:
-                probe = orjson.loads(path.read_bytes())
+                probe = json.loads(path.read_bytes())
                 if not isinstance(probe, dict) or probe.get("run_id") != run_id:
                     raise ValueError("read-back run_id mismatch")
             except Exception as e:
@@ -323,7 +323,7 @@ def load_checkpoint(run_id: str | UUID) -> dict | None:
     try:
         raw = path.read_bytes()
         try:
-            data = orjson.loads(raw)
+            data = json.loads(raw)
         except Exception as e:
             raise ValueError(f"corrupted checkpoint {path}: {e}") from e
         if not isinstance(data, dict) or data.get("run_id") != str(run_id):
@@ -342,7 +342,7 @@ def list_checkpoints() -> list[dict]:
     try:
         for p in sorted(checkpoint_dir().glob("run_*.json")):
             try:
-                d = orjson.loads(p.read_bytes())
+                d = json.loads(p.read_bytes())
                 out.append(
                     {
                         "run_id": d.get("run_id"),

@@ -1,84 +1,51 @@
 """CLI commands for LLMOptimiser."""
 
 import asyncio
-
 import dataclasses
-
 import os
-
 import shutil
-
 import sys
-
 import time
-
 from datetime import datetime
-
 from functools import lru_cache
-
 from pathlib import Path
-
 from typing import TYPE_CHECKING, Any
-
 from urllib.parse import urlparse
-
 import typer
-
 from rich.console import Console
-
 from rich.json import JSON
-
 from rich.panel import Panel
-
 from rich.progress import Progress, SpinnerColumn, TextColumn
-
 from rich.table import Table
-
 from lm_optimizer.config import config
-
 from lm_optimizer.engines import ALL_BACKENDS, OPENAI_COMPAT_ENGINES
-
 from lm_optimizer.database.repositories import (
     capability_repo,
     preset_repo,
     run_repo,
 )
-
 from lm_optimizer.domain.models import (
     ConfigurationStatus,
     LoadConfiguration,
     OptimizationProfile,
     OptimizationStage,
 )
-
 from lm_optimizer.logging_config import get_logger, setup_logging
-
 from lm_optimizer.services.advanced_settings import AdvancedSettings
-
 from lm_optimizer.services.benchmark import VALID_STYLES, BenchmarkService, build_benchmark_service
-
 from lm_optimizer.services.context_sweep import format_report as _ctx_format
-
 from lm_optimizer.services.context_sweep import geometric_contexts as _ctx_ladder
-
 from lm_optimizer.services.context_sweep import sweep as _ctx_sweep
-
 from lm_optimizer.services.host.hardware import hardware_detector
-
 from lm_optimizer.services.fit import ladder as ctx_ladder
-
 from lm_optimizer.services.generation_defaults import lookup as generation_lookup
-
 from lm_optimizer.services.host.hostguard import (
     HostBusyTimeout,
     HostUnreachableError,
     format_snapshot,
 )
-
 from lm_optimizer.services.joblock import JobBusyError, acquire_lock, release_lock
-
 from lm_optimizer.services.matrix import build_matrix, recommendation_line, run_one
-
 from lm_optimizer.services.model_recommendations import (
     diagnose_load_error,
     expert_advice,
@@ -86,17 +53,11 @@ from lm_optimizer.services.model_recommendations import (
     recommend_for_vram,
     threads_advice,
 )
-
 from lm_optimizer.services.reporting import save_best_report, save_failed_report, save_fit_report
-
 from lm_optimizer.services.unload_guard import UnloadNotClean, assert_unloaded
-
 from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer
-
 from lm_optimizer.services.quality import QualityConfig, QualityEvaluator
-
 from lm_optimizer.services.search_space import SearchSpaceGenerator
-
 from lm_optimizer.services.best_effort import log_best_effort
 
 app = typer.Typer(
@@ -104,26 +65,19 @@ app = typer.Typer(
     help="LLMOptimiser - Automatically discover the best inference configuration",
     add_completion=False,
 )
-
 # Lab workflows (Context Explorer, Quality Lab, Recommender, Duel) live in
-
 # their own module but are exposed under the same CLI.
-
 from lm_optimizer.cli import lab as _lab  # noqa: E402
 
 app.add_typer(_lab.app, name="lab")
-
 from lm_optimizer.cli.scheduler import scheduler_app as _scheduler_app
-app.add_typer(_scheduler_app, name="schedule")
 
+app.add_typer(_scheduler_app, name="schedule")
 from lm_optimizer.cli import security as _security  # noqa: E402
 
 app.add_typer(_security.app, name="security")
-
 console = Console()
-
 logger = get_logger(__name__)
-
 from lm_optimizer.cli.host_lifecycle import (  # noqa: E402
     client_base_url as _client_base_url,
     connect_guarded as _connect_guarded,
@@ -131,40 +85,29 @@ from lm_optimizer.cli.host_lifecycle import (  # noqa: E402
     handle_connection_error as _handle_connection_error,
     print_host_busy_paused as _print_host_busy_paused,
 )
-
 from lm_optimizer.cli.result_view import (  # noqa: E402
     display_optimization_result as _display_optimization_result,
 )
 
 if TYPE_CHECKING:
     from lm_optimizer.backends.ollama.client import OllamaClient
-
     from lm_optimizer.services.host.lm_studio import LMStudioClient
-
     from lm_optimizer.services.host.unsloth import UnslothClient
 
 
 def _lm_studio_client(base_url: str | None = None) -> "LMStudioClient":
     """Construct an LM Studio client (legacy behavior: validate + build)."""
-
     from lm_optimizer.services.host.lm_studio import LMStudioClient
 
     # Validate URL if provided
-
     if base_url:
         base_url = base_url.strip().rstrip("/")
-
         if not (base_url.startswith("http://") or base_url.startswith("https://")):
             console.print(f"[red]Invalid URL: {base_url}[/red]")
-
             console.print("URL must start with http:// or https://")
-
             console.print("Example: http://127.0.0.1:1234 or http://192.168.1.100:1234")
-
             sys.exit(1)
-
     client = LMStudioClient(base_url=base_url)
-
     return client
 
 
@@ -176,10 +119,8 @@ def get_client(base_url: str | None = None) -> "LMStudioClient | OllamaClient | 
     behavior. Select another backend via config or the ``--backend`` option.
 
     """
-
     if (config.backend or "lm-studio") != "lm-studio":
         return get_backend_client(config.backend, base_url)
-
     return _lm_studio_client(base_url)
 
 
@@ -188,16 +129,11 @@ _VALID_BACKENDS = ALL_BACKENDS
 
 def _require_backend(backend: str) -> str:
     """Validate a backend name, exiting with usage hint on error."""
-
     normalized = (backend or "").strip().lower()
-
     if normalized not in _VALID_BACKENDS:
         console.print(f"[red]Invalid --backend: {backend}[/red]")
-
         console.print(f"Expected one of: {', '.join(_VALID_BACKENDS)}")
-
         sys.exit(2)
-
     return normalized
 
 
@@ -213,32 +149,25 @@ def get_backend_client(
     ``llama-cpp`` is phase 2 and raises explicitly.
 
     """
-
     from lm_optimizer.backends.ollama.client import OllamaClient
 
     resolved = _require_backend(backend or config.backend or "lm-studio")
-
     if resolved == "lm-studio":
         return _lm_studio_client(base_url=base_url)
-
     if resolved == "ollama":
         return OllamaClient(base_url=base_url or config.ollama_base_url)
-
     if resolved == "llama-cpp":
         from lm_optimizer.backends.llamacpp.client import LlamaCppClient
 
         return LlamaCppClient(base_url=base_url or config.llamacpp_base_url)
-
     if resolved == "unsloth":
         from lm_optimizer.services.host.unsloth import UnslothClient
 
         return UnslothClient(base_url=base_url or config.unsloth_base_url)
-
     if resolved == "unsloth-managed":
         from lm_optimizer.services.host.unsloth_managed import UnslothManagedClient
 
         return UnslothManagedClient()
-
     if resolved in OPENAI_COMPAT_ENGINES:
         from lm_optimizer.backends.openai_compat import OpenAICompatClient
 
@@ -249,7 +178,6 @@ def get_backend_client(
             extra_args=config.engine_extra_args,
             extra_body=config.engine_extra_body,
         )
-
     raise NotImplementedError("llama.cpp backend is phase 2")
 
 
@@ -261,60 +189,41 @@ def _acquire_run_lock(purpose: str) -> None:
     existing lock file is never disturbed. Callers release in `finally`.
 
     """
-
     try:
         acquire_lock(purpose)
-
     except JobBusyError as e:
         holder = e.holder or {}
-
         console.print("[red]Another optimizer job is already running:[/red]")
-
         console.print(f"  pid {holder.get('pid')} purpose {holder.get('purpose')!r}")
-
         console.print("Run one job at a time; retry when it finishes.")
-
         sys.exit(1)
 
 
 def _require_style(style: str) -> str:
     """Validate benchmark style, exiting with usage hint on error."""
-
     if style not in VALID_STYLES:
         console.print(f"[red]Invalid style: {style}[/red]")
-
         console.print(f"Expected one of: {', '.join(VALID_STYLES)}")
-
         console.print("  precise: code/math (deterministic temperatures)")
-
         console.print("  balanced: suite defaults")
-
         console.print("  creative: summarization (higher temperature)")
-
         sys.exit(2)
-
     return style
 
 
 def _benchmark_config_obj(repetitions: int, max_tokens_scale: float = 1.0, warmup_runs: int = 1):
     """Duck-typed benchmark config (repetitions/warmup/timeouts/scale)."""
-
     try:
         # Below 1.0 saves time on slow models at the risk of truncation; above
         # 1.0 gives verbose or slow models room to finish their answer.
         scale = min(4.0, max(0.25, float(max_tokens_scale)))
-
     except (TypeError, ValueError):
         scale = 1.0
-
     try:
         warmups = int(warmup_runs)
-
     except (TypeError, ValueError):
         warmups = 1
-
     warmups = min(5, max(0, warmups))
-
     return type(
         "obj",
         (object,),
@@ -341,17 +250,14 @@ async def _execute_optimization_workflow(
     max_tokens_scale: float = 1.0,
 ):
     """Shared optimize flow for the optimize/auto commands. Returns the run."""
-
     from lm_optimizer.services.host import lms_cli as _lms
 
     gpu_via_cli = bool(advanced.get("gpu_via_cli", False)) and _lms.lms_available()
-
     if advanced.get("gpu_via_cli") and not _lms.lms_available():
         console.print(
             "[yellow]lms CLI not found: GPU offload stays REST-only "
             "(ratio recorded, not applied).[/yellow]"
         )
-
     if max_tokens_scale < 1.0:
         console.print(
             "[yellow]max-tokens scaled to "
@@ -362,7 +268,6 @@ async def _execute_optimization_workflow(
             f"[yellow]max-tokens scaled to {max_tokens_scale}: longer answers allowed, "
             "so every case can take proportionally longer.[/yellow]"
         )
-
     from lm_optimizer.services.orchestration.optimization_workflow import run_optimization_workflow
 
     return await run_optimization_workflow(
@@ -405,8 +310,7 @@ def _security_static_preflight(model: str) -> dict[str, Any] | None:
         evidence = str(finding.get("evidence", "") or "")[:160]
         suffix = f" — {evidence}" if evidence else ""
         console.print(
-            f"  [{color}]{sev}[/{color}] {finding.get('category')}: "
-            f"{finding.get('detail')}{suffix}"
+            f"  [{color}]{sev}[/{color}] {finding.get('category')}: {finding.get('detail')}{suffix}"
         )
     if report.get("action_required"):
         console.print(
@@ -424,9 +328,7 @@ async def _security_canary_preflight(client, model: str) -> dict[str, Any] | Non
 
         report = await probe_model(client, model)
     except Exception as exc:  # noqa: BLE001 - probe is best-effort before the run
-        logger.warning(
-            "Security canary probe unavailable", model=model, error=str(exc)[:160]
-        )
+        logger.warning("Security canary probe unavailable", model=model, error=str(exc)[:160])
         return None
     status = str(report.get("status", "CLEAN"))
     if status != "CLEAN":
@@ -461,15 +363,12 @@ def _host_info_dict(hardware, note: str | None = None) -> dict:
     server exposes about itself are recorded separately instead of being
     presented as the inference host.
     """
-
     try:
         from lm_optimizer.services.host.hostguard import storage_info as _storage_info
 
         _storage = _storage_info()
-
     except Exception:
         _storage = {}
-
     info = {
         "gpu": ", ".join(f"{g.name} {g.vram_gb:.1f}GB" for g in hardware.gpus) or "none (CPU-only)",
         "cpu": f"{hardware.cpu_name} "
@@ -479,7 +378,6 @@ def _host_info_dict(hardware, note: str | None = None) -> dict:
         "kv_quant": "Q4 starter (GUI preset, REST cannot set)",
         "storage": _storage,
     }
-
     try:
         from lm_optimizer.config import config as _config
 
@@ -507,37 +405,27 @@ def _host_info_dict(hardware, note: str | None = None) -> dict:
             # The endpoint can be down mid-run; the endpoint line above is
             # already recorded and this enrichment is optional.
             pass
-
     try:
         ver = _version_info()
-
         info["version"] = ver["lms"]
-
         info["backend"] = ver["backend"]
-
     except Exception as exc:
         log_best_effort("best-effort operation failed", exc)
-
     if note:
         info["note"] = note
-
     return info
 
 
 @lru_cache(maxsize=1)
 def _version_info() -> dict:
     """LM Studio version + backend (one subprocess survey per process)."""
-
     from lm_optimizer.services.host import lms_cli
 
     backend = "unknown"
-
     try:
         backend = lms_cli.runtime_survey().get("engine") or "unknown"
-
     except Exception as exc:
         log_best_effort("best-effort operation failed", exc)
-
     return {"lms": lms_cli.lms_version(), "backend": backend}
 
 
@@ -547,29 +435,22 @@ def _warn_if_remote(base_url: str) -> str | None:
     Returns a note for reports, or None when local.
 
     """
-
     try:
         host = (urlparse(base_url).hostname or "").lower()
-
     except Exception:
         host = ""
-
     if host in ("127.0.0.1", "localhost", "::1", ""):
         return None
-
     console.print(
         "[bold yellow]Remote LM Studio detected:[/bold yellow] hardware below is the "
         "LOCAL CONTROLLER, not the server. Set HW_ overrides (.env) or treat as Unknown."
     )
-
     return "REMOTE server: hardware in this report is the local controller, not the inference host."
 
 
 def _generation_for(model_id: str, architecture: str | None = None) -> dict:
     """Sourced generation settings dict for .md reports (settings + source)."""
-
     found = generation_lookup(model_id, architecture)
-
     return {**found["settings"], "source": found["source"]}
 
 
@@ -601,7 +482,6 @@ def _optimize_advanced(
     min_context_speed: float | None = None,
 ) -> dict:
     """Advanced settings for the optimize command (Phase A/B keys included)."""
-
     return AdvancedSettings(
         {
             "min_context": min_context,
@@ -656,17 +536,14 @@ def _ask_experimental(question: str) -> bool:
     EOF / closed stdin / non-TTY exceptions resolve to OFF (False).
 
     """
-
     try:
         return bool(typer.confirm(question, default=False))
-
     except Exception:
         return False
 
 
 def _prompt_experimental_optins() -> dict:
     """Interactive experimental opt-in (default: all off). Never raises."""
-
     from lm_optimizer.services.orchestration.optimizer import resolve_experimental_optins
 
     return resolve_experimental_optins(
@@ -685,7 +562,6 @@ def _reject_bool_like_model_args(models: list[str] | None) -> None:
     That must be a usage error (exit 2), never a model lookup.
 
     """
-
     for mid in models or []:
         if str(mid).strip().lower() in ("true", "false"):
             console.print(
@@ -693,7 +569,6 @@ def _reject_bool_like_model_args(models: list[str] | None) -> None:
                 "Use --enable-rope/--no-enable-rope (and equivalents) instead of "
                 "'True'/'False' arguments.[/red]"
             )
-
             sys.exit(2)
 
 
@@ -710,7 +585,6 @@ def _resolve_experimental_flags(
     ``--enable-*`` flags still force them ON.
 
     """
-
     from lm_optimizer.services.orchestration.optimizer import resolve_experimental_optins
 
     requested = {
@@ -718,52 +592,39 @@ def _resolve_experimental_flags(
         "enable_cpu_moe": False if enable_cpu_moe is None else enable_cpu_moe,
         "enable_speculative": (False if enable_speculative is None else enable_speculative),
     }
-
     return resolve_experimental_optins(requested, ask=None)
 
 
 def _phase_transparency_table(run, best):
     """PHASE A/B TRANSPARENCY table (None for legacy runs without phase_ab)."""
-
     pab = (run.benchmark_params or {}).get("phase_ab") or {}
-
     if not pab:
         return None
-
     phase = Table(title="PHASE A/B TRANSPARENCY")
-
     phase.add_column("Item", style="cyan")
-
     phase.add_column("Value", style="yellow")
-
     phase.add_row(
         "Contexts (frozen)",
         f"speed={pab.get('speed_context', '?')} "
         f"quality={pab.get('quality_context', '?')} "
         f"budget={pab.get('budget_class', '?')}",
     )
-
     raw_id = str(pab.get("raw_fastest_id") or "")
-
     raw = next((c for c in run.configurations if str(c.id) == raw_id), None)
-
     if raw is not None:
         q = f"{raw.quality_score.overall:.3f}" if raw.quality_score else "N/A"
-
         phase.add_row(
             "Raw fastest",
             f"ctx {raw.context_length} "
             f"{raw.get_avg_generation_tok_s():.1f} tok/s quality {q} "
             f"status={raw.status.value}",
         )
-
     phase.add_row(
         "Quality-safe",
         f"ctx {best.context_length} "
         f"{best.get_avg_generation_tok_s():.1f} tok/s "
         f"(highest acceptable speed above threshold)",
     )
-
     for entry in pab.get("recovery_log") or []:
         if isinstance(entry, dict) and entry.get("suspect"):
             phase.add_row(
@@ -772,20 +633,16 @@ def _phase_transparency_table(run, best):
                 f"{entry.get('old_value')}->{entry.get('new_value')} "
                 f"passed={entry.get('recheck_passed')}",
             )
-
     for note in pab.get("excluded_notes") or []:
         phase.add_row("Not auto-tuned", str(note)[:100])
-
     if pab.get("phase_b_enabled"):
         pb = pab.get("phase_b_result") or {}
-
         phase.add_row(
             "Phase B",
             f"GPU-only max={pb.get('gpu_only_max', '?')} "
             f"system max={pb.get('system_max', '?')} "
             f"final={pb.get('final_capacity', '?')}",
         )
-
     return phase
 
 
@@ -798,22 +655,16 @@ def _print_phase_dry_run(
     quality_context: int | None = None,
 ) -> None:
     """Phase A/B plan preview (no Cartesian estimate, no server writes)."""
-
     from lm_optimizer.domain.models import LoadConfiguration
-
     from lm_optimizer.services.orchestration.optimizer import resolve_phase_contexts
-
     from lm_optimizer.services.speed_search import SpeedCaps, build_speed_plan
 
     speed_ctx, quality_ctx = resolve_phase_contexts(
         {"max_context": max_context, "quality_context": quality_context},
         model_info.context_limit,
     )
-
     caps = client.capabilities
-
     rest = {"context_length"}
-
     for attr, key in (
         ("supports_flash_attention", "flash_attention"),
         ("supports_kv_cache_placement", "offload_kv_cache_to_gpu"),
@@ -825,7 +676,6 @@ def _print_phase_dry_run(
     ):
         if getattr(caps, attr, False):
             rest.add(key)
-
     anchor = LoadConfiguration(
         context_length=speed_ctx,
         flash_attention=True,
@@ -835,7 +685,6 @@ def _print_phase_dry_run(
         parallel=4,
         context_checkpoints=32,
     )
-
     plan, notes = build_speed_plan(
         anchor,
         speed_ctx,
@@ -845,28 +694,19 @@ def _print_phase_dry_run(
             is_moe=bool(model_info.is_moe),
         ),
     )
-
     stages: dict[str, int] = {}
-
     for item in plan:
         stages[item.stage] = stages.get(item.stage, 0) + 1
-
     console.print("[yellow]Dry run - Phase A/B plan[/yellow]")
-
     console.print(f"  Speed context (frozen): {speed_ctx}")
-
     console.print(f"  Quality context (frozen): {quality_ctx}")
-
     console.print(
         "  Speed probes: "
         + ", ".join(f"{s}x{n}" for s, n in sorted(stages.items()))
         + " (+S5 interactions)"
     )
-
     console.print("  Quality finalists: up to 5 (5% band + contrarian)")
-
     console.print(f"  Phase B max-context: {'ON' if optimize_context else 'OFF'}")
-
     for note in notes:
         console.print(f"  Not auto-tuned: {note}")
 
@@ -884,38 +724,26 @@ def _save_preset_and_report(
     sort="run",
 ) -> bool:
     """Save preset + per-model .md report. Returns True if best existed."""
-
     best_config = run.get_best_config()
-
     if best_config is None:
         console.print("[yellow]No successful configuration to save[/yellow]")
-
         try:
             failed_path = save_failed_report(run, out_dir=output)
-
             if failed_path:
                 console.print(f"[yellow]Failed-run debug report: {failed_path}[/yellow]")
-
         except Exception as e:
             logger.debug("Failed report save failed", error=str(e))
-
         return False
-
     if model_info is not None:
         moe = expert_advice(model_info)
-
         if moe:
             extra = dict(extra or {})
-
             extra.setdefault("MoE experts (num_experts)", "\n".join(moe))
-
     from lm_optimizer.services.reporting import is_exploratory_run
 
     if is_exploratory_run(run):
         # Exploratory (quality-skipped) runs never overwrite validated presets.
-
         console.print("[yellow]Exploratory run: preset not saved (no validated winner)[/yellow]")
-
     else:
         preset_data = {
             "model_id": model,
@@ -937,21 +765,14 @@ def _save_preset_and_report(
             "run_id": str(run.id),
             "optimizer_version": "1.0.0-beta",
         }
-
         preset_repo.save(preset_data)
-
         console.print("\n[green]Preset saved[/green]")
-
     try:
         ver = _version_info()
-
         snap_id = capability_repo.save(str(run.id), ver["lms"], ver["backend"])
-
         console.print(f"[dim]Capability snapshot #{snap_id} recorded[/dim]")
-
     except Exception as e:
         logger.debug("Capability snapshot failed", error=str(e))
-
     report_path = save_best_report(
         run,
         out_dir=output,
@@ -960,10 +781,8 @@ def _save_preset_and_report(
         generation=generation,
         sort=sort,
     )
-
     if report_path:
         console.print(f"[green]Report saved: {report_path}[/green]")
-
     return True
 
 
@@ -978,12 +797,10 @@ def callback(
     ),
 ):
     """LLMOptimiser."""
-
     if verbose:
         import logging
 
         logging.getLogger().setLevel(logging.DEBUG)
-
     if backend is not None:
         config.backend = _require_backend(backend)
 
@@ -1000,81 +817,53 @@ def status(
     ),
 ):
     """Show LM Studio connection status and hardware info."""
-
     setup_logging()
-
     # Resolve URL: CLI override > backend default (.env) > hardcoded default.
-
     # Ollama must never inherit the LM Studio URL (different port/server).
-
     if (config.backend or "lm-studio") == "ollama":
         effective_url = url or config.ollama_base_url
-
     elif (config.backend or "lm-studio") == "unsloth":
         effective_url = url or config.unsloth_base_url
-
     else:
         effective_url = url or config.lm_studio.base_url
 
     async def _status():
-
         client = get_client(base_url=effective_url)
-
         try:
             await client.connect(echo_probe=not quick)
-
             if quick:
                 console.print("\n[bold]LM Studio (quick check: nothing was loaded)[/bold]")
-
             hardware = hardware_detector.detect()
-
             hardware = hardware_detector.detect()
-
             console.print("\n[bold]Hardware Information[/bold]")
-
             console.print(f"  OS: {hardware.os}")
-
             console.print(
                 f"  CPU: {hardware.cpu_name} ({hardware.cpu_cores_physical}P/{hardware.cpu_cores_logical}L)"
             )
-
             console.print(f"  RAM: {hardware.total_ram_gb:.1f} GB")
-
             if hardware.gpus:
                 for gpu in hardware.gpus:
                     console.print(
                         f"  GPU {gpu.index}: {gpu.name} ({gpu.vram_gb:.1f} GB VRAM, {gpu.vendor})"
                     )
-
             else:
                 console.print("  GPU: Not detected")
-
             backend_label = {
                 "ollama": "Ollama",
                 "unsloth": "Unsloth Desktop",
             }.get(config.backend or "lm-studio", "LM Studio")
-
             console.print(f"\n[bold]{backend_label}[/bold]")
-
             console.print(f"  URL: {client.base_url}")
-
             console.print("  Status: [green]Connected[/green]")
-
             console.print(f"  API Version: {client.capabilities.version}")
-
             supported = getattr(client.capabilities, "get_supported_load_params", None)
-
             if callable(supported):
                 console.print(f"  Supported Parameters: {', '.join(supported())}")
-
             if url:
                 console.print("  [dim]Using CLI override (not persisted to .env)[/dim]")
-
         except Exception as e:
             _handle_connection_error(effective_url, e)
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -1093,47 +882,29 @@ def models(
     ),
 ):
     """List all available models (load-free: never loads anything)."""
-
     setup_logging()
 
     async def _models():
-
         client = get_backend_client(backend) if backend else get_client()
-
         try:
             await client.connect(echo_probe=False)
-
             models = await client.list_models()
-
             if full_ids:
                 for i, m in enumerate(_display_models_small_first(models), 1):
                     console.print(f"{i}|{m.id}", highlight=False)
-
                 return
-
             table = Table(title="Available Models")
-
             table.add_column("ID", style="cyan")
-
             table.add_column("Name", style="green")
-
             table.add_column("Architecture", style="yellow")
-
             table.add_column("Parameters", justify="right")
-
             table.add_column("Quantization", style="magenta")
-
             table.add_column("Context", justify="right")
-
             table.add_column("MoE", justify="center")
-
             table.add_column("Size (GB)", justify="right")
-
             table.add_column("Loaded", justify="center")
-
             for m in models:
                 size_gb = f"{m.size_bytes / (1024**3):.2f}" if m.size_bytes else "N/A"
-
                 table.add_row(
                     m.id,
                     m.name,
@@ -1145,14 +916,10 @@ def models(
                     size_gb,
                     "yes" if client.get_loaded_model(m.id) else "",
                 )
-
             console.print(table)
-
         except Exception as e:
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -1162,70 +929,46 @@ def models(
 @app.command()
 def inspect(model: str = typer.Argument(..., help="Model ID to inspect")) -> dict[str, Any]:
     """Inspect a model's capabilities in detail."""
-
     setup_logging()
 
     async def _inspect():
-
         client = get_client()
-
         try:
             await client.connect()
-
             with console.status(f"Inspecting {model}..."):
                 model_info = await client.get_model(model)
-
                 if not model_info:
                     console.print(f"[red]Model not found: {model}[/red]")
-
                     sys.exit(1)
-
             console.print(Panel.fit(f"[bold]Model Capabilities: {model}[/bold]"))
-
             info_table = Table()
-
             info_table.add_column("Property", style="cyan")
-
             info_table.add_column("Value", style="green")
-
             info_table.add_row("ID", model_info.id)
-
             info_table.add_row("Name", model_info.name)
-
             info_table.add_row("Architecture", model_info.architecture or "Unknown")
-
             info_table.add_row(
                 "Parameters",
                 f"{model_info.parameter_count:,}" if model_info.parameter_count else "Unknown",
             )
-
             info_table.add_row("Quantization", model_info.quantization or "Unknown")
-
             info_table.add_row("Context Limit", str(model_info.context_limit or "Unknown"))
-
             info_table.add_row("MoE Model", "Yes" if model_info.is_moe else "No")
-
             if model_info.is_moe:
                 info_table.add_row("Experts", str(model_info.num_experts or "Unknown"))
-
             info_table.add_row(
                 "Size",
                 f"{model_info.size_bytes / (1024**3):.2f} GB"
                 if model_info.size_bytes
                 else "Unknown",
             )
-
             info_table.add_row(
                 "Supported Params", ", ".join(client.capabilities.get_supported_load_params())
             )
-
             console.print(info_table)
-
         except Exception as e:
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -1267,36 +1010,24 @@ def benchmark(
     ),
 ):
     """Run benchmark with specific configuration."""
-
     setup_logging()
-
     style = _require_style(style)
 
     async def _benchmark():
-
         client = get_client()
-
         try:
             snap = await _connect_guarded_or_abort(client, "benchmark")
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             if not snap.get("verified_empty") and snap.get("leftovers"):
                 console.print("[red]Stale models loaded, aborting. Unload them first.[/red]")
-
                 sys.exit(1)
-
             if security:
                 _security_static_preflight(model)
-
             # Unsloth owns loading: read the context it actually serves so the
             # report never presents the requested --context as loaded.
             backend = getattr(client, "backend_name", "")
-            loaded_context = (
-                await client.get_context_length() if backend == "unsloth" else None
-            )
-
+            loaded_context = await client.get_context_length() if backend == "unsloth" else None
             load_config = LoadConfiguration(
                 context_length=context,
                 gpu_ratio=gpu_ratio,
@@ -1307,31 +1038,22 @@ def benchmark(
                 parallel=parallel,
                 context_checkpoints=checkpoints,
             )
-
             benchmark_service = BenchmarkService(
                 client,
                 benchmark_config=_benchmark_config_obj(repetitions, max_tokens_scale),
                 style=style,
                 security_probe=security,
             )
-
             with console.status("Running benchmark..."):
                 result = await benchmark_service.run_benchmark(
                     model, load_config, context, style=style
                 )
-
-            _display_benchmark_result(
-                result, model, backend=backend, loaded_context=loaded_context
-            )
+            _display_benchmark_result(result, model, backend=backend, loaded_context=loaded_context)
             _show_canary_report_from_result(result)
-
         except Exception as e:
             logger.exception("Benchmark failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -1359,148 +1081,101 @@ def manual_memory_duel(
     prints a keep/revert verdict. Fail-closed unload before and after.
 
     """
-
     from lm_optimizer.services import manual_memory_duel as _duel
 
     setup_logging()
-
     style = _require_style(style)
-
     if stage not in ("mmap", "keep"):
         console.print("[red]Invalid --stage (mmap|keep)[/red]")
-
         sys.exit(2)
-
     try:
         interactive = sys.stdin.isatty()
-
     except Exception:
         interactive = False
-
     if not interactive:
         console.print(
             "[red]manual-memory-duel needs an interactive terminal: the GUI "
             "toggle + Enter confirmation cannot be verified otherwise. "
             "Re-measuring without it could compare the wrong setting.[/red]"
         )
-
         sys.exit(2)
 
     async def _duel_run():
-
         client = get_client()
-
         try:
             snap = await _connect_guarded_or_abort(client, "manual-memory-duel")
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             if not snap.get("verified_empty") and snap.get("leftovers"):
                 console.print("[red]Stale models loaded, aborting. Unload them first.[/red]")
-
                 sys.exit(1)
-
             try:
                 await assert_unloaded(client, purpose=f"manual-memory-duel:{model}:pre")
-
             except UnloadNotClean as e:
                 console.print(f"[red]Host not clean, aborting:[/red] {e}")
-
                 sys.exit(1)
-
             try:
                 auto = _duel.load_auto_best(output, model, results_dir=str(output))
-
             except ValueError as e:
                 console.print(f"[red]{e}[/red]")
-
                 sys.exit(1)
-
             if auto.get("load_config") is None or not auto.get("context_length"):
                 console.print(
                     "[red]No re-measurable auto best: the run DB has no load "
                     "configuration for this model (run auto/optimize first). "
                     "Refusing to guess a config.[/red]"
                 )
-
                 sys.exit(1)
-
             console.print(f"[bold]Auto best for {model}[/bold] (source: {auto['source']})")
-
             console.print(
                 f"  gen {auto['gen_tok_s']:.1f} tok/s | "
                 f"est. TTFT {auto['ttft_ms']:.0f} ms | ctx {auto['context_length']}"
             )
-
             prompt = _duel.MMAP_PROMPT if stage == "mmap" else _duel.KEEP_PROMPT
-
             try:
                 typer.prompt(prompt, default="")
-
             except Exception:
                 console.print(
                     "[red]Confirmation aborted; nothing was re-measured "
                     "(this tool toggles nothing itself).[/red]"
                 )
-
                 sys.exit(1)
-
             benchmark_service = BenchmarkService(
                 client,
                 benchmark_config=_benchmark_config_obj(repetitions),
                 style=style,
             )
-
             with console.status(f"Re-measuring with manual {stage} OFF..."):
                 result = await benchmark_service.run_benchmark(
                     model, auto["load_config"], auto["context_length"], style=style
                 )
-
             manual_gen = result.get_avg_generation_tok_s()
-
             manual_ttft = result.get_avg_estimated_ttft_ms()
-
             console.print(
                 f"  manual ({stage} OFF): {manual_gen:.1f} tok/s | est. TTFT {manual_ttft:.0f} ms"
             )
-
             v = _duel.verdict(auto["gen_tok_s"], manual_gen, auto["ttft_ms"], manual_ttft)
-
             if v["decision"] == "keep":
                 console.print(f"[green]{_duel.GUIDANCE_KEEP}[/green] {v['reason']}")
-
             else:
                 console.print(f"[yellow]{_duel.GUIDANCE_REVERT}[/yellow] {v['reason']}")
-
             other = "keep" if stage == "mmap" else "mmap"
-
             console.print(f"  Repeat for the other lever with: --stage {other}")
-
             try:
                 await client.ensure_unloaded(model)
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
             try:
                 await assert_unloaded(client, purpose=f"manual-memory-duel:{model}:{stage}:post")
-
             except UnloadNotClean as e:
                 console.print(f"[red]Done, but host not clean:[/red] {e}")
-
                 sys.exit(1)
-
         except SystemExit:
             raise
-
         except Exception as e:
             logger.exception("Manual memory duel failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -1561,47 +1236,31 @@ def _preflight_optimize(
     sandbox_compare_baseline: bool = False,
 ) -> dict:
     """Pure local validation + resolution for optimize. No server calls."""
-
     if not 0 <= warmup_runs <= 5:
         console.print("[red]Invalid --warmup-runs (0-5)[/red]")
-
         sys.exit(2)
-
     if report_sort not in ("run", "speed", "quality"):
         console.print("[red]Invalid --report-sort (run|speed|quality)[/red]")
-
         sys.exit(2)
-
     if min_generation_tok_s < 0:
         console.print("[red]Invalid --min-generation-tok-s (must be >= 0)[/red]")
-
         sys.exit(2)
-
     if quality_context < 256:
         console.print("[red]Invalid --quality-context (must be >= 256)[/red]")
-
         sys.exit(2)
-
     from lm_optimizer.services.orchestration.optimizer import validate_artifact_test_id
 
     try:
         artifact_test_id = validate_artifact_test_id(artifact_test_id)
-
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
-
         sys.exit(2)
-
     if run_preset not in ("quick", "standard", "thorough", "custom"):
         console.print("[red]Invalid --preset (quick|standard|thorough|custom)[/red]")
-
         sys.exit(2)
-
     if final_sandbox_mode not in ("off", "one", "all", "custom"):
         console.print("[red]Invalid --final-sandbox (off|one|all|custom)[/red]")
-
         sys.exit(2)
-
     valid_stages = {
         "preflight",
         "speed",
@@ -1612,65 +1271,44 @@ def _preflight_optimize(
         "sandbox",
         "experimental",
     }
-
     if selected_stages:
         invalid = [s for s in selected_stages if s not in valid_stages]
-
         if invalid:
             console.print(
                 f"[red]Invalid --stage: {', '.join(invalid)}. Valid: {', '.join(sorted(valid_stages))}[/red]"
             )
-
             sys.exit(2)
-
     valid_strategies = {"winner", "gpu_resident", "model_first_kv_cpu", "system_spillover"}
-
     if context_strategy_modes:
         invalid = [s for s in context_strategy_modes if s not in valid_strategies]
-
         if invalid:
             console.print(
                 f"[red]Invalid --context-strategy: {', '.join(invalid)}. Valid: {', '.join(sorted(valid_strategies))}[/red]"
             )
-
             sys.exit(2)
-
     skips: list[str] = []
-
     if skip_phases:
         from lm_optimizer.services.orchestration.optimizer import parse_phase_skips
 
         try:
             skips = sorted(parse_phase_skips(skip_phases))
-
         except ValueError as e:
             console.print(f"[red]{e}[/red]")
-
             sys.exit(2)
-
     batches: list[int] | None = None
-
     if physical_batches:
         try:
             batches = sorted({int(x.strip()) for x in physical_batches.split(",") if x.strip()})
-
         except ValueError:
             console.print("[red]Invalid --physical-batches (comma-separated integers)[/red]")
-
             sys.exit(2)
-
         if not batches or any(b <= 0 for b in batches):
             console.print("[red]Invalid --physical-batches (positive integers required)[/red]")
-
             sys.exit(2)
-
     # Parse test selection options
-
     include_categories = None
-
     if test:
         # Map test names to categories
-
         test_to_category = {
             "short_instruction": "instruction",
             "medium_reasoning": "reasoning",
@@ -1678,114 +1316,73 @@ def _preflight_optimize(
             "coding_task": "coding",
             "structured_output": "format",
         }
-
         cats = set()
-
         for t in test:
             if t in test_to_category:
                 cats.add(test_to_category[t])
-
             else:
                 console.print(
                     f"[red]Unknown test: {t}. Valid: {', '.join(test_to_category.keys())}[/red]"
                 )
-
                 sys.exit(2)
-
         include_categories = cats
-
     # Validate test selection options
-
     if speed_only and quality_only:
         console.print("[red]Cannot use --speed-only and --quality-only together[/red]")
-
         sys.exit(2)
-
     if speed_only and test:
         console.print("[red]Cannot use --speed-only with --test[/red]")
-
         sys.exit(2)
-
     if speed_only and context is None:
         console.print("[red]--speed-only requires --context[/red]")
-
         sys.exit(2)
-
     if mtp_test and speed_only:
         console.print("[red]Cannot use --mtp-only with --speed-only[/red]")
-
         sys.exit(2)
-
     if mtp_test and quality_only:
         console.print("[red]Cannot use --mtp-only with --quality-only[/red]")
-
         sys.exit(2)
-
     if mtp_test and context is None:
         console.print("[red]--mtp-only requires --context[/red]")
-
         sys.exit(2)
-
     if reasoning_sweep and speed_only:
         console.print("[red]Cannot use --reasoning-only with --speed-only[/red]")
-
         sys.exit(2)
-
     if reasoning_sweep and quality_only:
         console.print("[red]Cannot use --reasoning-only with --quality-only[/red]")
-
         sys.exit(2)
-
     if reasoning_sweep and mtp_test:
         console.print("[red]Cannot use --reasoning-only with --mtp-only[/red]")
-
         sys.exit(2)
-
     if context is not None and not (speed_only or mtp_test):
         console.print("[red]--context only valid with --speed-only or --mtp-only[/red]")
-
         sys.exit(2)
-
     # Granular test modes compose into the phase-skip machinery so the
-
     # confirmation summary, the runner and the resume path share one plan.
-
     granular_skips: set[str] = set()
-
     if speed_only:
         granular_skips |= {"quality", "recovery", "validation", "context"}
-
     if quality_only:
         granular_skips |= {"speed", "recovery", "validation", "context"}
-
     if reasoning_sweep:
         granular_skips |= {"speed", "recovery", "validation", "context"}
-
     if mtp_test:
         granular_skips |= {"quality", "recovery", "validation", "context"}
-
     if test_only:
         # --test-only runs ONLY the selected tests: skip speed discovery and
-
         # every downstream phase (same contract as quality-only).
-
         granular_skips |= {"speed", "recovery", "validation", "context"}
-
     if granular_skips:
         skips = sorted(set(skips) | granular_skips)
-
     # Reasoning-only mode: the battery IS the 5-level reasoning sweep.
-
     if reasoning_sweep:
         include_categories = {"reasoning"}
-
     experimental_flags = _resolve_experimental_flags(
         enable_rope,
         enable_cpu_moe,
         enable_speculative,
         non_interactive=(non_interactive or yes),
     )
-
     return {
         "model": model,
         "profile": profile,
@@ -2117,25 +1714,17 @@ def optimize(
     ),
 ):
     """Optimize a model configuration."""
-
     setup_logging()
-
     style = _require_style(style)
-
     from lm_optimizer.services.workload import normalize_workload
 
     try:
         workload = normalize_workload(workload)
-
     except Exception:
         console.print("[red]Invalid --workload (interactive/throughput)[/red]")
-
         sys.exit(2)
-
     # Optional Phase B needs a user speed threshold, not a hidden default.
-
     # Ask only when the max-context search is enabled and the flag is absent.
-
     if (
         optimize_context
         and min_context_speed is None
@@ -2150,90 +1739,60 @@ def optimize(
                     default=1.0,
                 )
             )
-
         except Exception:
             min_context_speed = 1.0
-
     if min_context_speed is not None and min_context_speed < 0:
         console.print("[red]--min-context-speed must be >= 0[/red]")
-
         sys.exit(2)
-
     if not resume_id:
         # Auto-recovery: if a previous process for this model died (crash,
-
         # kill, reboot) and left a stale "running" run with a usable
-
         # checkpoint, resume it automatically instead of starting fresh.
-
         # This is what lets an optimization survive a BSOD/reboot: after the
-
         # machine comes back up, re-running `optimize <model>` continues
-
         # where it left off.
-
         try:
             from lm_optimizer.services.joblock import _holder_alive, _read_holder
-
             from lm_optimizer.services.run_reconcile import reconcile_stale_runs
-
             from lm_optimizer.storage.run_checkpoint import load_checkpoint
 
             holder_dead = True
-
             try:
                 from lm_optimizer.services.joblock import _lock_path
 
                 holder = _read_holder(_lock_path())
-
                 if holder and _holder_alive(holder):
                     holder_dead = False
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
             if holder_dead:
                 recon = reconcile_stale_runs(
                     dry_run=True, model_id=model, is_fresh=lambda rid, now: False
                 )
-
                 if recon.get("changed", 0) > 0:
                     for ch in recon.get("changes", []):
                         try:
                             ckpt = load_checkpoint(ch["id"])
-
                         except Exception:
                             ckpt = None
-
                         if ckpt:
                             console.print(
                                 f"[yellow]Stale run {ch['id'][:8]} found for "
                                 f"{model} with a valid checkpoint. Auto-resuming.[/yellow]"
                             )
-
                             resume_id = ch["id"]
-
                             break
-
         except Exception as e:
             logger.debug("Auto-resume detection failed", error=str(e))
-
     if resume_id:
         # Delegate to resume flow (model arg is ignored except for display).
-
         resume(run_id=resume_id, revalidate=revalidate, style=style, skip_phases=None)
-
         return
-
     _reject_bool_like_model_args([model])
-
     # One question per run (this command is single-model): depth is explicit
-
     # instead of a chain of yes/no experiment prompts.
-
     if ask_tests and not yes and not non_interactive and not dry_run and sys.stdin.isatty():
         from lm_optimizer.cli.auto_run import detail_overrides
-
         from lm_optimizer.services.test_selection import (
             ask_min_context_speed,
             ask_model_depth,
@@ -2241,35 +1800,23 @@ def optimize(
         )
 
         level = ask_model_depth(model, default="standard")
-
         if level is None:
             console.print(f"[yellow]Skipped {model}; nothing was started.[/yellow]")
-
             return
-
         overrides = detail_overrides(
             level, repetitions=repetitions, validation=validation_repetitions
         )
-
         repetitions = overrides["repetitions"]
-
         validation_repetitions = overrides["validation"]
-
         skip_phases = merge_skip_phases(skip_phases, overrides["skip_phases"])
-
         optimize_context = optimize_context or overrides["optimize_context"]
-
         if level == "quick" and run_preset == "standard":
             run_preset = "quick"
-
         if level == "full" and run_preset == "standard":
             run_preset = "thorough"
-
         if level == "full" and min_context_speed is None:
             min_context_speed = ask_min_context_speed()
-
         console.print(f"[bold]Depth:[/bold] {level} (reps={repetitions})")
-
     effective = _preflight_optimize(
         model,
         profile,
@@ -2313,7 +1860,6 @@ def optimize(
         final_sandbox_custom_prompts=final_sandbox_custom_prompts,
         sandbox_compare_baseline=sandbox_compare_baseline,
     )
-
     # Unsloth is inference-only in phase A: it owns model loading, so there is
     # no load config to optimize. Refuse before confirmation, the run lock or
     # any server connection (pure flag validation above still reports first).
@@ -2323,14 +1869,11 @@ def optimize(
     if _unsloth_refusal is not None:
         console.print(f"[red]{_unsloth_refusal}[/red]")
         raise typer.Exit(2)
-
     if not _preflight_confirm(effective, dry_run, yes, non_interactive):
         return
 
     async def _optimize_one_model():
-
         client = get_client()
-
         try:
             try:
                 snap = await _connect_guarded(
@@ -2339,66 +1882,44 @@ def optimize(
                     wait_interval_s=wait_interval,
                     max_waits=max_waits,
                 )
-
             except HostBusyTimeout as e:
                 _print_host_busy_paused(model, e)
-
                 sys.exit(1)
-
             except HostUnreachableError as e:
                 _handle_connection_error(_client_base_url(client), e.cause or e)
-
                 sys.exit(1)
-
             # Auto-reconcile stale runs for this model: a previous process that
-
             # died (crash, kill, reboot) leaves a "running" row behind. Mark
-
             # such rows interrupted so they stop accumulating and the user can
-
             # resume explicitly with --resume <id> if they want to continue.
-
             try:
                 from lm_optimizer.services.run_reconcile import reconcile_stale_runs
 
                 recon = reconcile_stale_runs(dry_run=False, model_id=model)
-
                 if recon.get("changed"):
                     console.print(
                         f"[yellow]Reconciled {recon['changed']} stale run(s) for "
                         f"{model} (marked interrupted).[/yellow]"
                     )
-
                     for ch in recon.get("changes", []):
                         console.print(
                             f"  [dim]{ch['id'][:8]}  {ch['from']} -> {ch['to']} "
                             f"(resume with --resume {ch['id']})[/dim]"
                         )
-
             except Exception as e:
                 logger.debug("Auto-reconcile failed", error=str(e))
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             if not snap.get("verified_empty") and snap.get("leftovers"):
                 console.print("[red]Stale models loaded, aborting. Unload them first.[/red]")
-
                 sys.exit(1)
-
             # Get model info
-
             model_info = await client.get_model(model)
-
             if not model_info:
                 console.print(f"[red]Model not found: {model}[/red]")
-
                 sys.exit(1)
-
             hardware = hardware_detector.detect()
-
             # Advanced settings
-
             advanced = _optimize_advanced(
                 min_context,
                 max_context,
@@ -2426,7 +1947,6 @@ def optimize(
                 artifact_test,
                 min_context_speed=min_context_speed,
             )
-
             if dry_run:
                 _print_phase_dry_run(
                     client,
@@ -2436,77 +1956,45 @@ def optimize(
                     optimize_context,
                     quality_context,
                 )
-
                 return
-
             if security:
                 _security_static_preflight(model)
-
             advanced.update(effective["experimental"])
-
             advanced["min_speed"] = min_speed
-
             advanced["min_tps"] = min_tps
-
             advanced["warmup_runs"] = effective["warmup_runs"]
-
             advanced["report_sort"] = effective["report_sort"]
-
             if effective["skip_phases"]:
                 advanced["skip_phases"] = effective["skip_phases"]
-
             if effective["physical_batches"]:
                 advanced["physical_batches"] = effective["physical_batches"]
-
             # Granular test selection must reach the service AND the persisted
-
             # run: resume() rebuilds BenchmarkService from run.advanced_settings,
-
             # so dropping these keys would silently turn a resumed granular run
-
             # back into a full campaign.
-
             advanced["speed_only"] = bool(speed_only)
-
             advanced["quality_only"] = bool(quality_only)
-
             advanced["mtp_test"] = bool(mtp_test)
             advanced["mtp_ab"] = bool(mtp_ab)
-
             advanced["reasoning_sweep"] = bool(reasoning_sweep)
-
             advanced["quality_lab"] = bool(quality_lab)
-
             if test:
                 advanced["test_names"] = list(test)
-
             if context is not None:
                 advanced["speed_context"] = int(context)
-
             advanced["flash"] = flash
-
             advanced["kv_gpu"] = kv_gpu
-
             # Explicit CLI repetition overrides beat the preset; untouched
-
             # defaults (3 / 5) leave the preset budget in charge.
-
             if repetitions != 3:
                 advanced["benchmark_repetitions"] = int(repetitions)
-
             if validation_repetitions != 5:
                 advanced["validation_repetitions_max"] = max(2, int(validation_repetitions))
-
             console.print(f"[bold]Starting optimization for {model}[/bold]")
-
             console.print(f"  Profile: {profile}")
-
             console.print(f"  Quality threshold: {quality_threshold}")
-
             console.print(f"  Repetitions: {repetitions}")
-
             console.print(f"  Validation repetitions: {validation_repetitions}")
-
             with Progress(
                 SpinnerColumn(),
                 TextColumn("[progress.description]{task.description}"),
@@ -2515,17 +2003,14 @@ def optimize(
                 task = progress.add_task(f"Optimizing {model}...", total=None)
 
                 def _bar(stage: str, tested: int, total: int) -> None:
-
                     progress.update(
                         task,
                         description=f"Optimizing {model}... [{stage} {tested}/{total} configs]",
                     )
 
                 advanced["progress_cb"] = _bar
-
                 if security:
                     await _security_canary_preflight(client, model)
-
                 result = await _execute_optimization_workflow(
                     client,
                     model_info,
@@ -2537,7 +2022,6 @@ def optimize(
                     advanced,
                     max_tokens_scale=max_tokens_scale,
                 )
-
             _save_preset_and_report(
                 model,
                 profile,
@@ -2547,59 +2031,37 @@ def optimize(
                 model_info=model_info,
                 sort=report_sort,
             )
-
             run_status = str(getattr(result, "status", "") or "")
-
             if run_status == "failed":
                 # Hard run-level failure (no config produced usable output).
-
                 # Nonzero exit so unattended runners (granular suite) can
-
                 # distinguish it from a soft no-winner outcome (rc=0).
-
                 console.print("[red]Run failed; exiting with code 3.[/red]")
-
                 sys.exit(3)
-
             # Fail-closed post-hygiene: the host must be clean for whatever runs next.
-
             try:
                 await assert_unloaded(client, purpose=f"optimize:{model}")
-
             except UnloadNotClean as e:
                 logger.error("Host not clean after optimize", model=model)
-
                 console.print(f"[red]Done, but host not clean:[/red] {e}")
-
                 sys.exit(1)
-
         except KeyboardInterrupt:
             console.print("\n[yellow]Interrupted — checkpoint saved, resume with:[/yellow]")
-
             console.print("  lm-optimizer checkpoints")
-
             sys.exit(130)
-
         except Exception as e:
             logger.exception("Optimization failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
     _acquire_run_lock(f"optimize:{model}")
-
     try:
         asyncio.run(_optimize_one_model())
-
     except KeyboardInterrupt:
         console.print("\n[yellow]Interrupted — checkpoint saved.[/yellow]")
-
         sys.exit(130)
-
     finally:
         release_lock()
 
@@ -2611,80 +2073,51 @@ def apply(
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be applied"),
 ):
     """Apply a saved preset to LM Studio."""
-
     setup_logging()
 
     async def _apply():
-
         client = get_client()
-
         preset = preset_repo.get_by_model_and_profile(model, profile)
-
         if not preset:
             console.print(f"[red]No preset found for {model} with profile {profile}[/red]")
-
             console.print("What you can do:")
-
             console.print("  - Run 'lm-optimizer optimize' first to create a preset.")
-
             console.print(
                 "  - Check results/<model>-best.md for the measured winner and apply it manually."
             )
-
             console.print(
                 "  - Run 'lm-optimizer judge <run-id>' to pick a config from an existing run."
             )
-
             console.print("  - List presets with 'lm-optimizer presets'.")
-
             sys.exit(1)
-
         console.print(f"Preset for {model} ({profile}):")
-
         console.print(JSON.from_data(preset["config"]))
-
         if dry_run:
             console.print("[yellow]Dry run: would load model with this configuration[/yellow]")
-
             return
-
         try:
             await client.connect()
-
             from lm_optimizer.services.preset_export import load_config_from_preset
 
             load_config = load_config_from_preset(preset)
-
             with console.status("Loading model with optimized config..."):
                 result = await client.load_model(model, load_config)
-
             if result.success:
                 console.print("[green]Model loaded successfully![/green]")
-
                 console.print(f"Identifier: {result.identifier}")
-
             else:
                 console.print(f"[red]Failed to load: {result.error}[/red]")
-
                 console.print("What you can do:")
-
                 console.print("  - The host may be busy: unload other models in LM Studio first.")
-
                 console.print("  - The config may exceed VRAM: try a preset with smaller context.")
-
                 console.print(
                     "  - Check run state with 'lm-optimizer run-status' and host with 'lm-optimizer status'."
                 )
-
                 sys.exit(1)
-
         except Exception as e:
             logger.exception("Apply failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -2696,15 +2129,10 @@ class ApplyEntry:
     """One applicable configuration in the apply-menu picker."""
 
     backend: str  # "lmstudio" | "ollama"
-
     label: str  # human-readable model/tag
-
     detail: str  # one-line config summary
-
     model: str = ""  # LM Studio model id (lmstudio backend)
-
     profile: str = "balanced"  # preset profile (lmstudio backend)
-
     path: str = ""  # modelfile path (ollama backend)
 
 
@@ -2716,21 +2144,14 @@ def _collect_apply_entries(presets: list[dict], modelfiles: list[dict]) -> list[
     ``preset_repo.list_all()`` and parsed ``ollama-configs/*.modelfile.md``.
 
     """
-
     entries: list[ApplyEntry] = []
-
     for p in presets or []:
         model_id = str(p.get("model_id", "") or "")
-
         profile = str(p.get("profile", "") or "balanced")
-
         if not model_id:
             continue
-
         cfg = p.get("config") or {}
-
         ctx = cfg.get("context_length", "?")
-
         entries.append(
             ApplyEntry(
                 backend="lmstudio",
@@ -2740,17 +2161,12 @@ def _collect_apply_entries(presets: list[dict], modelfiles: list[dict]) -> list[
                 profile=profile,
             )
         )
-
     for m in modelfiles or []:
         path = str(m.get("path", "") or "")
-
         base = str(m.get("from", "") or "?")
-
         if not path:
             continue
-
         n_params = max(0, len(m) - 2)  # minus path/from keys
-
         entries.append(
             ApplyEntry(
                 backend="ollama",
@@ -2759,43 +2175,32 @@ def _collect_apply_entries(presets: list[dict], modelfiles: list[dict]) -> list[
                 path=path,
             )
         )
-
     return entries
 
 
 def _resolve_apply_choice(entries: list[ApplyEntry], choice: int) -> ApplyEntry | None:
     """1-based picker resolution (0/Enter/out-of-range → None = cancel)."""
-
     if not entries or choice <= 0 or choice > len(entries):
         return None
-
     return entries[choice - 1]
 
 
 def _scan_ollama_config_dir() -> list[dict]:
     """Parse local ollama-configs/*.modelfile.md (no server calls)."""
-
     from lm_optimizer.backends.ollama.modelfile import OLLAMA_CONFIG_DIR, parse_modelfile
 
     found: list[dict] = []
-
     try:
         files = sorted(OLLAMA_CONFIG_DIR.glob("*.modelfile.md"))
-
     except Exception:
         return found
-
     for f in files:
         try:
             parsed = parse_modelfile(f.read_text(encoding="utf-8"))
-
         except Exception:
             continue
-
         parsed["path"] = str(f)
-
         found.append(parsed)
-
     return found
 
 
@@ -2812,48 +2217,31 @@ def apply_menu(
     ollama: applies a local ollama-configs/*.modelfile.md as a NEW tag.
 
     """
-
     setup_logging()
-
     normalized = (backend or "").strip().lower()
-
     if normalized not in ("lmstudio", "ollama"):
         console.print(f"[red]Invalid --backend: {backend} (expected lmstudio|ollama)[/red]")
-
         sys.exit(2)
-
     if normalized == "lmstudio":
         entries = _collect_apply_entries(preset_repo.list_all(), [])
-
     else:
         entries = _collect_apply_entries([], _scan_ollama_config_dir())
-
     if not entries:
         if normalized == "lmstudio":
             console.print("[yellow]No saved presets. Run 'lm-optimizer optimize' first.[/yellow]")
-
         else:
             console.print(
                 "[yellow]No local modelfiles. Create one with 'lm-optimizer ollama-export -o name.modelfile.md'.[/yellow]"
             )
-
         return
-
     table = Table(title=f"Apply configs ({normalized}, select by number)")
-
     table.add_column("#", style="cyan", justify="right")
-
     table.add_column("Config", style="green")
-
     table.add_column("Detail", style="dim")
-
     for idx, e in enumerate(entries, 1):
         table.add_row(str(idx), e.label, e.detail)
-
     console.print(table)
-
     console.print()
-
     try:
         choice = typer.prompt(
             "Select config number to apply (or Enter to cancel)",
@@ -2861,29 +2249,19 @@ def apply_menu(
             default=0,
             show_default=False,
         )
-
     except (typer.Abort, ValueError):
         console.print("[yellow]Cancelled[/yellow]")
-
         return
-
     selected = _resolve_apply_choice(entries, choice)
-
     if selected is None:
         console.print("[red]Invalid selection[/red]")
-
         return
-
     console.print(f"\nSelected: [bold]{selected.label}[/bold] ({selected.detail})")
-
     if not typer.confirm("Apply this config? (loads the model)", default=True):
         console.print("[yellow]Cancelled[/yellow]")
-
         return
-
     if selected.backend == "lmstudio":
         apply(selected.model, selected.profile)
-
     else:
         from pathlib import Path as _Path
 
@@ -2896,36 +2274,22 @@ def runs(
     limit: int = typer.Option(20, "--limit", "-l", help="Number of runs to show"),
 ):
     """List optimization runs."""
-
     setup_logging()
-
     if model:
         runs_list = run_repo.get_by_model(model, limit)
-
     else:
         runs_list = run_repo.list_all(limit)
-
     if not runs_list:
         console.print("[yellow]No runs found[/yellow]")
-
         return
-
     table = Table(title="Optimization Runs")
-
     table.add_column("Date", style="cyan")
-
     table.add_column("Model", style="green")
-
     table.add_column("Profile", style="yellow")
-
     table.add_column("Status", justify="center")
-
     table.add_column("Best Score", justify="right")
-
     table.add_column("Duration", justify="right")
-
     table.add_column("Configs", justify="right")
-
     for r in runs_list:
         status_style = {
             "completed": "green",
@@ -2937,17 +2301,11 @@ def runs(
             "cancelled": "red",
             "interrupted": "red",
         }.get(r.status.value, "white")
-
         # Lean list rows carry no configurations; resolve the full run for best.
-
         full = run_repo.get(str(r.id)) or r
-
         best = full.get_best_config()
-
         n_configs = len(full.configurations) if full.configurations else len(r.configurations)
-
         model_name = full.model.name or full.model.id
-
         table.add_row(
             r.created_at.strftime("%Y-%m-%d %H:%M"),
             model_name,
@@ -2957,7 +2315,6 @@ def runs(
             f"{r.duration_seconds:.1f}s" if r.duration_seconds else "-",
             str(n_configs),
         )
-
     console.print(table)
 
 
@@ -2966,38 +2323,23 @@ def pareto(
     run_id: str = typer.Argument(..., help="Run id"),
 ):
     """Show the Pareto frontier configurations of one run."""
-
     setup_logging()
-
     run = run_repo.get(run_id)
-
     if not run:
         console.print(f"[red]Run not found: {run_id}[/red]")
-
         raise typer.Exit(2)
-
     frontier = run.get_pareto_configs()
-
     if not frontier:
         console.print("[yellow]No configurations on the Pareto frontier[/yellow]")
-
         return
-
     table = Table(title=f"Pareto frontier - {run_id[:12]}")
-
     table.add_column("Config", style="cyan")
-
     table.add_column("Context", justify="right")
-
     table.add_column("Score", justify="right")
-
     table.add_column("Decode t/s", justify="right")
-
     table.add_column("Status", justify="center")
-
     for config in frontier:
         metrics = config.metrics[0] if config.metrics else None
-
         table.add_row(
             str(config.id)[:12],
             str(config.context_length),
@@ -3007,67 +2349,44 @@ def pareto(
             else "-",
             config.status.value,
         )
-
     console.print(table)
 
 
 @app.command()
 def abandon(
     run_id: str = typer.Argument(..., help="Run id to abandon"),
-    force: bool = typer.Option(
-        False, "--force", help="Abandon a live or already finished run too"
-    ),
+    force: bool = typer.Option(False, "--force", help="Abandon a live or already finished run too"),
 ):
     """Mark a dead non-terminal run INTERRUPTED (history and checkpoint kept).
 
     Refuses live runs (fresh checkpoint) and terminal states unless --force.
     The checkpoint is intentionally preserved: abandon is not deletion.
     """
-
     setup_logging()
-
     from datetime import datetime
-
     from lm_optimizer.domain.models import RunStatus
-
     from lm_optimizer.services.run_liveness import is_stale_run
 
     run = run_repo.get(run_id)
-
     if not run:
         console.print(f"[red]Run not found: {run_id}[/red]")
-
         raise typer.Exit(2)
-
     status_value = str(getattr(getattr(run, "status", None), "value", "")).lower()
-
     terminal = status_value not in ("running", "resumed", "paused", "pending")
-
     if terminal and not force:
-        console.print(
-            f"[yellow]Run is already {status_value} (use --force to override)[/yellow]"
-        )
-
+        console.print(f"[yellow]Run is already {status_value} (use --force to override)[/yellow]")
         raise typer.Exit(1)
-
     if not force and not terminal and not is_stale_run(run_id, status_value):
         console.print(
-            "[yellow]Run looks alive (fresh checkpoint); pause it first or use "
-            "--force[/yellow]"
+            "[yellow]Run looks alive (fresh checkpoint); pause it first or use --force[/yellow]"
         )
-
         raise typer.Exit(1)
-
     run.status = RunStatus.INTERRUPTED
-
     run.completed_at = datetime.now()
-
     run.error = (
         run.error + "; " if getattr(run, "error", None) else ""
     ) + "abandoned: process gone, no fresh checkpoint"
-
     run_repo.save(run)
-
     console.print(f"[green]Abandoned[/green] {run_id} -> interrupted")
 
 
@@ -3087,75 +2406,53 @@ def cleanup_test_runs(
     never touched; stale non-test rows are listed, not deleted.
 
     """
-
     setup_logging()
-
     from lm_optimizer.storage import run_checkpoint as _ckpt
 
     candidates = []
-
     for model_id in sorted(TEST_MODEL_IDS):
         candidates.extend(run_repo.get_by_model(model_id, 10000))
-
     stale = [
         r
         for r in run_repo.list_all(10000)
         if r.status.value in ("running", "pending") and r.model.id not in TEST_MODEL_IDS
     ]
-
     if not candidates:
         console.print("[green]No test-fixture runs found.[/green]")
-
     else:
         table = Table(title="Test-fixture runs (safe to delete)")
-
         table.add_column("Run", style="cyan")
-
         table.add_column("Model", style="green")
-
         table.add_column("Status")
-
         table.add_column("Created", style="dim")
-
         for r in candidates:
             table.add_row(
                 str(r.id)[:8], r.model.id, r.status.value, r.created_at.strftime("%Y-%m-%d %H:%M")
             )
-
         console.print(table)
-
     if stale:
         console.print("[yellow]Stale non-test running/pending rows (NOT deleted):[/yellow]")
-
         for r in stale[:20]:
             console.print(
                 f"  {str(r.id)[:8]} {r.model.id} {r.status.value} "
                 f"{r.created_at.strftime('%Y-%m-%d %H:%M')}"
             )
-
     if not candidates:
         return
-
     if not confirm:
         console.print(
             "\n[yellow]Dry run: pass --confirm to delete the rows above "
             "(runs + configurations + checkpoints).[/yellow]"
         )
-
         return
-
     removed_runs = removed_ckpts = 0
-
     for r in candidates:
         if run_repo.delete(str(r.id)):
             removed_runs += 1
-
         if _ckpt.remove_checkpoint(r.id):
             removed_ckpts += 1
-
     for model_id in sorted(TEST_MODEL_IDS):
         run_repo.delete_orphan_model(model_id)
-
     console.print(f"[green]Removed {removed_runs} runs and {removed_ckpts} checkpoints.[/green]")
 
 
@@ -3182,111 +2479,71 @@ def clean_tests(
     Default is a dry run listing candidates. Pass --confirm to delete.
 
     """
-
     setup_logging()
-
     from lm_optimizer.storage import run_checkpoint as _ckpt
 
     # Collect all runs with status='failed'
-
     all_runs = run_repo.list_all(10000)
-
     failed_runs = [r for r in all_runs if r.status.value == "failed"]
-
     if not failed_runs:
         console.print("[green]No failed runs found.[/green]")
-
         return
-
     # Group by model, count consecutive failures
-
     from collections import defaultdict
 
     by_model: dict[str, list] = defaultdict(list)
-
     for r in failed_runs:
         by_model[r.model.id].append(r)
-
     # Filter: only models with >= failed_count consecutive failures
-
     candidates = []
-
     for model_id, runs in by_model.items():
         if len(runs) >= failed_count:
             candidates.extend(runs)
-
     if not candidates:
         console.print(f"[green]No failed runs with >= {failed_count} consecutive failures.[/green]")
-
         return
-
     # Show candidate table
-
     table = Table(title=f"Failed runs (>= {failed_count} consecutive failures, safe to delete)")
-
     table.add_column("Run", style="cyan")
-
     table.add_column("Model", style="green")
-
     table.add_column("Status", style="red")
-
     table.add_column("Created", style="dim")
-
     for r in sorted(candidates, key=lambda r: r.created_at):
         table.add_row(
             str(r.id)[:8], r.model.id, r.status.value, r.created_at.strftime("%Y-%m-%d %H:%M")
         )
-
     console.print(table)
-
     # Also show artifact directories that would be removed
-
     for r in candidates:
         full = run_repo.get(str(r.id))
-
         if full and full.get_best_config():
             # Try to find artifact dir from run's configs
-
             for cfg in full.configurations or []:
                 # configs may reference workdir/result paths
-
                 pass
-
     if not confirm:
         console.print(
             f"\n[yellow]Dry run: pass --confirm to delete the {len(candidates)} run(s) above "
             f"(runs + configurations + checkpoints + artifact dirs).[/yellow]"
         )
-
         return
-
     removed_runs = removed_ckpts = removed_dirs = 0
-
     for r in candidates:
         if run_repo.delete(str(r.id)):
             removed_runs += 1
-
         if _ckpt.remove_checkpoint(r.id):
             removed_ckpts += 1
-
     # Remove artifact directories for deleted models
-
     for model_id in sorted(set(r.model.id for r in candidates)):
         artifact_dir = Path("results") / "sandbox" / model_id
-
         if artifact_dir.exists() and artifact_dir.is_dir():
             # Safety: only delete within results/sandbox/
-
             try:
                 artifact_dir.resolve().relative_to(Path("results/sandbox").resolve())
-
                 shutil.rmtree(artifact_dir)
-
                 removed_dirs += 1
-
             except (ValueError, OSError):
                 pass  # skip unsafe paths
-
     console.print(
         f"[green]Removed {removed_runs} runs, {removed_ckpts} checkpoints, {removed_dirs} artifact dirs.[/green]"
     )
@@ -3297,35 +2554,22 @@ def presets(
     model: str | None = typer.Argument(None, help="Filter by model ID"),
 ):
     """List saved presets."""
-
     setup_logging()
-
     if model:
         presets_list = preset_repo.list_by_model(model)
-
     else:
         presets_list = preset_repo.list_all()
-
     if not presets_list:
         console.print("[yellow]No presets found[/yellow]")
-
         return
-
     table = Table(title="Saved Presets")
-
     table.add_column("Model", style="cyan")
-
     table.add_column("Profile", style="green")
-
     table.add_column("Created", style="yellow")
-
     table.add_column("Gen tok/s", justify="right")
-
     table.add_column("Quality", justify="right")
-
     for p in presets_list:
         metrics = p.get("metrics", {})
-
         table.add_row(
             p["model_id"],
             p["profile"],
@@ -3333,7 +2577,6 @@ def presets(
             f"{metrics.get('generation_tok_s', 0):.1f}",
             f"{metrics.get('quality_score', 0):.3f}",
         )
-
     console.print(table)
 
 
@@ -3357,9 +2600,7 @@ def preset_export(
     apply with `lm-optimizer apply` or copy into LM Studio's GUI preset editor.
 
     """
-
     setup_logging()
-
     from lm_optimizer.services.preset_export import (
         LMSTUDIO_PRESET_DIR,
         build_lmstudio_preset,
@@ -3367,21 +2608,14 @@ def preset_export(
     )
 
     preset = preset_repo.get_by_model_and_profile(model, profile)
-
     if not preset:
         console.print(f"[red]No saved preset for {model} (profile {profile})[/red]")
-
         console.print("Run 'lm-optimizer optimize' first, or list with 'lm-optimizer presets'.")
-
         sys.exit(1)
-
     cfg = preset.get("config") or {}
-
     ctx = preset.get("context_length")
-
     if ctx is None:
         ctx = cfg.get("context_length")
-
     try:
         export = build_lmstudio_preset(
             model_id=preset.get("model_id", model),
@@ -3394,55 +2628,38 @@ def preset_export(
             quality=preset.get("quality"),
             optimizer_version=preset.get("optimizer_version"),
         )
-
         if output is not None:
             out_dir = output.parent if str(output.parent) not in ("", ".") else LMSTUDIO_PRESET_DIR
-
             path = write_lmstudio_preset(export, out_dir=out_dir, filename=output.name)
-
         else:
             path = write_lmstudio_preset(export)
-
     except (ValueError, OSError) as e:
         console.print(f"[red]Preset export failed: {e}[/red]")
-
         sys.exit(1)
-
     console.print(f"[green]Exported LM Studio preset:[/green] {path}")
-
     console.print(f"  Context: {export['context_length']}")
-
     if export["unsupported_params"]:
         console.print(
             f"  [yellow]Recorded-only (REST cannot set): "
             f"{', '.join(export['unsupported_params'])}[/yellow]"
         )
-
     console.print("  Apply with 'lm-optimizer apply' or copy applied_params into the GUI.")
 
 
 @app.command()
 def restore(model: str = typer.Argument(..., help="Model ID to restore")) -> dict[str, Any]:
     """Restore previous model configuration."""
-
     setup_logging()
 
     async def _restore():
-
         client = get_client()
-
         try:
             await client.connect()
-
             await client.unload_model(model_id=model)
-
             console.print(f"[green]Model {model} unloaded[/green]")
-
         except Exception as e:
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -3463,64 +2680,40 @@ def recommend(
     ),
 ):
     """Recommend models for a VRAM budget + manual GUI/host checklist."""
-
     setup_logging()
-
     style = _require_style(style)
 
     async def _recommend():
-
         client = get_client()
-
         try:
             await client.connect()
-
             models = await client.list_models()
-
             hardware = hardware_detector.detect()
-
             budget = vram
-
             if budget is None:
                 budget = hardware.gpus[0].vram_gb if hardware.gpus else 6.0
-
             console.print(f"\n[bold]VRAM budget: {budget:.1f} GB[/bold]")
-
             for line in threads_advice(hardware.cpu_cores_physical, hardware.cpu_cores_logical):
                 console.print(f"  {line}")
-
             recs = recommend_for_vram(models, budget)[:limit]
-
             estimates: dict[str, dict] = {}
-
             if estimate:
                 from lm_optimizer.services.host import lms_cli
 
                 console.print("[dim]Requesting lms memory estimates (no loading)...[/dim]")
-
                 for r in recs:
                     estimates[r.model_id] = lms_cli.estimate(r.model_id)
-
             table = Table(title="Model fit")
-
             table.add_column("Model", style="cyan")
-
             table.add_column("Size (GB)", justify="right")
-
             table.add_column("Quant", style="magenta")
-
             table.add_column("Context", justify="right")
-
             table.add_column("Fit", justify="center")
-
             if estimate:
                 table.add_column("lms est. GPU", justify="right")
-
             table.add_column("Note", style="dim")
-
             for r in recs:
                 fit = "yes" if r.fits else ("marginal" if r.marginal else "no")
-
                 row = [
                     r.model_id,
                     f"{r.size_gb:.2f}" if r.size_gb else "N/A",
@@ -3528,34 +2721,21 @@ def recommend(
                     str(r.context_limit or "N/A"),
                     fit,
                 ]
-
                 if estimate:
                     est = estimates.get(r.model_id, {})
-
                     gpu = est.get("gpu_gib")
-
                     row.append(f"{gpu:.2f}GB ({est.get('confidence', '?')})" if gpu else "N/A")
-
                 row.append(r.reason)
-
                 table.add_row(*row)
-
             console.print(table)
-
             console.print(f"\n[bold]Suggested style for benchmarks: {style}[/bold]")
-
             console.print("  precise: code/math  |  balanced: general  |  creative: summarization")
-
             console.print("\n[bold]Manual checklist (GUI/host only, REST cannot set these):[/bold]")
-
             for i, item in enumerate(manual_checklist(budget), 1):
                 console.print(f"  {i}. {item}")
-
         except Exception as e:
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -3564,23 +2744,17 @@ def recommend(
 
 def _parse_skip_models(value: str | None) -> list[str]:
     """Comma-separated skip substrings, lowercased; empty means skip nothing."""
-
     if not value:
         return []
-
     return [p.strip().lower() for p in value.split(",") if p.strip()]
 
 
 def _apply_skip_models(targets: list, skip_terms: list[str]) -> tuple[list, list]:
     """Split targets into (kept, skipped) by case-insensitive substring match."""
-
     kept, skipped = [], []
-
     for t in targets:
         mid = (getattr(t, "id", "") or "").lower()
-
         (skipped if any(s in mid for s in skip_terms) else kept).append(t)
-
     return kept, skipped
 
 
@@ -3594,14 +2768,10 @@ def _display_models_small_first(models: list) -> list:
     """
 
     def _size(model) -> float:
-
         size = getattr(model, "size_bytes", None)
-
         # MagicMock/test doubles and missing metadata must not break sorting.
-
         if isinstance(size, (int, float)) and size > 0:
             return float(size)
-
         return float("inf")
 
     return sorted(
@@ -3612,26 +2782,18 @@ def _display_models_small_first(models: list) -> list:
 
 def _resolve_skip_indices(all_models: list, tokens: list[str]) -> tuple[list[str], list[str]]:
     """Turn 1-based menu numbers into model ids; other tokens stay substrings."""
-
     ordered = _display_models_small_first(all_models)
-
     terms: list[str] = []
-
     errors: list[str] = []
-
     for token in tokens:
         if token.isdigit():
             index = int(token)
-
             if 1 <= index <= len(ordered):
                 terms.append((ordered[index - 1].id or "").lower())
-
             else:
                 errors.append(token)
-
         else:
             terms.append(token)
-
     return terms, errors
 
 
@@ -3673,79 +2835,52 @@ def _preflight_auto(
     If no explicit models given, targets is None (need to connect to list).
 
     """
-
     _reject_bool_like_model_args(models)
-
     # Local validation
-
     if kv not in ("gpu", "cpu", "both"):
         console.print("[red]Invalid --kv (gpu/cpu/both)[/red]")
-
         sys.exit(2)
-
     if not 0 <= warmup_runs <= 5:
         console.print("[red]Invalid --warmup-runs (0-5)[/red]")
-
         sys.exit(2)
-
     if report_sort not in ("run", "speed", "quality"):
         console.print("[red]Invalid --report-sort (run|speed|quality)[/red]")
-
         sys.exit(2)
-
     # Parse skip-phases
-
     auto_skips: list[str] = []
-
     if skip_phases:
         from lm_optimizer.services.orchestration.optimizer import parse_phase_skips
 
         try:
             auto_skips = sorted(parse_phase_skips(skip_phases))
-
         except ValueError as e:
             console.print(f"[red]{e}[/red]")
-
             sys.exit(2)
-
     # Parse physical-batches
-
     auto_physical_batches: list[int] | None = None
-
     if physical_batches:
         try:
             auto_physical_batches = sorted(
                 {int(x.strip()) for x in physical_batches.split(",") if x.strip()}
             )
-
         except ValueError:
             console.print("[red]Invalid --physical-batches (comma-separated integers)[/red]")
-
             sys.exit(2)
-
         if not auto_physical_batches or any(b <= 0 for b in auto_physical_batches):
             console.print("[red]Invalid --physical-batches (positive integers required)[/red]")
-
             sys.exit(2)
-
     # Resolve experimental flags
-
     experimental_flags = _resolve_experimental_flags(
         enable_rope,
         enable_cpu_moe,
         enable_speculative,
         non_interactive=(non_interactive or yes),
     )
-
     # Determine explicit targets
-
     explicit_targets: list | None = None
-
     if models:
         explicit_targets = models  # model IDs, will be resolved after connect
-
     # Build effective settings for summary
-
     effective = {
         "models": explicit_targets or "all (small first)",
         "profile": profile,
@@ -3773,60 +2908,42 @@ def _preflight_auto(
         "wait_interval": wait_interval,
         "max_waits": max_waits,
     }
-
     return effective, explicit_targets
 
 
 def _show_preflight_summary(effective: dict) -> None:
     """Display consolidated pre-flight summary."""
-
     from rich.table import Table
 
     table = Table(title="Pre-flight Summary", show_header=True, header_style="bold cyan")
-
     table.add_column("Setting", style="yellow")
-
     table.add_column("Value", style="white")
-
     for key, value in effective.items():
         if key == "models" and isinstance(value, list):
             table.add_row(key, ", ".join(value) if value else "(none)")
-
         elif key == "experimental":
             exp_active = [k for k, v in value.items() if v]
-
             table.add_row(key, ", ".join(exp_active) if exp_active else "all OFF")
-
         elif isinstance(value, (list, dict)):
             table.add_row(key, str(value))
-
         else:
             table.add_row(key, str(value))
-
     console.print(table)
 
 
 def _preflight_confirm(effective: dict, dry_run: bool, yes: bool, non_interactive: bool) -> bool:
     """Show summary and get confirmation. Returns True to proceed, False to abort."""
-
     _show_preflight_summary(effective)
-
     if dry_run:
         console.print("[yellow]Dry run — showing plan only, not executing.[/yellow]")
-
         return False
-
     if non_interactive or yes:
         console.print("[green]Proceeding (non-interactive / --yes).[/green]")
-
         return True
-
     try:
         return typer.confirm("Start optimization?", default=True)
-
     except Exception:
         console.print("[red]Confirmation aborted; nothing was started.[/red]")
-
         return False
 
 
@@ -3968,13 +3085,9 @@ def auto(
     ),
 ):
     """Unattended pipeline: smoke -> precision -> ladder(ctx max) -> matrix -> optimize."""
-
     setup_logging()
-
     style = _require_style(style)
-
     _reject_bool_like_model_args(models)
-
     from lm_optimizer.cli.auto_run import (
         auto_depth_plan,
         parse_model_detail,
@@ -3983,14 +3096,10 @@ def auto(
 
     try:
         detail_rules = parse_model_detail(model_detail)
-
     except ValueError as e:
         console.print(f"[red]Invalid --model-detail: {e}[/red]")
-
         raise typer.Exit(2)
-
     # ========== PRE-FLIGHT: all local validation, resolution, summary, confirmation ========
-
     effective, explicit_targets = _preflight_auto(
         models,
         profile,
@@ -4022,42 +3131,25 @@ def auto(
         wait_interval,
         max_waits,
     )
-
     # Per-model depth questions replace the generic yes/no confirmation:
-
     # every selected, non-skipped model gets an explicit test plan.
-
     ask_interactive = bool(ask_tests and not yes and not non_interactive and sys.stdin.isatty())
-
     if not ask_interactive and not _preflight_confirm(effective, dry_run, yes, non_interactive):
         return
-
     # Resolve experimental flags now (already computed in preflight, but need them for execution)
-
     experimental_flags = effective["experimental"]
-
     auto_skips = effective["skip_phases"]
-
     auto_physical_batches = effective["physical_batches"]
-
     test_kv_gpu = kv in ("gpu", "both")
-
     test_kv_cpu = kv in ("cpu", "both")
 
     # ========== EXECUTION: connect and run ========
-
     async def _auto_run_models():
-
         client = get_client()
-
         summary = []
-
         pipeline_t0 = time.perf_counter()
-
         run_min_context_speed = min_context_speed
-
         depth_by_model: dict[str, str] = {}
-
         try:
             snap = await _connect_guarded_or_abort(
                 client,
@@ -4065,60 +3157,39 @@ def auto(
                 wait_interval_s=wait_interval,
                 max_waits=max_waits,
             )
-
             remote_note = _warn_if_remote(client.base_url)
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             hardware = hardware_detector.detect()
-
             has_gpu = bool(hardware.gpus)
-
             all_models = await client.list_models()
-
             # Resolve targets: explicit IDs or all (small first)
-
             if explicit_targets:
                 targets = []
-
                 for mid in explicit_targets:
                     info = await client.get_model(mid)
-
                     if not info:
                         console.print(f"[yellow]Model not found, skipping: {mid}[/yellow]")
-
                         summary.append({"model": mid, "stage": "skipped", "detail": "not found"})
-
                         continue
-
                     targets.append(info)
-
             else:
                 targets = sorted(
                     (m for m in all_models if "embed" not in m.id.lower()),
                     key=lambda m: m.size_bytes or float("inf"),
                 )
-
             skip_terms = _parse_skip_models(skip)
-
             if skip_indices:
                 indexed, errors = _resolve_skip_indices(
                     all_models, _parse_skip_models(skip_indices)
                 )
-
                 skip_terms.extend(indexed)
-
                 for bad in errors:
                     console.print(f"[yellow]Skip index out of range (ignored): {bad}[/yellow]")
-
             targets, skipped_models = _apply_skip_models(targets, skip_terms)
-
             for m in skipped_models:
                 console.print(f"[yellow]Skipping (user --skip list): {m.id}[/yellow]")
-
                 summary.append({"model": m.id, "stage": "skipped", "detail": "user --skip list"})
-
             if ask_interactive and not dry_run:
                 from lm_optimizer.services.test_selection import (
                     ask_min_context_speed,
@@ -4126,65 +3197,43 @@ def auto(
                 )
 
                 console.print("\n[bold]Per-model test selection[/bold]")
-
                 kept = []
-
                 for m in targets:
                     default = resolve_model_detail(m.id, detail_rules)
-
                     level = ask_model_depth(m.id, default=default)
-
                     if level is None:
                         console.print(f"[yellow]Skipped {m.id}[/yellow]")
-
                         summary.append({"model": m.id, "stage": "skipped", "detail": "user choice"})
-
                         continue
-
                     depth_by_model[m.id] = level
-
                     kept.append(m)
-
                 targets = kept
-
                 if any(v == "full" for v in depth_by_model.values()):
                     if run_min_context_speed is None:
                         run_min_context_speed = ask_min_context_speed()
-
             if dry_run:
                 console.print("[yellow]Dry run plan (small first):[/yellow]")
-
                 for m in targets:
                     size = f"{m.size_bytes / 1024**3:.2f}GB" if m.size_bytes else "N/A"
-
                     console.print(
                         f"  {m.id} ({size}): detail={resolve_model_detail(m.id, detail_rules)}, "
                         f"smoke ctx 2048, precision 0.2, ladder ctx <= {max_context}, "
                         f"profile={profile} style={style}"
                     )
-
                 return
-
             smoke_service = BenchmarkService(client, style=style)
-
             quality_evaluator = QualityEvaluator(QualityConfig(minimum_score=quality_threshold))
-
             host_dirty_stop = False
-
             for m in targets:
                 level = depth_by_model.get(m.id) or resolve_model_detail(m.id, detail_rules)
-
                 plan = auto_depth_plan(
                     level,
                     repetitions=repetitions,
                     skip_phases=auto_skips,
                     skip_matrix=skip_matrix,
                 )
-
                 model_reps = plan["repetitions"]
-
                 use_matrix = plan["matrix"]
-
                 row = {
                     "model": m.id,
                     "stage": "done",
@@ -4192,161 +3241,103 @@ def auto(
                     "full": "",
                     "t0": time.perf_counter(),
                 }
-
                 try:
                     console.print(f"\n[bold]=== {m.id} ===[/bold]")
-
                     smoke_ctx = min(2048, m.context_limit or 2048)
-
                     smoke_kv = True if kv == "gpu" else (False if kv == "cpu" else has_gpu)
-
                     smoke_cfg = LoadConfiguration(
                         context_length=smoke_ctx,
                         flash_attention=True,
                         offload_kv_cache_to_gpu=smoke_kv,
                     )
-
                     ok, tok, err = await smoke_service.smoke_test(m.id, smoke_cfg)
-
                     if not ok:
                         diag = diagnose_load_error(err)
-
                         console.print(f"[red]Smoke failed: {err}[/red]")
-
                         for g in diag["guidance"]:
                             console.print(f"  - {g}")
-
                         row.update(stage="smoke-failed", detail=f"{diag['category']}: {err}"[:200])
-
                         row["full"] = err + "\n" + "\n".join(f"- {g}" for g in diag["guidance"])
-
                         row["elapsed_s"] = round(time.perf_counter() - row["t0"], 1)
-
                         summary.append(row)
-
                         continue
-
                     console.print(f"[green]Smoke OK: {tok:.1f} tok/s[/green]")
-
                     row["detail"] = f"smoke {tok:.1f} tok/s"
-
                     precision_lines: list[str] = []
-
                     if precision:
                         probe = await smoke_service.precision_probe(m.id, smoke_cfg)
-
                         if probe.get("error"):
                             precision_lines.append(f"probe error: {probe['error']}")
-
                         else:
                             q_def, q_low, n = 0.0, 0.0, 0
-
                             for tname, entry in probe["tests"].items():
                                 s_def = quality_evaluator.evaluate(
                                     m.id, tname, entry["default_text"]
                                 )
-
                                 s_low = quality_evaluator.evaluate(m.id, tname, entry["low_text"])
-
                                 q_def += s_def.overall
-
                                 q_low += s_low.overall
-
                                 n += 1
-
                                 precision_lines.append(
                                     f"{tname}: default {entry['default_temp']} "
                                     f"-> {s_def.overall:.3f} vs 0.2 -> {s_low.overall:.3f}"
                                 )
-
                             mean_low = q_low / max(n, 1)
-
                             mean_def = q_def / max(n, 1)
-
                             if mean_low >= mean_def:
                                 verdict = "0.2 better-or-equal"
-
                                 tail = "; use 0.2 for max precision"
-
                             else:
                                 verdict = "suite default better"
-
                                 tail = ""
-
                             precision_lines.append(
                                 f"verdict: {verdict} ({mean_low:.3f} vs {mean_def:.3f}){tail}"
                             )
-
                             console.print("[bold]Precision probe (0.2 vs suite default):[/bold]")
-
                             for line in precision_lines:
                                 console.print(f"  {line}")
-
                             row["detail"] += f"; precision: {verdict}"
-
                     # 1. Context ladder first: find max loadable ctx, then tune below it.
-
                     kv_ladder = [True, False] if kv == "both" else [kv == "gpu"]
-
                     ladder_contexts = [
                         c
                         for c in (2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144)
                         if c <= max_context and c <= (m.context_limit or 10**9)
                     ] or [smoke_ctx]
-
                     ladder_out = await ctx_ladder(smoke_service, m.id, ladder_contexts, kv_ladder)
-
                     relevant = [ladder_out["ceilings"].get(k) for k in kv_ladder]
-
                     ceil = max([v for v in relevant if v] or [0])
-
                     if ceil == 0:
                         first_err = ""
-
                         for k in kv_ladder:
                             for c in sorted(ladder_out["paths"].get(k, {})):
                                 e = ladder_out["paths"][k][c].get("error", "")
-
                                 if e:
                                     first_err = e
-
                                     break
-
                             if first_err:
                                 break
-
                         diag = diagnose_load_error(first_err)
-
                         console.print(f"[red]No loadable context: {first_err}[/red]")
-
                         for g in diag["guidance"]:
                             console.print(f"  - {g}")
-
                         row.update(
                             stage="ladder-failed", detail=f"no loadable ctx: {first_err}"[:200]
                         )
-
                         row["full"] = (
                             first_err + "\n" + "\n".join(f"- {g}" for g in diag["guidance"])
                         )
-
                         row["elapsed_s"] = round(time.perf_counter() - row["t0"], 1)
-
                         summary.append(row)
-
                         continue
-
                     row["detail"] += f"; ladder ceiling {ceil}"
-
                     console.print(f"[green]Ladder ceiling: {ceil}[/green]")
-
                     if use_matrix:
                         contexts = [
                             c
                             for c in (2048, 4096, 8192)
                             if c <= min(max_context, ceil) and c <= (m.context_limit or 10**9)
                         ] or [smoke_ctx]
-
                         results = [
                             await run_one(client, m.id, c)
                             for c in build_matrix(
@@ -4355,27 +3346,18 @@ def auto(
                                 [True] if kv == "gpu" else ([False] if kv == "cpu" else None),
                             )
                         ]
-
                         n_ok = sum(1 for r in results if r["ok"])
-
                         console.print(recommendation_line(results))
-
                         row["detail"] += f"; matrix {n_ok}/{len(results)} OK"
-
                         if n_ok == 0:
                             row.update(
                                 stage="matrix-failed",
                                 detail=(row["detail"] + "; matrix: no passing config")[:300],
                             )
-
                             row["full"] = "matrix configs failed; see matrix output above"
-
                             row["elapsed_s"] = round(time.perf_counter() - row["t0"], 1)
-
                             summary.append(row)
-
                             continue
-
                     if not skip_optimize:
                         from lm_optimizer.services.workload import normalize_workload
 
@@ -4396,12 +3378,9 @@ def auto(
                             "min_context_speed": float(run_min_context_speed or 1.0),
                             **experimental_flags,
                         }
-
                         if auto_physical_batches:
                             advanced["physical_batches"] = auto_physical_batches
-
                         advanced["warmup_runs"] = warmup_runs
-
                         run = await _execute_optimization_workflow(
                             client,
                             m,
@@ -4413,23 +3392,18 @@ def auto(
                             advanced,
                             max_tokens_scale=max_tokens_scale,
                         )
-
                         best = run.get_best_config()
-
                         if best is None:
                             row.update(
                                 stage="optimize-failed",
                                 detail=(row["detail"] + "; optimize: no passing config")[:300],
                             )
-
                         else:
                             extra = {}
-
                             if precision_lines:
                                 extra["Precision probe (0.2 vs suite default)"] = "\n".join(
                                     precision_lines
                                 )
-
                             if speculative_draft:
                                 from lm_optimizer.services.speculative import (
                                     ab_compare,
@@ -4437,40 +3411,31 @@ def auto(
                                 )
 
                                 drafts = discover_drafts(all_models)
-
                                 keys = {getattr(d, "id", "") for d in drafts}
-
                                 if speculative_draft not in keys:
                                     console.print(
                                         f"[yellow]Draft model not found locally: "
                                         f"{speculative_draft} (discovered: "
                                         f"{sorted(keys) or 'none'}). Skipping stage.[/yellow]"
                                     )
-
                                 else:
                                     console.print(
                                         "[bold]Speculative A/B stage "
                                         f"(draft {speculative_draft}):[/bold]"
                                     )
-
                                     ab = await ab_compare(
                                         client, m.id, best.config, speculative_draft
                                     )
-
                                     if ab.get("ran"):
                                         line = (
                                             f"baseline {ab['baseline_tok_s']} tok/s vs "
                                             f"spec {ab['spec_tok_s']} tok/s "
                                             f"(x{ab.get('speedup', '?')})"
                                         )
-
                                     else:
                                         line = f"skipped: {ab.get('error', 'unknown')}"
-
                                     console.print(f"  {line}")
-
                                     row["detail"] += f"; speculative: {line}"
-
                                     extra["Speculative decoding A/B"] = (
                                         line
                                         + f"\nacceptance: {ab.get('acceptance', 'n/a')}"
@@ -4480,7 +3445,6 @@ def auto(
                                             else ""
                                         )
                                     )
-
                             _save_preset_and_report(
                                 m.id,
                                 profile,
@@ -4493,46 +3457,30 @@ def auto(
                                 note=remote_note,
                                 sort=report_sort,
                             )
-
                             row["detail"] += (
                                 f"; best ctx {best.context_length} "
                                 f"{best.get_avg_generation_tok_s():.1f} tok/s"
                             )
-
                     row["elapsed_s"] = round(time.perf_counter() - row["t0"], 1)
-
                     summary.append(row)
-
                 except Exception as e:
                     logger.exception("Auto model failed", model=m.id)
-
                     row.update(stage="error", detail=f"{type(e).__name__}: {e}"[:200])
-
                     row["full"] = f"{type(e).__name__}: {e}"
-
                     row["elapsed_s"] = round(time.perf_counter() - row["t0"], 1)
-
                     summary.append(row)
-
                 finally:
                     try:
                         await client.ensure_unloaded(m.id)
-
                     except Exception as exc:
                         log_best_effort("best-effort operation failed", exc)
-
                 # Fail-closed boundary: the next model must never inherit a
-
                 # dirty host (two models sharing the GPU invalidates speeds).
-
                 try:
                     await assert_unloaded(client, purpose=f"auto:{m.id}")
-
                 except UnloadNotClean as e:
                     logger.error("Host not clean, stopping pipeline", model=m.id)
-
                     console.print(f"[red]Stopping pipeline, host not clean:[/red] {e}")
-
                     summary.append(
                         {
                             "model": "pipeline",
@@ -4543,95 +3491,60 @@ def auto(
                             "elapsed_s": 0.0,
                         }
                     )
-
                     host_dirty_stop = True
-
                     break
-
             table = Table(title="Auto pipeline summary")
-
             table.add_column("Model", style="cyan")
-
             table.add_column("Stage", style="yellow")
-
             table.add_column("Detail", style="dim")
-
             table.add_column("Elapsed", justify="right")
-
             for row in summary:
                 elapsed = f"{row.get('elapsed_s', 0):.0f}s"
-
                 table.add_row(row["model"], row["stage"], row["detail"], elapsed)
-
             console.print(table)
-
             out_dir = Path(output)
-
             out_dir.mkdir(parents=True, exist_ok=True)
-
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-
             total_elapsed = round(time.perf_counter() - pipeline_t0, 1)
-
             summary_path = out_dir / f"auto-summary-{stamp}.md"
-
             with open(summary_path, "w", encoding="utf-8") as f:
                 f.write(f"# Auto pipeline summary ({stamp})\n\n")
-
                 f.write(f"- Profile: {profile}, style: {style}, max_context: {max_context}\n")
-
                 f.write(f"- Total elapsed: {total_elapsed:.0f}s\n\n")
-
                 f.write("| Model | Stage | Elapsed | Detail |\n| --- | --- | --- | --- |\n")
-
                 for row in summary:
                     f.write(
                         f"| {row['model']} | {row['stage']} | "
                         f"{row.get('elapsed_s', 0):.0f}s | {row['detail']} |\n"
                     )
-
                 failures = [r for r in summary if r.get("full")]
-
                 if failures:
                     f.write("\n## Failures in detail (full errors)\n\n")
-
                     for r in failures:
                         f.write(f"### {r['model']} ({r['stage']})\n\n")
-
                         f.write(f"{r['full']}\n\n")
-
             console.print(f"[green]Summary saved: {summary_path}[/green]")
-
             if host_dirty_stop:
                 console.print(
                     "[red]Pipeline stopped: host could not be cleaned. "
                     "Unload models in LM Studio (disable Keep Model in Memory) "
                     "and resume.[/red]"
                 )
-
                 sys.exit(1)
-
         except Exception as e:
             logger.exception("Auto pipeline failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             try:
                 await client.unload_all()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
             await client.close()
 
     _acquire_run_lock("auto")
-
     try:
         asyncio.run(_auto_run_models())
-
     finally:
         release_lock()
 
@@ -4661,47 +3574,31 @@ def fit(
     ),
 ):
     """Max-context ladder: escalate ctx until load refusal, per KV path (fit, no tuning)."""
-
     setup_logging()
-
     if kv not in ("gpu", "cpu", "both"):
         console.print("[red]Invalid --kv (gpu/cpu/both)[/red]")
-
         sys.exit(2)
-
     kv_modes = [True, False] if kv == "both" else [kv == "gpu"]
 
     async def _fit():
-
         client = get_client()
-
         try:
             snap = await _connect_guarded_or_abort(
                 client, "fit", wait_interval_s=wait_interval, max_waits=max_waits
             )
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             hardware = hardware_detector.detect()
-
             gpu_vram = hardware.gpus[0].vram_gb if hardware.gpus else 0.0
-
             all_models = await client.list_models()
-
             if models:
                 targets = []
-
                 for mid in models:
                     info = await client.get_model(mid)
-
                     if not info:
                         console.print(f"[yellow]Model not found, skipping: {mid}[/yellow]")
-
                         continue
-
                     targets.append(info)
-
             else:
                 targets = sorted(
                     (
@@ -4711,9 +3608,7 @@ def fit(
                     ),
                     key=lambda m: -(m.size_bytes or 0),
                 )
-
             oversized = [m for m in targets if (m.size_bytes or 0) / 1024**3 > gpu_vram > 0]
-
             if oversized:
                 console.print(
                     "[bold yellow]Reminder for models bigger than VRAM "
@@ -4722,86 +3617,56 @@ def fit(
                     "`lms load <model> --gpu max`) so the most layers land in VRAM. "
                     "KV quant and threads stay GUI-only."
                 )
-
             if dry_run:
                 console.print("[yellow]Dry run plan (big first):[/yellow]")
-
                 for m in targets:
                     size = f"{m.size_bytes / 1024**3:.2f}GB" if m.size_bytes else "N/A"
-
                     console.print(f"  {m.id} ({size}): ladder {sorted(contexts)}")
-
                 return
-
             smoke_service = BenchmarkService(client)
-
             host_info = _host_info_dict(hardware)
-
             for m in targets:
                 try:
                     console.print(f"\n[bold]=== {m.id} ===[/bold]")
-
                     model_contexts = sorted(
                         c for c in contexts if c <= (m.context_limit or 10**9)
                     ) or [2048]
-
                     result = await ctx_ladder(smoke_service, m.id, model_contexts, kv_modes)
-
                     save_fit_report(result, out_dir=str(output), host=host_info)
-
                     for path_kv, label in ((True, "KV-GPU"), (False, "KV-CPU")):
                         if path_kv not in kv_modes:
                             continue
-
                         console.print(f"  {label} ceiling: {result['ceilings'][path_kv]}")
-
                 except Exception as e:
                     logger.exception("Fit model failed", model=m.id)
-
                     console.print(f"[red]{m.id}: {type(e).__name__}: {e}[/red]")
-
                 finally:
                     try:
                         await client.ensure_unloaded(m.id)
-
                     except Exception as exc:
                         log_best_effort("best-effort operation failed", exc)
-
                 # Fail-closed boundary (see auto loop): never ladder the next
-
                 # model on a dirty host.
-
                 try:
                     await assert_unloaded(client, purpose=f"fit:{m.id}")
-
                 except UnloadNotClean as e:
                     logger.error("Host not clean, stopping fit", model=m.id)
-
                     console.print(f"[red]Stopping fit, host not clean:[/red] {e}")
-
                     sys.exit(1)
-
         except Exception as e:
             logger.exception("Fit failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             try:
                 await client.unload_all()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
             await client.close()
 
     _acquire_run_lock("fit")
-
     try:
         asyncio.run(_fit())
-
     finally:
         release_lock()
 
@@ -4829,44 +3694,27 @@ async def _ctx_quality_suites(
     for a single failed rung (records it, continues).
 
     """
-
     from lm_optimizer.services.benchmark import BenchmarkService
-
     from lm_optimizer.services.context_sweep import pick_quality_rungs
-
     from lm_optimizer.services.quality import QualityConfig, QualityEvaluator
 
     rungs = pick_quality_rungs(report, top_n)
-
     if not rungs:
         console.print("[yellow]No stable rungs for quality suites[/yellow]")
-
         return []
-
     svc = BenchmarkService(
         client, benchmark_config=_benchmark_config_obj(max(1, repetitions), 1.0, warmup_runs)
     )
-
     evaluator = QualityEvaluator(QualityConfig(minimum_score=threshold))
-
     rows: list[dict] = []
-
     table = Table(title=f"Quality suites (top-{len(rungs)} stable contexts): {model}")
-
     table.add_column("Context", justify="right")
-
     table.add_column("Gen tok/s", justify="right")
-
     table.add_column("Quality", justify="right")
-
     table.add_column("Checks", justify="right")
-
     table.add_column("VRAM GB", justify="right")
-
     table.add_column("TTFT ms", justify="right")
-
     table.add_column("Verdict")
-
     for ctx_len in rungs:
         cfg = LoadConfiguration(
             context_length=ctx_len,
@@ -4875,17 +3723,12 @@ async def _ctx_quality_suites(
             offload_kv_cache_to_gpu=kv_gpu,
             eval_batch_size=batch,
         )
-
         try:
             with console.status(f"Quality suite ctx={ctx_len}..."):
                 res = await svc.run_benchmark(model, cfg, ctx_len, style=style)
-
             scores = evaluator.evaluate_all(model, res.metrics)
-
             agg = evaluator.aggregate_quality(scores)
-
             ok = agg.overall >= threshold
-
             row = {
                 "ctx": ctx_len,
                 "tok_s": round(res.get_avg_generation_tok_s(), 1),
@@ -4895,10 +3738,8 @@ async def _ctx_quality_suites(
                 "ttft_ms": round(res.get_avg_estimated_ttft_ms(), 0),
                 "pass": bool(ok),
             }
-
         except Exception as e:
             logger.exception("Quality rung failed", ctx=ctx_len)
-
             row = {
                 "ctx": ctx_len,
                 "tok_s": 0.0,
@@ -4909,9 +3750,7 @@ async def _ctx_quality_suites(
                 "pass": False,
                 "error": f"{type(e).__name__}: {e}"[:160],
             }
-
         rows.append(row)
-
         table.add_row(
             str(row["ctx"]),
             f"{row['tok_s']:.1f}",
@@ -4921,9 +3760,7 @@ async def _ctx_quality_suites(
             f"{row['ttft_ms']:.0f}",
             "[green]PASS[/green]" if row["pass"] else "[red]FAIL[/red]",
         )
-
     console.print(table)
-
     return rows
 
 
@@ -4932,7 +3769,9 @@ def ctx(
     model: str = typer.Argument(..., help="Model ID to probe"),
     min_context: int = typer.Option(2048, "--min-context", help="Minimum context"),
     max_context: int = typer.Option(65536, "--max-context", help="Maximum context"),
-    step: int = typer.Option(1000, "--step", help="Refinement granularity (e.g. 500/1000/1024/2048)"),
+    step: int = typer.Option(
+        1000, "--step", help="Refinement granularity (e.g. 500/1000/1024/2048)"
+    ),
     factor: float = typer.Option(
         2.0, "--factor", help="Geometric growth factor (1.5 for spec-compliant bracketing)"
     ),
@@ -4990,83 +3829,57 @@ def ctx(
     ),
 ):
     """Test context capacity for ONE model with a fixed runtime configuration."""
-
     setup_logging()
-
     if step < 128 or step > 8192:
         console.print("[red]Invalid --step (use 128-8192, e.g. 500/1000/1024)[/red]")
-
         sys.exit(2)
-
     ladder = _ctx_ladder(min_context, max_context, factor=factor, round_to=round_to)
-
     if dry_run:
         console.print(
             f"[yellow]Dry run: would probe {ladder} then bisect with step {step}[/yellow]"
         )
-
         console.print(
             f"Runtime: gpu={gpu_ratio} kv={'GPU' if kv_gpu else 'CPU'} "
             f"flash={flash} batch={batch} profile={profile}"
         )
-
         return
 
     async def _ctx():
-
         client = get_client()
-
         try:
             snap = await _connect_guarded_or_abort(
                 client, "ctx", wait_interval_s=wait_interval, max_waits=max_waits
             )
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             model_info = await client.get_model(model)
-
             if not model_info:
                 console.print(f"[red]Model not found: {model}[/red]")
-
                 sys.exit(1)
-
             # Clamp to model limit.
-
             hi = min(max_context, model_info.context_limit or max_context)
-
             svc = BenchmarkService(client)
-
             # Estimate-before-load (§12): lms estimate prunes escalation;
-
             # boundary candidates are still empirically loaded via precheck.
-
             from lm_optimizer.services.host import lms_cli as _lms
 
             _use_estimate = _lms.lms_available() and not dry_run
-
             _est_cache: dict[int, dict] = {}
 
             def _precheck(ctx_len: int) -> str | None:
-
                 if not _use_estimate:
                     return None
-
                 est = _lms.estimate_for(
                     model,
                     context=ctx_len,
                     gpu=gpu_ratio if kv_gpu else "off",
                 )
-
                 _est_cache[ctx_len] = est
-
                 if est.get("returncode", 0) != 0:
                     return f"estimate refused (rc={est.get('returncode')})"
-
                 return None
 
             async def _probe(ctx_len: int) -> dict:
-
                 cfg = LoadConfiguration(
                     context_length=ctx_len,
                     gpu_ratio=gpu_ratio,
@@ -5074,69 +3887,46 @@ def ctx(
                     offload_kv_cache_to_gpu=kv_gpu,
                     eval_batch_size=batch,
                 )
-
                 toks: list[float] = []
-
                 last_err = ""
-
                 ok_count = 0
-
                 for _ in range(max(1, repetitions)):
                     ok, tok, err = await svc.smoke_test(model, cfg)
-
                     last_err = err
-
                     if ok:
                         ok_count += 1
-
                         toks.append(tok)
-
                 if ok_count == 0:
                     return {"ok": False, "tok_s": 0.0, "error": (last_err or "FAIL")[:160]}
-
                 toks_sorted = sorted(toks)
-
                 med = toks_sorted[len(toks_sorted) // 2]
-
                 return {"ok": True, "tok_s": round(med, 1), "error": ""}
 
             report = await _ctx_sweep(
                 _probe, min_context, hi, step=step, precheck=_precheck, min_tps=min_tps
             )
-
             if _est_cache:
                 console.print("[dim]lms estimates (not proof):[/dim]")
-
                 for ctx_len in sorted(_est_cache):
                     est = _est_cache[ctx_len]
-
                     console.print(
                         f"  ctx {ctx_len}: gpu={est.get('gpu_gib')}GiB "
                         f"total={est.get('total_gib')}GiB "
                         f"confidence={est.get('confidence')}"
                     )
-
             console.print(_ctx_format(report, model))
-
             console.print("")
-
             console.print(f"Maximum stable context:\n{report['maximum_stable_context']}")
-
             perf = report["performance_optimal"]
-
             bal = report["balanced_recommended"]
-
             if perf:
                 console.print(
                     f"\nPerformance-optimal context:\n{perf['ctx']} "
                     f"({perf.get('tok_s', 0):.1f} tok/s)"
                 )
-
             if bal:
                 console.print(f"\nBalanced recommended:\n{bal['ctx']}")
-
             # --- 8.6 Retrieval validation on the largest stable rung ---
-
             if retrieval and report.get("maximum_stable_context"):
                 from lm_optimizer.services.context_explorer import (
                     build_filler,
@@ -5146,22 +3936,14 @@ def ctx(
                 )
 
                 target_ctx = int(report["maximum_stable_context"])
-
                 ratios = fill_ratios(detailed=detailed_fill)
-
                 # Use the deepest fill ratio that still fits comfortably.
-
                 fill_ratio = max(r for r in ratios if r <= 0.90)
-
                 filler_tokens = max(256, int(target_ctx * fill_ratio))
-
                 filler = build_filler(filler_tokens, kind="mixed", seed=42)
-
                 needles = build_needles(filler)
-
                 if needles:
                     needle = needles[-1]
-
                     cfg = LoadConfiguration(
                         context_length=target_ctx,
                         gpu_ratio=gpu_ratio,
@@ -5169,22 +3951,17 @@ def ctx(
                         offload_kv_cache_to_gpu=kv_gpu,
                         eval_batch_size=batch,
                     )
-
                     console.print(
                         f"\n[dim]Retrieval validation @ ctx {target_ctx} "
                         f"(fill {fill_ratio:.0%}, needle at 95%)[/dim]"
                     )
-
                     ok_load, _i, _l, _ch, _ap, err = await svc._channel_load(model, cfg)
-
                     if not ok_load:
                         console.print(
                             f"[yellow]Retrieval skipped: load failed ({err[:120]})[/yellow]"
                         )
-
                     else:
                         prompt = needle.prompt + "\n\n" + needle.question
-
                         try:
                             response = await client.chat_completion(
                                 model=model,
@@ -5192,32 +3969,23 @@ def ctx(
                                 temperature=0.0,
                                 max_output_tokens=64,
                             )
-
                             text = ""
-
                             choices = response.get("choices") or []
-
                             if choices:
                                 text = choices[0].get("message", {}).get("content", "")
-
                             passed = score_retrieval(text, needle.key)
-
                             console.print(
                                 f"Retrieval: "
                                 f"{'[green]PASS[/green]' if passed else '[red]FAIL[/red]'} "
                                 f"(key {needle.key})"
                             )
-
                         except Exception as e:  # noqa: BLE001
                             console.print(f"[yellow]Retrieval failed: {e}[/yellow]")
-
                         finally:
                             try:
                                 await svc.ensure_unloaded(model)
-
                             except Exception as exc:
                                 log_best_effort("best-effort operation failed", exc)
-
             # --- Optional: refine the max context where retrieval actually passes ---
             if refine_retrieval:
                 from lm_optimizer.services.context_explorer import (
@@ -5275,20 +4043,18 @@ def ctx(
                             log_best_effort("best-effort operation failed", exc)
 
                 rr = await _refine_retrieval(
-                    _retrieval_probe, cap, min_ctx=min_context, step=step,
-                    fill_ratios=(0.1, 0.5, 0.9)
+                    _retrieval_probe,
+                    cap,
+                    min_ctx=min_context,
+                    step=step,
+                    fill_ratios=(0.1, 0.5, 0.9),
                 )
-                console.print(
-                    f"\nMax retrieval-passing context: {rr['max_retrieval_context']}"
-                )
+                console.print(f"\nMax retrieval-passing context: {rr['max_retrieval_context']}")
                 console.print(f"Failed boundary: {rr['failed_boundary']}")
-
             if quality_rungs > 0:
                 if not 0 <= warmup_runs <= 5:
                     console.print("[red]Invalid --warmup-runs (0-5)[/red]")
-
                     sys.exit(2)
-
                 await _ctx_quality_suites(
                     client,
                     model,
@@ -5303,50 +4069,34 @@ def ctx(
                     style="balanced",
                     warmup_runs=warmup_runs,
                 )
-
         except KeyboardInterrupt:
             console.print(
                 "\n[yellow]Interrupted — partial sweep results above are preserved.[/yellow]"
             )
-
             sys.exit(130)
-
         except Exception as e:
             logger.exception("ctx failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             try:
                 await assert_unloaded(client, purpose=f"ctx:{model}")
-
             except UnloadNotClean as e:
                 logger.error("Host not clean after ctx sweep", model=model)
-
                 console.print(f"[red]Done, but host not clean:[/red] {e}")
-
                 try:
                     await client.close()
-
                 except Exception as exc:
                     log_best_effort("best-effort operation failed", exc)
-
                 sys.exit(1)
-
             await client.close()
 
     _acquire_run_lock(f"ctx:{model}")
-
     try:
         asyncio.run(_ctx())
-
     except KeyboardInterrupt:
         console.print("\n[yellow]Interrupted.[/yellow]")
-
         sys.exit(130)
-
     finally:
         release_lock()
 
@@ -5390,7 +4140,6 @@ def quality_ladder(
     so the USER picks. Saves a JSON report next to the other results.
 
     """
-
     from lm_optimizer.services.quality_ladder import (
         RungOutcome,
         build_quality_ladder,
@@ -5398,86 +4147,55 @@ def quality_ladder(
     )
 
     setup_logging()
-
     resolved = _resolve_run_id(run)
-
     if resolved is None:
         # Fall back to DB prefix match.
-
         candidates = [r for r in run_repo.list_all(200) if str(r.id).startswith(run)]
-
         if len(candidates) != 1:
             console.print(f"[red]No unique run for prefix {run!r}[/red]")
-
             sys.exit(1)
-
         resolved = str(candidates[0].id)
-
     source = run_repo.get(resolved)
-
     if not source:
         console.print(f"[red]Run not found: {run}[/red]")
-
         sys.exit(1)
-
     passed_cfgs = [
         c for c in (source.configurations or []) if c.status == ConfigurationStatus.PASSED
     ]
-
     if not passed_cfgs:
         console.print("[red]Source run has no passed configs to derive a runtime from[/red]")
-
         sys.exit(1)
-
     base = max(passed_cfgs, key=lambda c: c.get_avg_generation_tok_s())
-
     max_ctx = max((c.context_length for c in source.configurations or []), default=0)
-
     if not max_ctx:
         console.print("[red]Source run has no measured contexts[/red]")
-
         sys.exit(1)
-
     explicit = None
-
     if contexts:
         try:
             explicit = [int(x.strip()) for x in contexts.split(",") if x.strip()]
-
         except ValueError:
             console.print("[red]Invalid --contexts (comma-separated integers)[/red]")
-
             sys.exit(2)
-
     model_limit = None
-
     try:
         _mi = source.model
-
         model_limit = getattr(_mi, "context_limit", None)
-
     except Exception:
         model_limit = None
-
     ladder = build_quality_ladder(
         max_ctx, min_ctx=min_ctx, step=step, model_limit=model_limit, explicit=explicit
     )
-
     if not ladder:
         console.print("[red]Empty ladder: check --contexts/--min-ctx/--step[/red]")
-
         sys.exit(2)
-
     # Max-context source evidence (already measured, below standard threshold).
-
     src_q = [
         c
         for c in (source.configurations or [])
         if c.context_length == max_ctx and c.quality_score is not None
     ]
-
     src_best = max(src_q, key=lambda c: c.quality_score.overall) if src_q else None
-
     source_outcome = (
         RungOutcome(
             context=max_ctx,
@@ -5494,48 +4212,34 @@ def quality_ladder(
         if src_best
         else None
     )
-
     console.print(f"[bold]Quality ladder for {source.model.id}[/bold]")
-
     console.print(
         f"  Base runtime: fastest passed config {str(base.id)[:8]} "
         f"({base.get_avg_generation_tok_s():.1f} tok/s @ ctx {base.context_length})"
     )
-
     console.print(f"  Max ctx (known failed): {max_ctx}")
-
     console.print(f"  Ladder: {ladder}")
-
     console.print(
         f"  Standard threshold: {threshold} | single fallback attempt: {fallback_threshold}"
     )
 
     async def _ladder():
-
         client = get_client()
-
         try:
             snap = await _connect_guarded_or_abort(client, "quality-ladder")
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             hardware = hardware_detector.detect()
-
             benchmark_service = BenchmarkService(
                 client,
                 benchmark_config=_benchmark_config_obj(repetitions),
                 style=style,
             )
-
             quality_evaluator = QualityEvaluator(QualityConfig(minimum_score=threshold))
-
             search_generator = SearchSpaceGenerator(client)
-
             optimizer = AdaptiveOptimizer(
                 client, benchmark_service, quality_evaluator, search_generator
             )
-
             new_run, _, advanced = await optimizer.prepare_run(
                 source.model,
                 hardware,
@@ -5544,45 +4248,28 @@ def quality_ladder(
                 advanced_settings={},
                 style=style,
             )
-
             new_run.stage = OptimizationStage.QUALITY_CHECK
-
             run_repo.save(new_run)
-
             console.print(f"  Ladder run: {new_run.id}")
-
             outcomes: list[RungOutcome] = []
-
             for ctx_len in ladder:
                 data = {k: v for k, v in base.config.to_dict().items()}
-
                 data["context_length"] = ctx_len
-
                 qcfg = LoadConfiguration(
                     **{k: v for k, v in data.items() if hasattr(LoadConfiguration, k)}
                 )
-
                 qcfg.context_length = ctx_len
-
                 console.print(f"\n[bold]Rung ctx={ctx_len}[/bold]")
-
                 try:
                     result = await optimizer._test_config(qcfg, ctx_len, score_context=True)
-
                 except KeyboardInterrupt:
                     optimizer.checkpoint_now(reason="interrupted-ladder")
-
                     console.print("\n[yellow]Interrupted — checkpoint saved.[/yellow]")
-
                     sys.exit(130)
-
                 if result is None:
                     outcomes.append(RungOutcome(context=ctx_len, status="failed"))
-
                     continue
-
                 qs = result.quality_score
-
                 outcomes.append(
                     RungOutcome(
                         context=ctx_len,
@@ -5595,50 +4282,33 @@ def quality_ladder(
                         config_id=str(result.id),
                     )
                 )
-
                 if result.status == ConfigurationStatus.PASSED:
                     console.print(f"[green]PASS @ ctx={ctx_len} — stopping ladder[/green]")
-
                     break
-
             return new_run, outcomes
-
         finally:
             await client.close()
 
     _acquire_run_lock(f"quality-ladder:{resolved[:8]}")
-
     try:
         try:
             new_run, outcomes = asyncio.run(_ladder())
-
         except KeyboardInterrupt:
             console.print("\n[yellow]Interrupted.[/yellow]")
-
             sys.exit(130)
-
     finally:
         release_lock()
-
     verdict = pick_options(
         outcomes, source_max_ctx=source_outcome, fallback_threshold=fallback_threshold
     )
-
     table = Table(title=f"Quality ladder: {source.model.id}")
-
     table.add_column("Option", style="cyan")
-
     table.add_column("Context", justify="right")
-
     table.add_column("Quality", justify="right")
-
     table.add_column("Checks", justify="right")
-
     table.add_column("Gen tok/s", justify="right")
-
     if verdict.max_ctx_option:
         m = verdict.max_ctx_option
-
         table.add_row(
             "A: max context",
             str(m.context),
@@ -5646,10 +4316,8 @@ def quality_ladder(
             m.checks or "—",
             f"{m.gen_tok_s:.1f}" if m.gen_tok_s else "—",
         )
-
     if verdict.quality_ok_option:
         q = verdict.quality_ok_option
-
         table.add_row(
             "B: quality OK",
             str(q.context),
@@ -5657,33 +4325,24 @@ def quality_ladder(
             q.checks or "—",
             f"{q.gen_tok_s:.1f}" if q.gen_tok_s else "—",
         )
-
     else:
         table.add_row("B: quality OK", "—", "no rung passed", "—", "—")
-
     console.print(table)
-
     console.print(
         f"\n[bold]Single fallback attempt (max ctx vs {fallback_threshold}):[/bold] "
         f"{verdict.fallback_message}"
     )
-
     from datetime import datetime as _dt
-
     from lm_optimizer.domain.models import RunStatus as _RunStatus
 
     new_run.status = _RunStatus.PARTIAL_SUCCESS if verdict.quality_ok_option else _RunStatus.FAILED
-
     new_run.completed_at = _dt.now()
-
     new_run.error = f"ladder done: {len(verdict.rungs)} rungs, " + (
         "quality OK @ " + str(verdict.quality_ok_option.context)
         if verdict.quality_ok_option
         else "no rung passed standard threshold"
     )
-
     run_repo.save(new_run)
-
     report = {
         "source_run_id": resolved,
         "ladder_run_id": str(new_run.id),
@@ -5696,19 +4355,16 @@ def quality_ladder(
         "fallback_passed": verdict.fallback_passed,
         "fallback_message": verdict.fallback_message,
     }
-
     out_path = Path("results") / f"{source.model.id.replace('/', '-')}-ladder.json"
-
     try:
-        import orjson as _orjson
+        import json as _json
 
-        out_path.write_bytes(_orjson.dumps(report, option=_orjson.OPT_INDENT_2))
-
+        out_path.write_text(
+            _json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        )
         console.print(f"\nReport saved: {out_path}")
-
     except OSError as e:
         console.print(f"[red]Cannot write report: {e}[/red]")
-
     console.print(
         "\n[dim]YOU pick: A (max context, lower quality) or B (lower context, quality OK).[/dim]"
     )
@@ -5726,112 +4382,72 @@ def resume(
     ),
 ):
     """Resume an interrupted run from its checkpoint without re-running completed work."""
-
     setup_logging()
-
     style = _require_style(style)
 
     async def _resume():
-
         client = get_client()
-
         try:
             await client.connect()
-
             from lm_optimizer.storage.run_checkpoint import load_checkpoint
 
             try:
                 ckpt = load_checkpoint(run_id)
-
             except ValueError as e:
                 console.print(f"[red]Corrupted checkpoint: {e}[/red]")
-
                 sys.exit(1)
-
             if not ckpt:
                 console.print(f"[red]No checkpoint for run {run_id}[/red]")
-
                 sys.exit(1)
-
             run = run_repo.get(run_id)
-
             if not run:
                 console.print(f"[red]Run not found: {run_id}[/red]")
-
                 sys.exit(1)
-
             _apply_resume_skips(run, skip_phases)
-
             completed = ckpt.get("completed_candidate_ids", [])
-
             console.print("[bold]Resuming optimization[/bold]")
-
             console.print(f"Completed:\n{len(completed)} configurations")
-
             hardware_detector.detect()
-
             # Granular runs must resume as granular runs: the flags were
-
             # persisted into run.advanced_settings at start.
-
             adv = AdvancedSettings(run.advanced_settings or {})
-
             benchmark_service = build_benchmark_service(client, adv, style=style)
-
             quality_evaluator = QualityEvaluator(QualityConfig(minimum_score=run.quality_threshold))
-
             search_generator = SearchSpaceGenerator(client)
-
             optimizer = AdaptiveOptimizer(
                 client, benchmark_service, quality_evaluator, search_generator
             )
-
             try:
                 resumed = await optimizer.resume_from_checkpoint(
                     run_id, revalidate=revalidate, style=style
                 )
-
             except KeyboardInterrupt:
                 optimizer.checkpoint_now(reason="interrupted-resume")
-
                 console.print("\n[yellow]Interrupted — checkpoint saved.[/yellow]")
-
                 sys.exit(130)
-
             remaining = [
                 c for c in resumed.configurations if c.status != ConfigurationStatus.PASSED
             ]
-
             console.print(
                 f"Remaining:\n{len(remaining)} non-passing / "
                 f"{len(resumed.configurations)} total tested"
             )
-
             _display_optimization_result(resumed)
-
         except SystemExit:
             raise
-
         except Exception as e:
             logger.exception("Resume failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
     _acquire_run_lock(f"resume:{run_id}")
-
     try:
         asyncio.run(_resume())
-
     except KeyboardInterrupt:
         console.print("\n[yellow]Interrupted.[/yellow]")
-
         sys.exit(130)
-
     finally:
         release_lock()
 
@@ -5849,43 +4465,29 @@ def pause(
     The run keeps run ID, checkpoint and DB state; resume with `resume`.
 
     """
-
     setup_logging()
-
     from lm_optimizer.storage.run_checkpoint import checkpoint_dir
 
     resolved = _resolve_run_id(run_id)
-
     if resolved is None:
         console.print(f"[red]No checkpoint for run prefix {run_id!r}[/red]")
-
         sys.exit(1)
-
     from datetime import datetime as _dt
-
     from pathlib import Path as _Path
-
-    import orjson
+    import json as _json
 
     flag = _Path(str(checkpoint_dir())) / f"pause_{resolved}.flag"
-
     try:
         payload = {
             "requested_at": _dt.now().isoformat(timespec="seconds"),
             "reason": "user_requested",
         }
-
-        flag.write_bytes(orjson.dumps(payload))
-
+        flag.write_bytes(_json.dumps(payload).encode("utf-8"))
     except OSError as e:
         console.print(f"[red]Cannot write pause flag: {e}[/red]")
-
         sys.exit(1)
-
     console.print(f"[yellow]Pause requested for run {resolved}[/yellow]")
-
     console.print("The running process pauses after its current operation finishes.")
-
     console.print(f"Check status with: run-status {resolved}")
 
 
@@ -5895,71 +4497,48 @@ def _apply_resume_skips(run, skip_phases: str | None) -> None:
     Exits 2 on unknown phase names. No-op when skip_phases is falsy.
 
     """
-
     # Guard against typer OptionInfo leaking in when resume() is called
-
     # directly (e.g. from optimize --resume) instead of via the CLI.
-
     if isinstance(skip_phases, typer.models.OptionInfo):
         skip_phases = getattr(skip_phases, "default", None)
-
     if not skip_phases or not isinstance(skip_phases, str):
         return
-
     from lm_optimizer.services.orchestration.optimizer import parse_phase_skips
 
     try:
         skips = sorted(parse_phase_skips(skip_phases))
-
         merged = dict(run.advanced_settings or {})
-
         merged["skip_phases"] = skips
-
         run.advanced_settings = merged
-
         params = dict(run.benchmark_params or {})
-
         params["skip_phases"] = skips
-
         run.benchmark_params = params
-
         run_repo.save(run)
-
         console.print(f"[yellow]Skipping phases for the remainder: {', '.join(skips)}[/yellow]")
-
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
-
         sys.exit(2)
 
 
 def _resolve_run_id(prefix: str) -> str | None:
     """Full run ID from exact ID or unique checkpoint-file prefix."""
-
     from pathlib import Path as _Path
-
     from lm_optimizer.storage.run_checkpoint import checkpoint_dir, load_checkpoint
 
     try:
         if load_checkpoint(prefix) is not None:
             return prefix
-
     except Exception as exc:
         log_best_effort("best-effort operation failed", exc)
-
     try:
         matches = sorted(
             _Path(str(checkpoint_dir())).glob(f"run_{prefix}*.json"), key=lambda p: p.name
         )
-
         if len(matches) == 1:
             stem = matches[0].stem
-
             return stem[4:] if stem.startswith("run_") else stem
-
     except Exception as exc:
         log_best_effort("best-effort operation failed", exc)
-
     return None
 
 
@@ -5968,87 +4547,53 @@ def run_status(
     run_id: str = typer.Argument(..., help="Run ID to inspect (prefix accepted)"),
 ):
     """Show run state: PAUSED/phase/stage/progress and whether resume is possible."""
-
     setup_logging()
-
     from lm_optimizer.storage.run_checkpoint import load_checkpoint
 
     resolved = _resolve_run_id(run_id)
-
     if resolved is None:
         console.print(f"[red]No checkpoint for run prefix {run_id!r}[/red]")
-
         sys.exit(1)
-
     run = run_repo.get(resolved)
-
     if run is None:
         console.print(f"[red]Run not found: {run_id}[/red]")
-
         sys.exit(1)
-
     ckpt = load_checkpoint(resolved) or {}
-
     pab = (run.benchmark_params or {}).get("phase_ab") or {}
-
     pause_info = pab.get("pause") or {}
-
     tested = list(run.configurations or [])
-
     table = Table(title=f"Run {resolved}")
-
     table.add_column("Field", style="cyan")
-
     table.add_column("Value", style="green")
-
     table.add_row("Status", str(run.status.value if hasattr(run.status, "value") else run.status))
-
     table.add_row("Phase", str(pab.get("phase", run.phase if hasattr(run, "phase") else "?")))
-
     table.add_row("Stage", str(run.stage.value if hasattr(run.stage, "value") else run.stage))
-
     table.add_row("Tested", str(len(tested)))
-
     if pause_info:
         table.add_row("Paused at", str(pause_info.get("paused_at", "?")))
-
         table.add_row("Pause reason", str(pause_info.get("reason", "?")))
-
         table.add_row("Resume possible", "YES (same run ID)")
-
     else:
         table.add_row("Resume possible", "YES (same run ID)" if ckpt else "unknown")
-
     console.print(table)
 
 
 @app.command()
 def checkpoints() -> dict[str, Any]:
     """List interrupt checkpoints available for resume."""
-
     setup_logging()
-
     from lm_optimizer.storage.run_checkpoint import list_checkpoints as _list
 
     rows = _list()
-
     if not rows:
         console.print("[yellow]No checkpoints found[/yellow]")
-
         return
-
     table = Table(title="Checkpoints")
-
     table.add_column("Run ID", style="cyan")
-
     table.add_column("Model", style="green")
-
     table.add_column("Stage", style="yellow")
-
     table.add_column("Completed", justify="right")
-
     table.add_column("Saved", style="dim")
-
     for r in rows:
         table.add_row(
             str(r.get("run_id", "-")),
@@ -6057,7 +4602,6 @@ def checkpoints() -> dict[str, Any]:
             str(r.get("completed", "?")),
             str(r.get("saved_at", "-")),
         )
-
     console.print(table)
 
 
@@ -6068,41 +4612,27 @@ def reconcile_runs(
     ),
 ):
     """Preview/apply reconciliation of stale `running` runs (keeps history)."""
-
     setup_logging()
-
     from lm_optimizer.services.run_reconcile import reconcile_stale_runs
 
     result = reconcile_stale_runs(dry_run=not apply)
-
     changes = result["changes"]
-
     if not changes:
         console.print("[green]No stale running runs found.[/green]")
-
         return
-
     table = Table(title=("Stale runs to interrupt" if not apply else "Stale runs interrupted"))
-
     table.add_column("Run ID", style="cyan")
-
     table.add_column("Model", style="green")
-
     table.add_column("From", style="yellow")
-
     table.add_column("To", style="magenta")
-
     for c in changes:
         table.add_row(str(c["id"]), str(c.get("model_id") or "-"), c["from"], c["to"])
-
     console.print(table)
-
     if not apply:
         console.print(
             f"[yellow]Dry run: {len(changes)} stale run(s). "
             "Re-run with --apply to mark them interrupted (history preserved).[/yellow]"
         )
-
     else:
         console.print(f"[green]Reconciled {result['changed']} stale run(s).[/green]")
 
@@ -6129,115 +4659,66 @@ def resume_menu(
     to finish every listed run one after another.
 
     """
-
     setup_logging()
-
     # Default to resumable states
-
     target_statuses = set(status) if status else {"running", "paused", "resumed", "partial_success"}
-
     runs = run_repo.list_all(limit=limit)
-
     if not runs:
         console.print("[yellow]No optimization runs found[/yellow]")
-
         return
-
     # Filter to resumable states
-
     resumable_runs = [r for r in runs if r.status.value in target_statuses]
-
     if not resumable_runs:
         console.print(f"[yellow]No runs with status in {target_statuses}[/yellow]")
-
         return
-
     if all:
         resume_all_runs(resumable_runs)
-
         return
-
     # Build display table
-
     table = Table(title="Resumable Runs (select by number)")
-
     table.add_column("#", style="cyan", justify="right")
-
     table.add_column("Run ID", style="dim")
-
     table.add_column("Model", style="green")
-
     table.add_column("Status", style="yellow")
-
     table.add_column("Profile", style="blue")
-
     table.add_column("Stage", style="magenta")
-
     table.add_column("Configs", justify="right")
-
     table.add_column("Completed", justify="right")
-
     table.add_column("Checkpoint", style="dim")
-
     table.add_column("Phase/Cursor", style="cyan")
-
     table.add_column("Last progress", style="white")
-
     table.add_column("Resume hint", style="green")
-
     table.add_column("Created", style="dim")
-
     for idx, run in enumerate(resumable_runs, 1):
         # Get checkpoint info
-
         from lm_optimizer.storage.run_checkpoint import load_checkpoint
 
         try:
             ckpt = load_checkpoint(str(run.id))
-
         except ValueError:
             ckpt = {"corrupted": True}
-
         completed = len(ckpt.get("completed_candidate_ids", [])) if ckpt else 0
-
         total = run.config_count or len(run.configurations) if run.configurations else 0
-
         pab = (ckpt or {}).get("phase_ab") or {}
-
         _ph = getattr(run, "phase", "?")
-
         _ph = _ph.value if hasattr(_ph, "value") else _ph
-
         phase = pab.get("phase") or _ph or "?"
-
         step = (pab.get("recovery_cursor") or {}).get("step", 0) or 0
-
         events = (ckpt or {}).get("event_log") or []
-
         last_progress = ""
-
         if events:
             last = events[-1] or {}
-
             last_progress = f"{last.get('message', '')} {last.get('detail', '')}".strip()[:60]
-
         if not ckpt:
             ckpt_cell = "no"
-
             hint = "no checkpoint"
-
         elif ckpt.get("corrupted"):
             ckpt_cell = "corrupt"
-
             hint = "checkpoint unreadable"
-
         else:
             ckpt_cell = f"yes {str(ckpt.get('saved_at', ''))[:16]}"
-
             hint = "safe to resume"
-
         status_badge = _status_badge(run.status.value)
-
         table.add_row(
             str(idx),
             str(run.id)[:8] + "...",
@@ -6253,13 +4734,9 @@ def resume_menu(
             hint,
             run.created_at.strftime("%Y-%m-%d %H:%M"),
         )
-
     console.print(table)
-
     console.print()
-
     # Prompt for selection
-
     try:
         choice = typer.prompt(
             "Select run number to resume (or Enter to cancel)",
@@ -6267,32 +4744,20 @@ def resume_menu(
             default=0,
             show_default=False,
         )
-
     except (typer.Abort, ValueError):
         console.print("[yellow]Cancelled[/yellow]")
-
         return
-
     if choice <= 0 or choice > len(resumable_runs):
         console.print("[red]Invalid selection[/red]")
-
         return
-
     selected = resumable_runs[choice - 1]
-
     # Confirm
-
     console.print(f"\nSelected: [bold]{selected.model.name}[/bold] (run {selected.id})")
-
     console.print(f"Status: {_status_badge(selected.status.value)} | Stage: {selected.stage}")
-
     if not typer.confirm("Resume this run?", default=True):
         console.print("[yellow]Cancelled[/yellow]")
-
         return
-
     # Run resume (reuse existing logic)
-
     _run_resume(str(selected.id), revalidate=False, style="balanced")
 
 
@@ -6304,175 +4769,115 @@ def resume_all_runs(runs: list) -> dict:
     the batch. Returns {"resumed": [...ids], "failed": {id: error}}.
 
     """
-
     result: dict = {"resumed": [], "failed": {}}
-
     if not runs:
         console.print("[yellow]Nothing to resume[/yellow]")
-
         return result
-
     console.print(f"[bold]About to resume {len(runs)} run(s), one after another.[/bold]")
-
     try:
         go = typer.confirm("Resume all?", default=True)
-
     except (typer.Abort, ValueError):
         console.print("[yellow]Cancelled[/yellow]")
-
         return result
-
     if not go:
         console.print("[yellow]Cancelled[/yellow]")
-
         return result
-
     for run in runs:
         rid = str(run.id)
-
         try:
             console.print(f"\n[bold]=== {run.model.name or run.model.id} ({rid[:8]}...) ===[/bold]")
-
             _run_resume(rid, revalidate=False, style="balanced")
-
             result["resumed"].append(rid)
-
         except SystemExit as e:
             # _run_resume exits nonzero on failure; keep going with the rest.
-
             if getattr(e, "code", 1) in (0, None):
                 result["resumed"].append(rid)
-
             else:
                 result["failed"][rid] = f"exit {e.code}"
-
         except Exception as e:
             result["failed"][rid] = f"{type(e).__name__}: {e}"[:200]
-
     console.print(
         f"\n[bold]Resume-all done: {len(result['resumed'])} resumed, "
         f"{len(result['failed'])} failed[/bold]"
     )
-
     for rid, err in result["failed"].items():
         console.print(f"  [red]{rid[:8]}...: {err}[/red]")
-
     return result
 
 
 def _run_resume(run_id: str, revalidate: bool, style: str, skip_phases: str | None = None):
     """Internal: run the resume logic."""
-
     style = _require_style(style)
 
     async def _resume():
-
         client = get_client()
-
         try:
             await client.connect()
-
             from lm_optimizer.storage.run_checkpoint import load_checkpoint
 
             try:
                 ckpt = load_checkpoint(run_id)
-
             except ValueError as e:
                 console.print(f"[red]Corrupted checkpoint: {e}[/red]")
-
                 sys.exit(1)
-
             if not ckpt:
                 console.print(f"[red]No checkpoint for run {run_id}[/red]")
-
                 sys.exit(1)
-
             run = run_repo.get(run_id)
-
             if not run:
                 console.print(f"[red]Run not found: {run_id}[/red]")
-
                 sys.exit(1)
-
             _apply_resume_skips(run, skip_phases)
-
             completed = ckpt.get("completed_candidate_ids", [])
-
             console.print("[bold]Resuming optimization[/bold]")
-
             console.print(f"Completed:\n{len(completed)} configurations")
-
             hardware_detector.detect()
-
             # Granular runs must resume as granular runs: the flags were
-
             # persisted into run.advanced_settings at start.
-
             adv = AdvancedSettings(run.advanced_settings or {})
-
             benchmark_service = build_benchmark_service(client, adv, style=style)
-
             quality_evaluator = QualityEvaluator(QualityConfig(minimum_score=run.quality_threshold))
-
             search_generator = SearchSpaceGenerator(client)
-
             optimizer = AdaptiveOptimizer(
                 client, benchmark_service, quality_evaluator, search_generator
             )
-
             try:
                 resumed = await optimizer.resume_from_checkpoint(
                     run_id, revalidate=revalidate, style=style
                 )
-
             except KeyboardInterrupt:
                 optimizer.checkpoint_now(reason="interrupted-resume")
-
                 console.print("\n[yellow]Interrupted — checkpoint saved.[/yellow]")
-
                 sys.exit(130)
-
             remaining = [
                 c for c in resumed.configurations if c.status != ConfigurationStatus.PASSED
             ]
-
             console.print(
                 f"Remaining:\n{len(remaining)} non-passing / "
                 f"{len(resumed.configurations)} total tested"
             )
-
             _display_optimization_result(resumed)
-
         except SystemExit:
             raise
-
         except Exception as e:
             logger.exception("Resume failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
     _acquire_run_lock(f"resume:{run_id}")
-
     try:
         asyncio.run(_resume())
-
     except KeyboardInterrupt:
         console.print("\n[yellow]Interrupted.[/yellow]")
-
         sys.exit(130)
-
     finally:
         release_lock()
 
 
 def _status_badge(status: str) -> str:
     """Return styled status badge."""
-
     badges = {
         "running": "[green]running[/green]",
         "paused": "[yellow]paused[/yellow]",
@@ -6483,7 +4888,6 @@ def _status_badge(status: str) -> str:
         "cancelled": "[dim]cancelled[/dim]",
         "interrupted": "[dim]interrupted[/dim]",
     }
-
     return badges.get(status, status)
 
 
@@ -6511,7 +4915,6 @@ def judge_models(
     The USER decides first. This provides analysis to help make informed decisions.
 
     """
-
     from lm_optimizer.services.model_judge import (
         JudgeConfig,
         JudgeBackend,
@@ -6520,45 +4923,30 @@ def judge_models(
     )
 
     setup_logging()
-
     run = run_repo.get(run_id)
-
     if not run:
         console.print(f"[red]Run not found: {run_id}[/red]")
-
         sys.exit(1)
-
     configs = run.configurations or []
-
     passed = [c for c in configs if c.status == "passed"]
-
     if not passed:
         console.print("[red]No passing configurations to evaluate[/red]")
-
         sys.exit(1)
-
     # Hardware constraints
-
     hw = hardware_detector.detect()
-
     hardware_constraints = {
         "vram_gb": vram_limit or (hw.gpu.vram_gb if hw.gpu else None),
         "ram_gb": hw.total_ram_gb,
     }
-
     # Create judge
-
     judge_config = JudgeConfig(
         backend=JudgeBackend(backend),
         model=model,
     )
-
     judge = create_judge(judge_config)
 
     # Run evaluation
-
     async def _evaluate():
-
         comparison = ModelComparison(
             run=run,
             configs=configs,
@@ -6566,94 +4954,59 @@ def judge_models(
             hardware_constraints=hardware_constraints,
             priority=priority,
         )
-
         return await judge.evaluate(comparison)
 
     try:
         verdict = asyncio.run(_evaluate())
-
     except Exception as e:
         console.print(f"[red]Judge evaluation failed: {e}[/red]")
-
         sys.exit(1)
-
     finally:
         asyncio.run(judge.close())
-
     # Display results
-
     console.print(Panel.fit(f"[bold]Model Judge Verdict[/bold] — Run: {run_id[:8]}..."))
-
     # Find recommended config
-
     rec_config = next((c for c in configs if c.id == verdict.recommended_config_id), None)
-
     if rec_config:
         avg_gen = rec_config.get_avg_generation_tok_s()
-
         avg_prompt = rec_config.get_avg_prompt_tok_s()
-
         table = Table(title="Recommended Configuration")
-
         table.add_column("Parameter", style="cyan")
-
         table.add_column("Value", style="green")
-
         table.add_row("Config ID", str(rec_config.id)[:8] + "...")
-
         table.add_row("Context", str(rec_config.context_length))
-
         table.add_row("Speed", f"{avg_gen:.1f} tok/s" if avg_gen else "N/A")
-
         table.add_row("Prompt Speed", f"{avg_prompt:.0f} tok/s" if avg_prompt else "N/A")
-
         qual = rec_config.quality_score.overall if rec_config.quality_score else None
-
         table.add_row("Quality", f"{qual:.3f}" if qual else "N/A")
-
         table.add_row(
             "VRAM", f"{rec_config.peak_vram_gb:.1f} GB" if rec_config.peak_vram_gb else "N/A"
         )
-
         table.add_row("Score", f"{rec_config.score:.3f}" if rec_config.score else "N/A")
-
         console.print(table)
-
     console.print(f"\n[bold]Reasoning:[/bold] {verdict.reasoning}")
-
     console.print(f"[bold]Confidence:[/bold] {verdict.confidence:.0%}")
-
     if verdict.pros:
         console.print("\n[bold green]Pros:[/bold green]")
-
         for pro in verdict.pros:
             console.print(f"  ✓ {pro}")
-
     if verdict.cons:
         console.print("\n[bold red]Cons / Warnings:[/bold red]")
-
         for con in verdict.cons:
             console.print(f"  ✗ {con}")
-
     if verdict.alternative_config_ids:
         console.print("\n[bold]Alternatives:[/bold]")
-
         for alt_id in verdict.alternative_config_ids:
             alt = next((c for c in configs if c.id == alt_id), None)
-
             if alt:
                 avg_gen = alt.get_avg_generation_tok_s()
-
                 qual = alt.quality_score.overall if alt.quality_score else None
-
                 aid = str(alt.id)[:8]
-
                 console.print(
                     f"  • {aid}... — {alt.context_length} ctx, {avg_gen:.1f} tok/s, Q:{qual:.3f}"
                     if avg_gen and qual
                     else f"  • {aid}..."
                 )
-
     console.print("\n[dim]Remember: YOU decide. This is just a second opinion.[/dim]")
 
 
@@ -6662,27 +5015,17 @@ def param_matrix(
     record: bool = typer.Option(False, "--record", help="Save capability snapshot to DB"),
 ) -> None:
     """Print the parameter registry matrix (control method + verification)."""
-
     setup_logging()
-
     from lm_optimizer.services.parameter_registry import matrix_rows
 
     table = Table(title="Parameter control matrix")
-
     table.add_column("Parameter", style="cyan")
-
     table.add_column("Backend", style="yellow")
-
     table.add_column("Phase", justify="center")
-
     table.add_column("Control", style="green")
-
     table.add_column("Verified", justify="center")
-
     table.add_column("Lifecycle", style="magenta")
-
     table.add_column("Optimizer", justify="center")
-
     for row in matrix_rows():
         table.add_row(
             row["name"],
@@ -6693,30 +5036,22 @@ def param_matrix(
             row["lifecycle"],
             row["optimizer"],
         )
-
     console.print(table)
-
     console.print(
         "[dim]Control: REST = native API verified live; CLI = lms flags verified; "
         "SDK/schema = known but programmatically unverified; none = not exposed.[/dim]"
     )
-
     console.print(
         "[dim]What you get from this table: which knobs the optimizer can turn "
         "itself during a run (and how), vs what stays fixed or needs manual/CLI steps.[/dim]"
     )
-
     if record:
         try:
             ver = _version_info()
-
             snap_id = capability_repo.save(None, ver["lms"], ver["backend"])
-
             console.print(f"[green]Capability snapshot #{snap_id} recorded[/green]")
-
         except Exception as e:
             console.print(f"[red]Snapshot failed: {e}[/red]")
-
             sys.exit(1)
 
 
@@ -6733,29 +5068,18 @@ def _display_benchmark_result(
     ``/v1/props``). When it is unknown the requested ``--context`` is shown as
     an explicit unverified request, never as the loaded value.
     """
-
     console.print(Panel.fit(f"[bold]Benchmark Result: {model_id}[/bold]"))
-
     cfg = result.config
-
     is_unsloth = backend == "unsloth"
-
     generation = result.generation or {}
-
     if is_unsloth:
         # Prefer what the service stored from /v1/props over a separate probe.
         if loaded_context is None:
             loaded_context = generation.get("served_context_length")
-        requested_context = generation.get(
-            "requested_context_length", result.context_length
-        )
-
+        requested_context = generation.get("requested_context_length", result.context_length)
     table = Table(title="Configuration")
-
     table.add_column("Parameter", style="cyan")
-
     table.add_column("Value", style="green")
-
     if is_unsloth:
         table.add_row(
             "Context Length",
@@ -6763,84 +5087,55 @@ def _display_benchmark_result(
             if loaded_context
             else f"unknown (requested {requested_context}, unverified)",
         )
-
         table.add_row("Requested Context", str(requested_context))
-
     else:
         table.add_row("Context Length", str(result.context_length))
-
     table.add_row(
         "GPU Ratio",
         f"{cfg.gpu_ratio:.2f} (sent via CLI lms load --gpu)" if cfg.gpu_ratio else "Auto",
     )
-
     table.add_row("Flash Attention", "Enabled" if cfg.flash_attention else "Disabled")
-
     table.add_row("KV Cache GPU", "Yes" if cfg.offload_kv_cache_to_gpu else "No")
-
     table.add_row("Eval Batch Size", str(cfg.eval_batch_size) if cfg.eval_batch_size else "Auto")
-
     table.add_row(
         "Physical Batch Size",
         str(cfg.physical_batch_size) if cfg.physical_batch_size else "Server default (512)",
     )
-
     table.add_row("Parallel", str(cfg.parallel) if cfg.parallel else "Server default (4)")
-
     table.add_row(
         "Checkpoints",
         str(cfg.context_checkpoints)
         if cfg.context_checkpoints is not None
         else "Server default (32)",
     )
-
     if result.generation:
         table.add_row("Style", str(result.generation.get("style", "balanced")))
-
     if is_unsloth:
         verification = (result.generation or {}).get("load_verification") or {}
-
-        table.add_row(
-            "Load Verification", str(verification.get("verification", "UNKNOWN"))
-        )
-
+        table.add_row("Load Verification", str(verification.get("verification", "UNKNOWN")))
     console.print(table)
-
     if is_unsloth:
         from lm_optimizer.services.host.unsloth import UNSLOTH_LOAD_NOTE
 
         console.print(f"[yellow]{UNSLOTH_LOAD_NOTE}.[/yellow]")
-
         if generation.get("context_clamped") and loaded_context:
             console.print(
                 f"[yellow]Requested context {requested_context} exceeds the "
                 f"{loaded_context} Unsloth serves; cases were sized to "
                 f"{loaded_context}.[/yellow]"
             )
-
     # Per-test metrics - TTFT is estimated when streaming not available
-
     metrics_table = Table(title="Per-Test Metrics (Est. TTFT)")
-
     metrics_table.add_column("Test", style="cyan")
-
     metrics_table.add_column("Category", style="yellow")
-
     metrics_table.add_column("Success", justify="center")
-
     metrics_table.add_column("Gen tok/s", justify="right")
-
     metrics_table.add_column("Prompt tok/s", justify="right")
-
     metrics_table.add_column("Est. TTFT (ms)", justify="right")
-
     metrics_table.add_column("Tokens", justify="right")
-
     for m in result.metrics:
         # Use estimated_ttft_ms, with fallback to ttft_ms for compat
-
         ettft = getattr(m, "estimated_ttft_ms", getattr(m, "ttft_ms", 0))
-
         metrics_table.add_row(
             m.test_name,
             m.category,
@@ -6850,103 +5145,68 @@ def _display_benchmark_result(
             f"{ettft:.0f}" if m.success else "N/A",
             f"{m.total_tokens}" if m.success else "N/A",
         )
-
     console.print(metrics_table)
-
     # Summary - quality is heuristic checks
-
     summary_table = Table(title="Summary")
-
     summary_table.add_column("Metric", style="cyan")
-
     summary_table.add_column("Value", style="green")
-
     summary_table.add_row("Avg Generation", f"{result.get_avg_generation_tok_s():.1f} tok/s")
-
     summary_table.add_row("Avg Prompt", f"{result.get_avg_prompt_tok_s():.0f} tok/s")
-
     summary_table.add_row(
         "Avg Est. TTFT", f"{result.get_avg_estimated_ttft_ms():.0f} ms (estimated, no streaming)"
     )
-
     if result.quality_score:
         qs = result.quality_score
-
         checks = (
             f"{qs.checks_passed}/{qs.checks_total} checks passed"
             if hasattr(qs, "checks_passed")
             else ""
         )
-
         summary_table.add_row(
             "Correctness / Quality", f"{qs.overall:.3f} ({checks}) - heuristic checks"
         )
-
     else:
         summary_table.add_row("Correctness / Quality", "N/A")
-
     summary_table.add_row("Stability Score", f"{result.stability_score:.3f}")
-
     summary_table.add_row(
         "Status",
         "Passed" if result.status == ConfigurationStatus.PASSED else f"Failed ({result.error})",
     )
-
     console.print(summary_table)
 
 
 def _display_compare_result(res) -> None:
     """Display A/B compare verdict (ASCII only for Windows console)."""
-
     from lm_optimizer.services.compare import CompareResult
 
     assert isinstance(res, CompareResult)
-
     console.print(Panel.fit(f"[bold]Compare Result: {res.model_id}[/bold]"))
-
     console.print(f"Tests: {', '.join(res.cases) or 'none'}")
-
     table = Table(title="A vs B")
-
     table.add_column("Metric", style="cyan")
-
     table.add_column("A", justify="right", style="green")
-
     table.add_column("B", justify="right", style="yellow")
-
     table.add_row(
         "Status",
         "OK" if res.side_a_ok else f"FAIL ({res.error_a or '?'})",
         "OK" if res.side_b_ok else f"FAIL ({res.error_b or '?'})",
     )
-
     table.add_row("Generation tok/s", f"{res.speed_a:.1f}", f"{res.speed_b:.1f}")
-
     table.add_row(
         "Correctness",
         f"{res.quality_a:.3f}" if res.quality_a is not None else "N/A",
         f"{res.quality_b:.3f}" if res.quality_b is not None else "N/A",
     )
-
     console.print(table)
-
     summary = Table(title="Verdict")
-
     summary.add_column("Metric", style="cyan")
-
     summary.add_column("Value", style="green")
-
     summary.add_row("Speed winner", str(res.speed_winner or "N/A"))
-
     summary.add_row("Quality winner", str(res.quality_winner or "N/A"))
-
     summary.add_row("Delta A-B", f"{res.delta_tok_s:.1f} tok/s")
-
     if res.speedup:
         summary.add_row("Speedup A/B", f"{res.speedup:.2f}x")
-
     summary.add_row("Verdict", res.verdict)
-
     console.print(summary)
 
 
@@ -6962,7 +5222,6 @@ def compare(
     repetitions: int = typer.Option(2, "--repetitions", "-r", help="Repetitions per test"),
 ):
     """Compare two load configs on the SAME tests (A/B verdict)."""
-
     from lm_optimizer.services.compare import (
         default_compare_cases,
         load_compare_cases_file,
@@ -6973,48 +5232,32 @@ def compare(
     setup_logging()
 
     async def _compare():
-
         client = get_client()
-
         try:
             snap = await _connect_guarded_or_abort(client, "compare")
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             if not snap.get("verified_empty") and snap.get("leftovers"):
                 console.print("[red]Stale models loaded, aborting. Unload them first.[/red]")
-
                 sys.exit(1)
-
             try:
                 cfg_a = load_config_file(config_a)
-
             except ValueError as e:
                 console.print(f"[red]Side A config error: {e}[/red]")
-
                 sys.exit(1)
-
             try:
                 cfg_b = load_config_file(config_b)
-
             except ValueError as e:
                 console.print(f"[red]Side B config error: {e}[/red]")
-
                 sys.exit(1)
-
             if tests is not None:
                 try:
                     cases = load_compare_cases_file(tests)
-
                 except ValueError as e:
                     console.print(f"[red]Tests file error: {e}[/red]")
-
                     sys.exit(1)
-
             else:
                 cases = default_compare_cases()
-
             with console.status("Running A/B comparison..."):
                 res = await run_ab_compare(
                     client,
@@ -7025,22 +5268,15 @@ def compare(
                     repetitions=repetitions,
                     context_length=context,
                 )
-
             _display_compare_result(res)
-
             if not res.side_a_ok and not res.side_b_ok:
                 sys.exit(1)
-
         except SystemExit:
             raise
-
         except Exception as e:
             logger.exception("Compare failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -7055,55 +5291,37 @@ def sample_sweep(
     repetitions: int = typer.Option(1, "--repetitions", "-r", help="Repetitions per test"),
 ):
     """Sweep generation sampling (precision/chat/creative) with quality re-validation."""
-
     from lm_optimizer.services.compare import load_config_file
-
     from lm_optimizer.services.quality import QualityEvaluator
-
     from lm_optimizer.services.sampling_sweep import run_sampling_sweep
 
     setup_logging()
 
     async def _sweep():
-
         client = get_client()
-
         try:
             snap = await _connect_guarded_or_abort(client, "sample-sweep")
-
             for line in format_snapshot(snap):
                 console.print(f"  {line}")
-
             if not snap.get("verified_empty") and snap.get("leftovers"):
                 console.print("[red]Stale models loaded, aborting. Unload them first.[/red]")
-
                 sys.exit(1)
-
             try:
                 cfg = load_config_file(config)
-
             except ValueError as e:
                 console.print(f"[red]Config error: {e}[/red]")
-
                 sys.exit(1)
-
             try:
                 info = await client.get_model(model)
-
             except Exception:
                 info = None
-
             arch = getattr(info, "architecture", None)
-
             if info is None:
                 console.print(f"[red]Model not found: {model}[/red]")
-
                 sys.exit(1)
-
             from lm_optimizer.services.benchmark import BenchmarkService
 
             svc = BenchmarkService(client)
-
             with console.status("Running sampling sweep..."):
                 res = await run_sampling_sweep(
                     svc,
@@ -7114,23 +5332,14 @@ def sample_sweep(
                     architecture=arch,
                     repetitions=repetitions,
                 )
-
             table = Table(title=f"Sampling sweep: {model}")
-
             table.add_column("Profile")
-
             table.add_column("Temp", justify="right")
-
             table.add_column("top_p", justify="right")
-
             table.add_column("top_k", justify="right")
-
             table.add_column("tok/s", justify="right")
-
             table.add_column("Quality", justify="right")
-
             table.add_column("Status")
-
             for row in res["combos"]:
                 table.add_row(
                     row["profile"],
@@ -7141,27 +5350,18 @@ def sample_sweep(
                     str(row.get("quality")),
                     "OK" if row.get("ok") else f"FAIL ({row.get('error', '?')})",
                 )
-
             console.print(table)
-
             if res["best_profile"]:
                 console.print(f"[green]Best: {res['best_profile']}[/green]")
-
             else:
                 console.print("[red]No passing combo[/red]")
-
                 sys.exit(1)
-
         except SystemExit:
             raise
-
         except Exception as e:
             logger.exception("Sampling sweep failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -7198,7 +5398,6 @@ def ollama_export(
     loadable num_ctx ladder rung (unless --param num_ctx is given).
 
     """
-
     from lm_optimizer.backends.ollama.modelfile import (
         parse_param_assignment,
         parse_show_parameters,
@@ -7206,88 +5405,58 @@ def ollama_export(
     )
 
     setup_logging()
-
     params: dict = {}
-
     for item in param or []:
         try:
             key, value = parse_param_assignment(item)
-
         except ValueError as e:
             console.print(f"[red]Invalid --param: {e}[/red]")
-
             sys.exit(2)
-
         params[key] = value
-
     if from_show or probe_max_ctx:
         from lm_optimizer.backends.ollama.client import OLLAMA_DEFAULT_URL, OllamaClient
 
         async def _live():
-
             client = OllamaClient(base_url=base_url or OLLAMA_DEFAULT_URL)
-
             try:
                 await client.connect(echo_probe=False)
-
                 show = await client.show(model)
-
                 probed = None
-
                 if probe_max_ctx and "num_ctx" not in params:
                     probed = await _probe_max_ctx(client, model)
-
                 return show, probed
-
             finally:
                 await client.close()
 
         try:
             show, probed_ctx = asyncio.run(_live())
-
         except Exception as e:
             console.print(f"[red]Ollama query failed: {type(e).__name__} ({e})[/red]")
-
             sys.exit(1)
-
         if from_show:
             live = parse_show_parameters(show)
-
             params = {**live, **params}
-
             console.print(f"[dim]Prefilled {len(live)} live parameter(s) from /api/show[/dim]")
-
         if probed_ctx is not None:
             params["num_ctx"] = probed_ctx
-
             console.print(f"[green]Probed max working num_ctx: {probed_ctx}[/green]")
-
     try:
         text = render_modelfile(model, params)
-
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
-
         sys.exit(2)
-
     if output is not None:
         try:
             from lm_optimizer.backends.ollama.modelfile import OLLAMA_CONFIG_DIR
 
             if output.parent == Path("."):
                 OLLAMA_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-
                 output = OLLAMA_CONFIG_DIR / output.name
-
             output.write_text(text, encoding="utf-8")
-
         except OSError as e:
             console.print(f"[red]Cannot write {output}: {e}[/red]")
-
             sys.exit(1)
-
         console.print(f"[green]Modelfile written: {output}[/green]")
-
     console.print(text, highlight=False)
 
 
@@ -7297,26 +5466,18 @@ async def _probe_max_ctx(client, model: str) -> int | None:
     Rungs above the model's own context limit are skipped without probing.
 
     """
-
     from lm_optimizer.backends.ollama.modelfile import MAX_CTX_PROBE_LADDER
 
     try:
         info = await client.show(model)
-
         details = info.get("details") if isinstance(info, dict) else None
-
         model_max = None
-
         if isinstance(details, dict):
             raw_max = details.get("context_length")
-
             model_max = int(raw_max) if raw_max else None
-
     except Exception:
         model_max = None
-
     rungs = [c for c in MAX_CTX_PROBE_LADDER if model_max is None or c <= model_max]
-
     for ctx_len in rungs:
         try:
             m = await client.generate(
@@ -7324,15 +5485,11 @@ async def _probe_max_ctx(client, model: str) -> int | None:
                 "Reply with exactly: OK",
                 options={"num_ctx": ctx_len, "num_predict": 8, "temperature": 0.0},
             )
-
             if (m.text or "").strip():
                 return ctx_len
-
         except Exception as e:
             logger.debug("num_ctx probe failed", ctx=ctx_len, error=str(e)[:120])
-
             continue
-
     return None
 
 
@@ -7356,9 +5513,7 @@ def ollama_apply(
     server-side write, so interactive confirmation (or --yes) is required.
 
     """
-
     from lm_optimizer.backends.ollama.client import OLLAMA_DEFAULT_URL, OllamaClient
-
     from lm_optimizer.backends.ollama.modelfile import (
         apply_modelfile_text,
         default_tag_for,
@@ -7367,99 +5522,67 @@ def ollama_apply(
     )
 
     setup_logging()
-
     try:
         text = file.read_text(encoding="utf-8")
-
     except OSError as e:
         console.print(f"[red]Cannot read {file}: {e}[/red]")
-
         sys.exit(1)
-
     try:
         parsed = parse_modelfile(text)
-
     except ValueError as e:
         console.print(f"[red]Invalid Modelfile: {e}[/red]")
-
         sys.exit(1)
-
     tag = (as_tag or "").strip() or default_tag_for(str(parsed["from"]))
 
     async def _apply():
-
         client = OllamaClient(base_url=base_url or OLLAMA_DEFAULT_URL)
-
         try:
             try:
                 await ensure_tag_free(client, tag)
-
             except ValueError as e:
                 console.print(f"[red]{e}[/red]")
-
                 sys.exit(1)
-
             except Exception as e:
                 console.print(
                     f"[red]Cannot reach Ollama at {client.base_url}: {type(e).__name__}[/red]"
                 )
-
                 sys.exit(1)
-
             if not yes:
                 try:
                     interactive = sys.stdin.isatty()
-
                 except Exception:
                     interactive = False
-
                 if not interactive:
                     console.print(
                         "[red]Refusing without --yes on a non-interactive terminal: "
                         "creating a model is a server-side write. "
                         "Re-run with --yes to confirm.[/red]"
                     )
-
                     sys.exit(2)
-
                 if not typer.confirm(
                     f"Create new Ollama model {tag!r} from {parsed['from']!r}?",
                     default=False,
                 ):
                     console.print("[yellow]Aborted: nothing was created.[/yellow]")
-
                     sys.exit(1)
-
             try:
                 result = await apply_modelfile_text(client, text, tag)
-
             except ValueError as e:
                 console.print(f"[red]{e}[/red]")
-
                 sys.exit(1)
-
             except Exception as e:
                 console.print(f"[red]Create failed: {type(e).__name__} ({e})[/red]")
-
                 sys.exit(1)
-
             console.print(f"[green]Created {tag}[/green]")
-
             status = result.get("status") if isinstance(result, dict) else None
-
             if status:
                 console.print(f"  status: {status}")
-
         except SystemExit:
             raise
-
         except Exception as e:
             logger.exception("Ollama apply failed")
-
             console.print(f"[red]Error: {e}[/red]")
-
             sys.exit(1)
-
         finally:
             await client.close()
 
@@ -7486,62 +5609,42 @@ def ollama_probe(
     timing pair, and unload verification. Prints a step table.
 
     """
-
     from lm_optimizer.backends.ollama.client import OLLAMA_DEFAULT_URL, OllamaClient
-
     from lm_optimizer.backends.ollama.probe import probe_model
 
     setup_logging()
 
     async def _probe():
-
         client = OllamaClient(base_url=base_url or OLLAMA_DEFAULT_URL)
-
         try:
             report = await probe_model(client, model, ctx_pair=(2048, ctx))
-
             if keep_loaded:
                 report["steps"]["unload_verify"] = {"ok": True, "skipped": True}
-
             return report
-
         finally:
             await client.close()
 
     try:
         report = asyncio.run(_probe())
-
     except Exception as e:
         logger.exception("Ollama probe failed")
-
         console.print(f"[red]Error: {e}[/red]")
-
         sys.exit(1)
-
     table = Table(title=f"Ollama endpoint probe: {model}")
-
     table.add_column("Step", style="cyan")
-
     table.add_column("Result", style="green")
 
     def _add_step(name: str, step) -> None:
-
         if not isinstance(step, dict):
             table.add_row(name, str(step))
-
             return
-
         if step.get("ok"):
             detail = step.get("text") or step.get("version") or ""
-
             if "gen_tok_s" in step:
                 detail = f"{step.get('text', '')!r} {step.get('gen_tok_s')} tok/s"
-
             table.add_row(name, f"OK {detail}".strip())
-
         elif step.get("skipped"):
             table.add_row(name, "[dim]skipped[/dim]")
-
         else:
             table.add_row(name, f"[red]FAIL: {step.get('error', '?')}[/red]")
 
@@ -7549,10 +5652,8 @@ def ollama_probe(
         if name == "ctx_timings" and isinstance(step, dict):
             for ctx_len, timing in step.items():
                 _add_step(f"ctx {ctx_len}", timing)
-
         else:
             _add_step(name, step)
-
     console.print(table)
 
 
@@ -7612,35 +5713,23 @@ def deepresearch_bench(
     Results are saved to deep_research_bench/results/
 
     """
-
     from lm_optimizer.services.deepresearch import (
         DeepResearchConfig,
         format_results_summary,
         run_deepresearch_benchmark,
     )
-
     from lm_optimizer.config import config as global_config
 
     setup_logging()
-
     # Use provided base_url or fall back to config
-
     lm_studio_url = base_url or global_config.lmstudio_base_url or "http://127.0.0.1:1234"
-
     console.print("[cyan]DeepResearch Bench Evaluation[/cyan]")
-
     console.print(f"  Model: {model}")
-
     console.print(f"  LM Studio: {lm_studio_url}")
-
     console.print(f"  DR Bench Dir: {dr_bench_dir}")
-
     # API keys: explicit CLI flags win, env vars are the fallback
-
     # (avoids leaking secrets via shell history when possible).
-
     # Build config
-
     dr_config = DeepResearchConfig(
         model_name=model,
         dr_bench_dir=dr_bench_dir,
@@ -7658,54 +5747,35 @@ def deepresearch_bench(
         clean_model=clean_model,
         fact_model=fact_model,
     )
-
     try:
         success = asyncio.run(run_deepresearch_benchmark(dr_config, lm_studio_url))
-
         if success:
             console.print(format_results_summary(dr_config))
-
             console.print("[green]DeepResearch Bench evaluation completed successfully![/green]")
-
         else:
             console.print("[red]DeepResearch Bench evaluation failed![/red]")
-
             sys.exit(1)
-
     except KeyboardInterrupt:
         console.print("[yellow]Evaluation interrupted by user[/yellow]")
-
         sys.exit(1)
-
     except Exception as e:
         logger.exception("DeepResearch Bench evaluation failed")
-
         console.print(f"[red]Error: {e}[/red]")
-
         sys.exit(1)
 
 
 from lm_optimizer.cli.auto_run import auto_run
-
 from lm_optimizer.cli.host_watch import host_watch
-
 from lm_optimizer.cli.sandbox_duel import sandbox_duel
-
 from lm_optimizer.cli.blender_mcp import blender_mcp
-
 from lm_optimizer.cli.skills import skills_app
-
 from lm_optimizer.cli.update import update
 
 app.command()(auto_run)
-
 app.command(name="sandbox-duel")(sandbox_duel)
-
 app.command(name="host-watch")(host_watch)
-
 app.command(name="blender-mcp")(blender_mcp)
 app.add_typer(skills_app, name="skills")
 app.command(name="update")(update)
-
 if __name__ == "__main__":
     app()

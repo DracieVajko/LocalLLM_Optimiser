@@ -510,7 +510,7 @@ class TestPhaseTransitionCrashRecovery:
 
         def _fake_save_checkpoint(state, reason="x"):
             _rc.checkpoint_path(state.run.id).write_text(
-                __import__("orjson").dumps(ckpt_data).decode()
+                __import__("json").dumps(ckpt_data)
             )
             return _rc.checkpoint_path(state.run.id)
 

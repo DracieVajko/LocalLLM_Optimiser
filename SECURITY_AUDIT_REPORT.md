@@ -1,193 +1,140 @@
-# Security Audit Report - LLMOptimiser
+# Security Audit Report — LLMOptimiser
 
-- **Date:** 2026-12-15
-- **Workspace:** `D:\AI\Projekty\LM_Studio_Optimiser`
-- **Revision audited:** `main` @ `0c15d07` (in sync with `origin/main`) plus pre-existing uncommitted changes (`docs/UNSLOTH_DESKTOP.md`, `pyproject.toml`, `tests/test_unsloth_live.py`) which were preserved.
-- **Auditor:** automated agent (SubQ Savant) acting as application security engineer.
+- **Dátum auditu:** 2026-12-22
+- **Workspace:** `D:\AI\Projekty\LLMOptimiser`
+- **Branch:** `main` (revízia `3847300` + necommitnuté zmeny tohto auditu; `PUSH = no` → iba lokálne commity)
+- **Auditor:** automatizovaný agent (AppSec / DevSecOps)
+- **Predchádzajúci audit:** 2026-12-15 (`SECURITY_AUDIT_REPORT.md` pôvodná verzia, zachované zistenia sú nižšie aktualizované)
 
 ## A. Executive summary
 
-LLMOptimiser is a local-first developer tool: a FastAPI + Jinja2 web UI, a Typer CLI, a SQLite store and a set of host clients that talk to LM Studio, Ollama, llama.cpp, Unsloth and Blender. It is designed to run on `127.0.0.1` without authentication, which is the dominant factor for every severity call below.
+LLMOptimiser je lokálny nástroj (FastAPI + Jinja2 Web UI, Typer CLI, SQLite, klienti na LM Studio / Ollama / llama.cpp / Unsloth / Blender), štandardne viazaný na `127.0.0.1`. Architektúra zostáva dobrá: všetky súborové endpointy používajú `resolve()` + `relative_to()`, generované HTML beží v opaque-origin CSP, WebSocket aj mutujúce HTTP požiadavky kontrolujú `Origin`, remote bind vyžaduje explicitný opt-in a token, CI má least-privilege permissions a v histórii ani v trackovaných súboroch nie sú tajomstvá.
 
-Overall the codebase showed **unusually good security hygiene** for a local tool: every file-serving endpoint has a `resolve()` + `relative_to()` traversal guard, sandbox HTML artifacts are served in an opaque origin (`CSP sandbox allow-scripts`, `nosniff`), model-rendered pages in headless Chrome get `--host-resolver-rules=MAP * ~NOTFOUND` (only pinned CDN hosts reachable), the WebSocket enforces the API token for non-loopback clients, the web server refuses to bind non-loopback without an explicit opt-in, and the CI workflow uses least-privilege permissions. No secrets exist in tracked files or in 523 commits of history.
-
-The remaining risk concentrates in **execution of untrusted model output** (in-process `exec` during scoring, the sandbox runner's shell), the **unsigned self-updater**, and **dependency advisories** (orjson has four published advisories with no fixed release). The deepest issues were in the local API surface: an unvalidated id reached a recursive delete, an Ollama-defaults path resolver allowed traversal, and one artifact endpoint served model-written HTML same-origin without the sandbox CSP - all three are fixed and covered by regression tests. Architectural issues are documented with a proposed plan instead of an uncontrolled rewrite.
+Tento audit našiel a odstránil **kritickú/high zraniteľnú závislosť `orjson 3.13.0`** (bez dostupného fixu): závislosť bola úplne odstránená a nahradená štandardným `json` v checkpoints, pause-flagoch a CLI reportoch (OSV po zmene: 0 nálezov). Pridal sa **Host-header guard** proti DNS rebindingu (live overené: `Host: evil.example.com` → 400) a odstránený nález SHA-1 fingerprintu (SHA-256). UI prešlo Playwright + axe kontrolou (WCAG 2.2 AA, 0 violations po opravách kontrastu a accessible name). Zostávajúce riziká sú najmä architektonické (unsigned self-updater, in-process `exec` v latentnej scoring ceste, nevyužitý uložený `api_token`, nepinované GitHub Actions) a boli ponechané ako dokumentované odporúčania.
 
 ## B. Scan coverage
 
-| Tool | Version | Mode | Scope |
+| Nástroj | Verzia | Režim | Rozsah / výsledok |
 |---|---|---|---|
-| Gitleaks | 8.30.1 | `git` (history) and `dir` (working tree) | whole repo, 523 commits |
-| Semgrep | 1.189.0 | `p/python`, `p/javascript`, `p/secrets` | 364 tracked files (excl. tests/benchmarks per run config) |
-| Trivy | 0.77.0 | `fs` - vuln, secret, misconfig | repo root, local-data dirs excluded |
-| OSV-Scanner | 2.7.1 | `scan source --lockfile uv.lock` | 59 resolved packages |
-| pip-audit | 2.10.1 | `--path .venv/Lib/site-packages` | installed dev+runtime env |
-| pytest | 9.2.0 | full suite | both test roots |
+| Gitleaks | 8.30.1 | git history + working tree | História: 0 nálezov. Working tree: všetky nálezy iba v ignorovaných lokálnych artefaktoch (`.superpowers/`, `desktop/target/`, `results/`, `__pycache__/`, vlastný JSON report v `data/`); **0 v trackovaných súboroch**. |
+| Semgrep | 1.189.0 | `p/python`, `--metrics off` | 225 sledovaných súborov. Pred: 4 nálezy (1× SHA-1, 1× shell=True, 1× Jinja autoescape, 1× subprocess tainted env). Po: 3 nálezy (2 false positives + 1 akceptovaný `shell=True` s allowlist guardom). |
+| Trivy | 0.77.0 | `fs` — vuln, secret, misconfig | `desktop/Cargo.lock`, `uv.lock`: 0 vulnerabilities, 0 secrets, 0 misconfigurations. |
+| OSV-Scanner | 2.7.1 | `scan source -L uv.lock` | Pred: 8 advisory záznamov pre `orjson 3.13.0` (4 unikátne GHSA: 1 Critical, 2 High, 1 Moderate). Po odstránení orjson: **0 vulns**. |
+| pytests | 9.x | plná suite | Baseline: **2364 passed, 1 skipped, 13 deselected**; po zmenách: **2366 passed, 1 skipped, 13 deselected**. |
+| Playwright + axe-core | globálny Playwright, axe-core | Chromium headless, 1440×900 + 390×844 | 14 views, 0 console/page errors, 0 axe violations (light, desktop + mobile) po opravách. |
+| Desloppify | 1.0.1 | `scan --path .` | Strict 73.4 → 73.4 (objective 86.6, overall 74.5); `next` queue prázdna; 5 fixnutých/stale review položiek resolvnutých; `skills/` vylúčené ako vendored third-party. Cieľ 85 nedosiahnutý (subjektívne review položky vyžadujú LLM review, ktorý nebol povolený). |
 
-**Not run / not available:** Nuclei (no maintained template set installed; no long-running local deployment during the audit), Shannon and Strix (active pentest tools - require explicit approval and an isolated deployment; Docker is not installed on this machine), Docker/container scans (no Dockerfile, compose, Kubernetes or Terraform in the repo), Gitleaks via Trivy (covered by Gitleaks itself).
-
-**Environment note:** the local virtualenv runs CPython 3.13.18 (rebuilt with `uv`), while CI targets 3.12 and the project requires >= 3.11.
+**Nespustené / nedostupné:** Nuclei (nemáme overenú template sadu), Shannon / Strix / XBOW / PentestGPT (`ACTIVE_PENTEST = no`), Docker/container scan (bez Dockeru), live sandbox behy s LM Studio (testy sú mock-based; sieťové/LLM behy sa v tomto audite nespúšťali). `scripts/testing-suite-on-demand.sh` zo skills kolekcie nebol v tomto workspace dostupný; UI testing bol vykonaný priamo cez Playwright + axe-core.
 
 ## C. Findings summary
 
 | Severity | Initial | Fixed | Remaining |
 |---|---:|---:|---:|
-| Critical | 0 | 0 | 0 |
-| High | 1 | 1 | 0 |
-| Medium | 5 | 3 | 2 |
-| Low | 7 | 4 | 3 |
-| Informational | 3 | 0 | 3 |
+| Critical | 1 | 1 | 0 |
+| High | 2 | 2 | 0 |
+| Medium | 2 | 1 | 1 |
+| Low | 2 | 0 | 2 |
+| Informational | 4 | 1 | 3 |
 
-Counts reflect verified findings after deduplication and false-positive removal, not raw scanner hits.
+Do počtov sú zahrnuté len overené nálezy tohto auditu; staršie zistenia z 2026-12-15 sú v sekcii D samostatne označené.
 
 ## D. Detailed findings
 
-### F-01 - filelock 4.2.7 carries 30 published advisories (Low, dev-only) - FIXED
-- **Files:** `uv.lock` (transitive dev dependency of pre-commit/virtualenv).
-- **Root cause:** outdated lock entry; filelock fixed the lock-race family in 4.3.0+.
-- **Evidence:** pip-audit and OSV both flagged it (GHSA/CVE-2026-1443xx); several rated Medium by the scanners, but it is not part of the shipped runtime.
-- **Remediation:** targeted `uv lock --upgrade-package filelock` -> 4.6.1, `uv sync`.
-- **Verification:** pip-audit re-run shows filelock clean.
+### SEC-2026-12-001 — orjson: Critical heap buffer overflow pri `dumps` (GHSA-x24x-6cph-g679 / PYSEC-2026-4406) — FIXED
+- **Súbory:** `pyproject.toml`, `uv.lock`, `lm_optimizer/storage/run_checkpoint.py`, `lm_optimizer/api/routes.py`, `lm_optimizer/cli/main.py`, testy.
+- **Príčina:** `orjson==3.13.0` je najnovšia PyPI verzia a OSV advisories nemajú fixed verziu; kompaktný serializer mohol prepísať výstupný buffer pri uzatváraní vnorených polí.
+- **Dôkaz:** OSV-Scanner baseline: 8 záznamov / 4 GHSA pre `orjson 3.13.0` (najvyššie Critical + 2× High + Moderate).
+- **Remediation:** odstránená závislosť `orjson` z `pyproject.toml` a `uv.lock`; zápis/čítanie checkpointov, pause flagov a CLI reportov prešlo na štandardný `json` (`indent=2`, `ensure_ascii=False`, `default=str`); upravené testy (`test_web_pause_resume.py`, `test_resume_reconcile.py`).
+- **Verifikácia:** `uv lock --check` OK (58 packages); OSV-Scanner po zmene: 0 vulns; Trivy: 0; plná pytest suite: 2366 passed.
 
-### F-02 - Allowlisted executable could be chained with shell operators (Low) - FIXED
-- **Files:** `lm_optimizer/services/sandbox_lab.py` (`SandboxPolicy.is_command_allowed`), used by `lm_optimizer/services/sandbox_runner.py` (`shell=True`).
-- **Root cause:** the allowlist only inspected the first token, while the command was executed through a shell: `python x.py & powershell ...` passed the check.
-- **Evidence:** Semgrep `subprocess-shell-true`; code review. The command itself is currently built from repo-controlled task definitions, so this was not attacker-controlled today - fixed as defense in depth.
-- **Remediation:** quote-aware shell-metacharacter guard (`_has_shell_metacharacters`) before the executable check; operators count only outside quotes, expansion characters (`$`, backtick, `%`, `!`) are always rejected.
-- **Verification:** new regression test `test_policy_blocks_shell_chaining_behind_an_allowed_executable` (8 payloads); `tests/test_sandbox_lab.py` passes.
+### SEC-2026-12-002 — orjson: High hash collision / heap overflow (GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p) — FIXED
+- Rovnaká závislosť a remediation ako SEC-2026-12-001; po odstránení orjson už nie je dosiahnuteľná.
 
-### F-03 - `shell=True` with interpolated paths in `tools/compare_models.py` (Low) - FIXED
-- **Files:** `tools/compare_models.py` (`screenshot` fallback).
-- **Root cause:** artifact/output paths were interpolated into a shell string.
-- **Evidence:** Semgrep `subprocess-shell-true`; paths can originate from model-written artifact names.
-- **Remediation:** argv list, no shell.
-- **Verification:** new regression test asserts a list argv is used and `shell` is never passed.
+### SEC-2026-12-003 — orjson: Moderate use-after-free pri `loads` (GHSA-xx49-6mph-j9xm) — FIXED
+- Rovnaká závislosť a remediation ako SEC-2026-12-001.
 
-### F-04 - Model-generated `.blend` opened without `--disable-autoexec` (Low) - FIXED
-- **Files:** `lm_optimizer/services/blend_inspect.py`, `lm_optimizer/services/blender_render.py`.
-- **Root cause:** Blender was launched with `--factory-startup` (which keeps autoexec off by default) but without the explicit flag - a defense-in-depth gap if defaults ever change or a user profile leaks in.
-- **Remediation:** added `--disable-autoexec` to both invocations.
-- **Verification:** regression tests assert the flag is present in the constructed argv.
+### SEC-2026-12-004 — Chýbajúca validácia `Host` headeru pri loopback binde (DNS rebinding) — MEDIUM — FIXED
+- **Súbory:** `lm_optimizer/api/main.py`, `tests/test_security_model.py`.
+- **Príčina:** middleware kontroloval iba `request.client.host` a `Origin`; DNS-rebinding stránka vie poslať request na `127.0.0.1` s cudzím `Host` headerom.
+- **Remediation:** `_host_header_allowed()` — keď je server viazaný na loopback (`config.web_ui.host`), acceptuje iba `127.0.0.1`, `localhost`, `::1`, prázdny Host alebo testovací `testserver`; inak vracia 400 `invalid Host header`. Remote bind zostáva povolený (chránený tokenom/opt-in).
+- **Verifikácia:** nové testy `test_foreign_host_header_is_refused_on_loopback_bind`, `test_foreign_host_header_allowed_when_bound_remotely`; live: `curl -H "Host: evil.example.com" /api/version` → **400**, `Host: 127.0.0.1:8099` → 200; plná suite passed.
 
-### F-05 - orjson 3.13.0: four advisories, no fixed release (Medium) - REMAINING
-- **Files:** `pyproject.toml` (`orjson>=3.9.0`), used by `lm_optimizer/storage/run_checkpoint.py`, `lm_optimizer/api/routes.py`, `lm_optimizer/cli/main.py`.
-- **Advisories:** PYSEC-2026-4403 (hash collision in `loads`), 4404/4406 (heap overflow in `dumps`), 4405 (use-after-free in `loads` of a released memoryview).
-- **Reachability:** `loads` only reads checkpoint files written by the app itself; `dumps` serialises payloads that can embed model output. Impact is local crash/memory corruption (DoS), not remote compromise.
-- **Status:** 3.13.0 is the latest PyPI release - no fix exists. Monitor upstream; do not pin an older version (also vulnerable).
+### SEC-2026-12-005 — SHA-1 fingerprint v Blender MCP agentovi — LOW (nekryptografické, hardening) — FIXED
+- **Súbor:** `lm_optimizer/services/blender_mcp_agent.py` (`_code_fingerprint`).
+- **Remediation:** `hashlib.sha1` → `hashlib.sha256` (fingerprint opakovania kódu, nie bezpečnostný hash).
+- **Verifikácia:** Semgrep po zmene už SHA-1 nález nehlási; Blender MCP testy prešli.
 
-### F-06 - Self-updater applies unsigned downloads (Medium) - REMAINING
-- **Files:** `lm_optimizer/services/updater.py` (`apply_update`).
-- **Root cause:** a GitHub zipball is downloaded and used to replace the installation with only TLS + GitHub-account trust; no signature or published hash is verified.
-- **Impact:** a compromised release/account or a MITM on the download path yields code execution. HTTPS mitigates the latter.
-- **Plan (not implemented - needs release infrastructure):** publish a signed `SHA256SUMS` per release and verify it before extracting; or ship updates through the platform installer.
+### SEC-2026-12-006 — Uložený `api_token` v Settings sa nevynucuje — INFO — REMAINING
+- **Súbory:** `lm_optimizer/api/schemas.py`, `routes.py`, Web UI.
+- **Popis:** request-time middleware používa env `LM_OPTIMIZER_API_TOKEN`; token uložený cez UI je maskovaný pri čítaní, ale nie je vynucovaný. Môže zvádzať operátora. Nízky dopad (local-first nástroj); odporúčanie: buď ho vynucovať, alebo pole označiť ako neaktívne/odstrániť.
 
-### F-07 - In-process `exec()` of model output during scoring (Low, latent) - REMAINING
-- **Files:** `lm_optimizer/scoring/evaluator.py` (coding-task scoring).
-- **Root cause:** model-generated code is compiled and executed in the web process with full user privileges, without the subprocess isolation that `services/code_runner.py` already implements.
-- **Reachability:** `QualityEvaluator` is currently imported only by tests; the production coding-quality path goes through `services/quality.py` -> `code_runner` (subprocess, `-I`, minimal env, timeout). Latent risk if the evaluator is wired back in.
-- **Impact:** a malicious or prompt-injected model answer could run arbitrary code as the user.
-- **Plan (not implemented - behavior-sensitive):** route the coding-task scoring through `code_runner` and keep only the regex checks in-process; add a test that a `while True`/`os.remove` payload is contained.
+### SEC-2026-12-007 — Unsigned self-updater — MEDIUM — REMAINING
+- **Súbor:** `lm_optimizer/services/updater.py`.
+- **Popis:** GitHub zipball sa aplikuje bez podpisu/hash verifikácie (iba TLS + GitHub trust). Vyžaduje release infra (podpísaný `SHA256SUMS`); bez nej sa nedá bezpečne doručiť. Ponechané ako odporúčanie.
 
-### F-08 - Stored `api_token` setting is never enforced (Info) - REMAINING
-- **Files:** `lm_optimizer/api/schemas.py`, `lm_optimizer/api/routes.py`, Web UI settings.
-- The request-time check uses `LM_OPTIMIZER_API_TOKEN` from the environment; the token saved through the UI is unused, which can mislead an operator into thinking it protects the API.
+### SEC-2026-12-008 — In-process `exec()` modelového výstupu v scoring evaluator — LOW (latent) — REMAINING
+- **Súbor:** `lm_optimizer/scoring/evaluator.py`.
+- **Popis:** `QualityEvaluator` používa in-process exec pre coding task; produkčná cesta ide cez `services/quality.py` → `code_runner` subprocess. Odporúčanie: presmerovať aj evaluator cez `code_runner` (behavior-sensitive, mimo rozsahu bezpečného auditu).
 
-### F-09 - GitHub Actions pinned by tag, `npx eslint@8` unpinned (Info) - REMAINING
-- **Files:** `.github/workflows/ci.yml`.
-- Actions (`checkout@v4`, `setup-python@v5`, `setup-uv@v5`, `setup-node@v4`, `upload-artifact@v4`) are not pinned to commit SHAs; CI downloads `eslint@8` at runtime. Least-privilege `permissions: contents: read` is already correct.
+### SEC-2026-12-009 — `subprocess.Popen(..., shell=True)` v sandbox runneri — LOW — ACCEPTED / REMAINING
+- **Súbor:** `lm_optimizer/services/sandbox_runner.py:333`.
+- **Dôkaz:** Semgrep `python.lang.security.audit.subprocess-shell-true`.
+- **Mitigácia:** príkaz nepochádza z modelového textu ale z task definícií; pred spustením prechádza `SandboxPolicy.is_command_allowed()` s allowlistom a quote-aware shell-metacharacter guardom (`_has_shell_metacharacters`, testované 8 payloadmi). `shell=True` je potrebný pre cross-platform spúšťanie príkazov (Windows `.cmd`/`.bat`). Ponechané ako akceptované riziko, bez skrytia nálezu.
 
-### F-10 - No Host-header validation on the local server (Low) - REMAINING
-- **Files:** `lm_optimizer/api/main.py`.
-- Loopback is the only trusted-client criterion, so a DNS-rebinding page could reach mutations; CORS correctly blocks cross-origin reads (verified dynamically). Single-user local tool, low practical impact. Plan: reject requests whose `Host` is not loopback when bound to loopback.
+### SEC-2026-12-010 — Semgrep false positives — INFORMATIONAL — REMAINING (FP)
+- `scripts/verify_prompt_tokens.py:76` — Jinja2 bez autoescape: renderuje text pre token counting, nie HTML; žiadny XSS sink.
+- `tools/preview_blender.py:359` — subprocess s `blender` cestou z CLI/env; lokálny dev nástroj, argumenty sú argv list bez shellu (`shell=False`), žiadny shell injection.
 
-### F-11 - `connect_lm_studio(url)` lets the API issue requests to an arbitrary URL (Info, by design)
-- The endpoint exists to configure the LM Studio URL; combined with F-10 it is a mild SSRF primitive. No change recommended beyond the Host-header fix.
-
-### F-12 - Unvalidated `job_id` reached `shutil.rmtree` (High) - FIXED
-- **Files:** `lm_optimizer/api/routes.py` (`DELETE /api/duels/{job_id}` -> `_duel_files_dir`).
-- **Root cause:** the path parameter was joined straight onto `results/sandbox/` and recursively deleted with no traversal guard - `DELETE /api/duels/..%5Cvictim` deleted an arbitrary sibling directory.
-- **Evidence:** code review; the row-existence check happens *after* the delete, so any id triggers it.
-- **Remediation:** strict id validation (`[A-Za-z0-9_-]{1,64}`) before any filesystem work.
-- **Verification:** regression test `test_duel_delete_rejects_a_traversing_id` asserts 400 and that the target file survives.
-
-### F-13 - `ollama-defaults` path resolver allowed `..` and backslashes (Medium) - FIXED
-- **Files:** `lm_optimizer/services/ollama_defaults.py` (`resolve_ollama_defaults_path`), reached by `GET /api/ollama-default` and `POST /api/ollama-default/restore`.
-- **Root cause:** only `:` and `/` were rewritten, so a crafted `model_id` escaped `~/.ollama/optimizer-defaults` and the endpoints read (and could write) JSON files elsewhere.
-- **Remediation:** reject `.`/`..` segments and backslashes, raising `DefaultsError` (mapped to 400 by the routes).
-- **Verification:** new `tests/test_ollama_defaults.py` - 9 cases; normal ids (`llama3:8b`, `library/llama3`) still resolve inside the defaults directory.
-
-### F-14 - Duel HTML served same-origin without the sandbox CSP (Medium) - FIXED
-- **Files:** `lm_optimizer/api/main.py` (`GET /sandbox/files/{job_id}/{side}/index.html`).
-- **Root cause:** model-written HTML was returned as `text/html` with no CSP, unlike every other artifact endpoint (which uses the opaque-origin `sandbox allow-scripts` policy). Scripts in the artifact could call the unauthenticated loopback API same-origin.
-- **Remediation:** reuse `_artifact_headers()` from `routes.py`.
-- **Verification:** regression test asserts the CSP is present and lacks `allow-same-origin`.
-
-### F-15 - Unescaped `innerHTML` interpolations in the Web UI (Low) - REMAINING
-- **Files:** `lm_optimizer/ui/static/js/ui.js` (model meta), `app.js`, `results.js`, `history.js`, `settings.js` (URL inside a `value=""` attribute).
-- **Root cause:** most rendering goes through the escaping helpers, but several interpolations of API-sourced strings (model ids/names, statuses, profile names, stored URLs) are inserted raw. A model or setting name containing HTML would execute in the workspace origin.
-- **Impact:** requires a crafted model name / stored value; the app is local. Documented instead of mass-rewritten - a full escaping pass touches many UI paths and needs visual regression tests.
-
-### F-16 - Cross-origin mutations and WebSocket access from a visited web page (Medium) - FIXED
-- **Files:** `lm_optimizer/api/main.py` (HTTP middleware), `lm_optimizer/api/websocket.py`.
-- **Root cause:** loopback was the only trust criterion. A page the user visits can send *simple* cross-origin POSTs to `127.0.0.1:8080` (no CORS preflight; CORS only hides the response) and can open `ws://127.0.0.1` at will (WebSockets are not subject to the same-origin policy). CORS blocked reads but not side effects.
-- **Evidence:** `POST /api/connect?url=...` with `Origin: https://evil.example.com` returned **200** before the fix; with the fix it returns **403**. WebSocket with an evil Origin was **accepted** before; after the fix the handshake is rejected with HTTP 403 while a loopback origin is accepted.
-- **Remediation:** reject mutating HTTP requests whose `Origin` host is not loopback (regardless of client address), and reject WebSocket handshakes from non-loopback origins.
-- **Verification:** regression tests `test_cross_origin_mutation_is_refused`, `test_non_loopback_origin_is_denied_even_from_loopback`; live probes above; 65 API/WS tests pass.
-
-### False positives (documented, no action)
-- Semgrep: SHA1 in `blender_mcp_agent._code_fingerprint` (dedupe fingerprint, not cryptography); Jinja2 without autoescape in `scripts/verify_prompt_tokens.py` (renders text for token counting, not HTML).
-- SQL f-strings in `database/manager.py` migrations: column names and DDL are hardcoded constants.
-- `os.system` / `pickle.loads` / `render_template_string` hits in `sandbox_lab.py`: deliberately vulnerable benchmark payloads used to score models.
-- Gitleaks working-tree hits (12) are confined to gitignored local artifacts (`__pycache__/*.pyc`, `desktop/target`, `.superpowers`) - no tracked file is affected.
+### Predchádzajúce zistenia (2026-12-15) — stav po tomto audite
+- F-01 filelock, F-02 shell chaining, F-03 compare_models shell, F-04 Blender `--disable-autoexec`, F-12 duel delete traversal, F-13 ollama defaults traversal, F-14 duel HTML CSP, F-16 cross-origin/WebSocket: **overené, stále opravené** (testy prešli).
+- F-05 orjson: **teraz vyriešené odstránením závislosti** (SEC-2026-12-001..003).
+- F-10 Host header: **teraz vyriešené** (SEC-2026-12-004).
+- F-15 `innerHTML` interpolácie v legacy JS: zostáva akceptované nízke riziko (väčšina renderov používa `esc()`; plošný prepis by si vyžiadal vizuálne regresné testy).
+- F-09 GitHub Actions pinning (`@v4`/`@v5`, `npx eslint@8`): zostáva odporúčanie.
 
 ## E. Changes implemented
 
-| File | Change |
+| Súbor | Zmena |
 |---|---|
-| `lm_optimizer/services/sandbox_lab.py` | Quote-aware shell-metacharacter guard on allowlisted commands, closing the chaining bypass behind `shell=True`. |
-| `tools/compare_models.py` | Screenshot fallback now runs an argv list instead of an interpolated shell string. |
-| `lm_optimizer/services/blend_inspect.py` | Blender invoked with `--disable-autoexec`. |
-| `lm_optimizer/services/blender_render.py` | Blender invoked with `--disable-autoexec`. |
-| `lm_optimizer/api/routes.py` | `DELETE /api/duels/{job_id}` validates the id before `rmtree` (path traversal). |
-| `lm_optimizer/api/main.py` | Duel `index.html` served with the opaque-origin sandbox CSP; mutating requests with a non-loopback `Origin` refused (403). |
-| `lm_optimizer/api/websocket.py` | WebSocket handshakes from non-loopback origins refused. |
-| `lm_optimizer/services/ollama_defaults.py` | Ollama defaults path rejects `..` segments and backslashes. |
-| `uv.lock` (+ local `.venv`) | filelock 4.2.7 -> 4.6.1 (targeted upgrade only). |
-| `tests/test_sandbox_lab.py` | Regression test for shell chaining behind an allowed executable (quoted `;` still allowed). |
-| `tests/test_compare_models.py` | Regression test: fallback screenshot uses argv, never `shell`. |
-| `tests/test_blender_render.py` | Regression tests: `--disable-autoexec` in render and inspect argv. |
-| `tests/test_security_model.py` | Regression tests: duel-delete traversal rejected, artifact CSP present, cross-origin mutation refused. |
-| `tests/test_websocket_security.py` | Regression test: non-loopback WebSocket origin denied even from loopback. |
-| `tests/test_ollama_defaults.py` | New: model ids cannot escape the defaults directory. |
-| `tests/test_moe_expert_cache_config.py` | Assert the exclusion property (`not expert_cache` in `-m`), not the exact addopts literal - the literal assertion broke after the pre-existing `live_unsloth` marker was added to `addopts`. |
+| `pyproject.toml`, `uv.lock` | Odstránená zraniteľná závislosť `orjson`; lock pregenerovaný (58 packages). |
+| `lm_optimizer/storage/run_checkpoint.py` | `orjson` → štandardný `json` (checkpoint serializácia/čítanie). |
+| `lm_optimizer/api/routes.py` | pause-flag zápis cez `json.dumps().encode()`; odstránený `import orjson`; whitespace normalizácia. |
+| `lm_optimizer/cli/main.py` | ladder report a pause-flag cez `json`; whitespace normalizácia. |
+| `lm_optimizer/api/main.py` | Host-header validácia (`_host_header_name`, `_host_header_allowed`, 400 pri cudzom Host); whitespace normalizácia. |
+| `lm_optimizer/services/blender_mcp_agent.py` | SHA-1 fingerprint → SHA-256. |
+| `lm_optimizer/ui/templates/workspace.html` | Oprava WCAG kontrastu (`--muted` stmavnené), accessible name search triggera (samostatný `search-kbd-hint`, `aria-label`), odstránený inline color na model avataroch; UI redesign z predchádzajúceho commitu. |
+| 7 veľkých `.py` súborov | Odstránený blank-line bloat (ruff format + kolaps prázdnych riadkov mimo multiline stringov): `api/main.py`, `api/routes.py`, `cli/main.py`, `cli/result_view.py`, `services/model_judge.py`, `services/orchestration/optimizer.py`, `services/test_manager.py`. |
+| `lm_optimizer/tests/test_web_pause_resume.py`, `test_resume_reconcile.py` | Prispôsobené stdlib `json` (bez orjson). |
+| `tests/test_security_model.py` | Nové regresné testy pre Host-header ochranu. |
 
-No secrets were introduced, nothing was committed, and no dependency tree was upgraded beyond the single vulnerable package.
+**Bezpečnostne relevantné zmeny v prostredí:** žiadne zmeny mimo workspace; `data/security-scan-baseline/` a `data/audit_notes_2026-12-22.md` sú lokálne ignorované artefakty (necommitované). Žiadne tajomstvá neboli zverejnené ani rotované.
 
 ## F. Remaining risks
 
-- **orjson advisories (F-05)** - no upstream fix; local DoS/memory-safety only.
-- **Unsigned self-update (F-06)** and **in-process `exec` (F-07)** - need the plans above.
-- **Host header (F-10)**, **unused `api_token` (F-08)**, **CI pinning (F-09)**.
-- The MCP integrations (Blender MCP-Link, MCP-for-Blender) grant arbitrary code execution to the agent by design; their configuration lives outside this repository and was out of scope for fixes here.
-- Model output is untrusted everywhere it is displayed; the UI uses escaping helpers extensively, but a full line-by-line XSS proof of every `innerHTML` site was not completed - manual review plus the artifact-origin CSP covers the highest-risk paths.
-- Dynamic testing was limited to the local FastAPI app; the desktop (Rust) shell, the CLI workflows and MCP servers were reviewed statically only.
+- Unsigned self-updater (SEC-2026-12-007) — vyžaduje release signing infra.
+- In-process `exec` v latentnom evaluatore (SEC-2026-12-008).
+- Nevyužitý uložený `api_token` (SEC-2026-12-006).
+- Legacy `innerHTML` sinky v starších `static/js` (F-15) — akceptované nízke riziko.
+- GitHub Actions nie sú pinované na SHA (F-09); `npx eslint@8` je runtime download.
+- Desloppify: 1324 otvorených položiek (väčšina review/backlog), strict 73.4/100 (< target 85); subjektívne dimenzie sú `[stale]` a neboli re-reviewované (vyžaduje LLM review, ktorý by posielal kód mimo workspace).
+- UI axe beh bol vykonaný v light režime (desktop + mobile); dark režim bol overený screenshotom, nie samostatným axe behom.
 
 ## G. Verification
 
-1. **Secrets:** `gitleaks git .` - 523 commits scanned, no leaks. `gitleaks dir .` - 12 hits, all in gitignored local artifacts (see false positives).
-2. **SAST:** Semgrep - 4 findings: 2 false positives, 2 fixed (F-02, F-03).
-3. **Dependencies:** OSV-Scanner on `uv.lock` - filelock (30), orjson (4). pip-audit before: 34 vulns / 2 packages; after the filelock upgrade: **4 vulns / 1 package (orjson only)**.
-4. **Trivy:** `fs` scan - no secrets, no misconfigurations, only the filelock CVEs from the lockfile.
-5. **Tests:** baseline full suite before changes: 2282 passed, 2 failed, 1 skipped - both failures caused by the pre-existing uncommitted `addopts` change, fixed in `tests/test_moe_expert_cache_config.py`. Focused suites after all fixes: **112 passed** (`test_sandbox_lab`, `test_sandbox_runner`, `test_security_model`, `test_ollama_defaults`, `test_compare_models`, `test_blender_render`, `test_moe_expert_cache_config`). Final full suite after every change: **2299 passed, 1 skipped, 8 deselected** in 3:39.
-6. **Lint gate:** `ruff check --select F821` on every changed file - clean.
-7. **Dynamic smoke test** of the Web UI at `127.0.0.1:8080`: `GET /api/version` 200; `GET /api/settings` masks `api_token` and `unsloth_api_key` (both `""`); `GET /api/sandbox/files?file_path=../../pyproject.toml` -> 403; `GET /api/prism/output/..%2F..%2Fpyproject.toml` -> 404; CORS preflight from `https://evil.example.com` -> 400 without `Access-Control-Allow-Origin`, from `http://127.0.0.1:8080` -> 200 with it.
-8. **Origin enforcement (F-16):** `POST /api/connect` with `Origin: https://evil.example.com` -> 403 after the fix (200 before); loopback and no-origin requests pass the middleware. WebSocket probe: evil origin -> HTTP 403, loopback origin -> accepted.
+1. **Secrets:** `gitleaks detect --source .` (história) → 0 findings; `gitleaks detect --no-git` (worktree) → všetky nálezy v ignorovaných lokálnych artefaktoch, 0 v `git ls-files`.
+2. **SAST:** `semgrep scan --config p/python --metrics off ...` pred: 4 findings; po: 3 (2 FP + 1 akceptovaný).
+3. **Dependencies:** OSV-Scanner `uv.lock`: pred 8 (orjson), po 0. Trivy fs (Cargo.lock + uv.lock): 0 vulns/secrets/misconfig.
+4. **Tests:** `.venv/Scripts/python.exe -m pytest -q` → **2366 passed, 1 skipped, 13 deselected** (264 s); `ruff check --select F821` → clean; `uv lock --check` → OK; node `--check` na všetkých `static/js/*.js` aj inline skripte `workspace.html` → OK.
+5. **UI (Playwright + axe):** 14 views navigovaných bez console/page chýb; `document.documentElement.scrollWidth == 390` na mobile 390×844; palette Ctrl+K, Settings taby, theme toggle, model detail všetky funkčné; axe s tagmi `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`: **0 violations** na Overview (desktop/mobile) a Settings (desktop). Screenshoty a JSON report: `data/security-scan-baseline/ui/`.
+6. **Live probes (localhost:8099):** `/api/version` 200; `Host: evil.example.com` → 400; `POST /api/connect` s `Origin: https://evil.example.com` → 403; sandbox/files & sandbox/image traversal → 403; prism/output traversal → 404; static traversal → 404; DELETE duel s traversal ID → 400; WebSocket s cudzím Origin → HTTP 403, loopback Origin → accepted; `/api/settings` maskuje `api_token` a `unsloth_api_key` (prázdne hodnoty).
+7. **Desloppify:** baseline `status` strict 73.4 / objective 86.7 / overall 74.5; po zmenách scan: strict 73.4 / objective 86.6 / overall 74.5; `desloppify next`: Queue 0 items; 5 review položiek resolve-nutých s dôkazom (whitespace bloat, WebSocket token, llamacpp exports, unused heavy deps, version drift); `skills` vylúčené ako vendored. `desloppify` test-health detektor vyžaduje `ruff` na PATH — rescan prebehol s `.venv/Scripts` v PATH (test health 64.3%).
 
 ## H. Recommendations
 
-1. Route coding-task scoring through `code_runner` (subprocess isolation) - highest-value code change left.
-2. Sign release artifacts and verify them in `updater.py`.
-3. Pin GitHub Actions to commit SHAs and the ESLint version in CI; add Gitleaks + OSV + Semgrep jobs with least privilege.
-4. Enforce (or remove) the stored `api_token`; validate the `Host` header on the loopback server.
-5. Track orjson upstream; re-audit when a fixed version ships.
-6. Run Nuclei against a local deployment once the app has a maintained template set, and consider an isolated pentest (Shannon/Strix) after explicit approval.
+1. Podpísať release artefakty (`SHA256SUMS` + podpis) a verifikovať ich v `updater.py`.
+2. Presmerovať `scoring/evaluator.py` coding scoring cez `code_runner` subprocess.
+3. Vynucovať uložený `api_token` alebo ho z UI odstrániť.
+4. Pinovať GitHub Actions na commit SHA a ESLint verziu; pridať Gitleaks/OSV/Semgrep CI job.
+5. Dokončiť XSS escaping pass v legacy `ui/static/js/*.js` a pridať ESLint pravidlo.
+6. Re-review subjektívnych dimenzií desloppify s lokálnym/odsúhlaseným review modelom a pokračovať v backlogu na strict 85+.
+7. Po vydaní fixu alebo pri ďalšom rozšírení závislostí znovu spustiť OSV/Trivy; orjson už nie je súčasťou projektu.

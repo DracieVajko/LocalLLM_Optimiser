@@ -15,7 +15,7 @@
         --surface-3: #efede5;
         --fg: #14161a;
         --fg-2: #3c414b;
-        --muted: #6b707b;
+        --muted: #555b66;
         --meta: #2452e0;
         --border: #e3dfd4;
         --border-soft: #efede5;
@@ -902,6 +902,28 @@ body.has-compare .content { padding-bottom: 120px; }
 .nav-label {font-size: var(--text-tiny);}
 [data-theme="light"] .btn-danger {background: #dc2626;}
 
+
+.search-wrap { position: relative; display: inline-flex; }
+.search-trigger { padding-right: 60px; }
+.search-kbd-hint {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-warm);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .search-trigger { padding-right: 10px; }
+  .search-kbd-hint { display: none; }
+}
+
 /* --- LLMOptimiser workspace redesign (warm paper + ink sidebar + signal lime) --- */
 body { background: var(--bg); font-family: var(--font-body); }
 body::before {
@@ -1326,10 +1348,13 @@ tbody tr:hover { background: var(--surface-warm); }
           </button>
           <div class="crumb"><span>Workspace</span><span class="crumb-sep">/</span><strong id="crumb-current">Overview</strong></div>
           <div class="topbar-actions">
-            <button class="search-trigger" type="button" id="search-trigger" aria-label="Search runs">
-              <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-              <span>Search runs</span><kbd>Ctrl K</kbd>
-            </button>
+            <span class="search-wrap">
+              <button class="search-trigger" type="button" id="search-trigger" aria-label="Search runs" title="Search runs (Ctrl K)">
+                <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <span>Search runs</span>
+              </button>
+              <span class="search-kbd-hint" aria-hidden="true">Ctrl K</span>
+            </span>
             <button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch to dark theme" title="Toggle theme">
               <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
             </button>
@@ -1918,7 +1943,7 @@ tbody tr:hover { background: var(--surface-warm); }
     const meta = runs.length
       ? `${plural(runs.length, 'run', 'runs')} · score ${num(avg(scored, 'score'))} · decode ${num(avg(runs, 'decodeTps'))} t/s`
       : 'No runs yet';
-    return `<div class="overview-group-head"><button class="overview-group-toggle" type="button" data-action="toggle-overview-model" data-model="${esc(m.id)}" aria-expanded="${expanded}"><span class="model-avatar" style="color:${m.color}">${esc(m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(m.label)}</strong><small>${meta}</small></span>${icon('chevron', 'chev')}</button>${ratingStars('model', m.id, true)}<span class="model-count">${runs.length}</span></div>`;
+    return `<div class="overview-group-head"><button class="overview-group-toggle" type="button" data-action="toggle-overview-model" data-model="${esc(m.id)}" aria-expanded="${expanded}"><span class="model-avatar">${esc(m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(m.label)}</strong><small>${meta}</small></span>${icon('chevron', 'chev')}</button>${ratingStars('model', m.id, true)}<span class="model-count">${runs.length}</span></div>`;
   }
   function viewHead(title, eyebrow, lead, actions = '') {
     return `<div class="page-head"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1><p class="lead">${esc(lead)}</p></div><div class="page-actions">${actions}</div></div>`;
@@ -2382,7 +2407,7 @@ tbody tr:hover { background: var(--surface-warm); }
   function renderModels() {
     const cards = MODELS.map((m) => {
       const runs = state.runs.filter((r) => r.modelId === m.id && r.status !== 'failed');
-      return `<article class="panel model-card"><button class="model-card-open-btn" type="button" data-action="open-model" data-model="${esc(m.id)}"><div class="model-card-head"><span class="model-avatar" style="color:${m.color}">${esc(m.label.slice(0, 2).toUpperCase())}</span>${loadPill(m.id)}</div><h3>${esc(m.name)}</h3><p class="snapshot-note">${esc(m.params)} · ${esc(m.quant)}</p><div class="model-card-stats"><span><b>${num(avg(runs, 'decodeTps'), 1)}</b> decode t/s</span><span><b>${runs.length}</b> runs</span></div></button><div class="rating-line"><span>Your rating</span>${ratingStars('model', m.id, true)}</div><span class="model-card-open">Open detail ${icon('arrowRight')}</span></article>`;
+      return `<article class="panel model-card"><button class="model-card-open-btn" type="button" data-action="open-model" data-model="${esc(m.id)}"><div class="model-card-head"><span class="model-avatar">${esc(m.label.slice(0, 2).toUpperCase())}</span>${loadPill(m.id)}</div><h3>${esc(m.name)}</h3><p class="snapshot-note">${esc(m.params)} · ${esc(m.quant)}</p><div class="model-card-stats"><span><b>${num(avg(runs, 'decodeTps'), 1)}</b> decode t/s</span><span><b>${runs.length}</b> runs</span></div></button><div class="rating-line"><span>Your rating</span>${ratingStars('model', m.id, true)}</div><span class="model-card-open">Open detail ${icon('arrowRight')}</span></article>`;
     }).join('');
     return `<div class="view">${viewHead('Models', 'Workspace', 'Pick a model to see every generated run, min/max speeds, quality, context sizes and its best configuration.')}
       <div class="notice">${icon('info')}<span>${state.loadedModels.size ? `Loaded in the optimiser: <strong>${esc(MODELS.filter((x) => state.loadedModels.has(x.id)).map((x) => x.label).join(', '))}</strong>. Other models are available on disk.` : 'No model is currently loaded in the optimiser. Use Load on a model to mark it resident in memory.'}</span></div>

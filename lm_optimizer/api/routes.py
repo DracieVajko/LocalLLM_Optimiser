@@ -1,24 +1,16 @@
 """API routes for the optimizer."""
 
 import asyncio
-
 import json
 import re
 import sqlite3
 import threading
 import time
 from typing import Any
-
 import statistics
-
 from uuid import UUID, uuid4
-
-
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
-
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
-
-
 from lm_optimizer.api.schemas import (
     ApplyConfigRequest,
     CompareRequest,
@@ -51,7 +43,6 @@ from lm_optimizer.api.schemas import (
     JudgeHistoryItem,
     AiCompareRequest,
 )
-
 from lm_optimizer.database.repositories import (
     config_repo,
     duel_repo,
@@ -59,7 +50,6 @@ from lm_optimizer.database.repositories import (
     run_repo,
     settings_repo,
 )
-
 from lm_optimizer.domain.models import (
     ConfigurationResult,
     ConfigurationStatus,
@@ -70,15 +60,10 @@ from lm_optimizer.domain.models import (
     ProfileWeights,
     RunStatus,
 )
-
 from lm_optimizer.services.advanced_settings import AdvancedSettings
-
 from lm_optimizer.services.orchestration.optimization_workflow import build_optimizer
-
 from lm_optimizer.services.host.hardware import hardware_detector
-
 from lm_optimizer.services.joblock import JobBusyError, acquire_lock, release_lock
-
 from lm_optimizer.config import config
 from lm_optimizer.services.backend_factory import (
     PROVIDER_PROBE_TIMEOUT_S,
@@ -88,52 +73,32 @@ from lm_optimizer.services.backend_factory import (
     unload_backend_model,
 )
 from lm_optimizer.services.host.lm_studio import create_client
-
 from lm_optimizer.storage.run_checkpoint import checkpoint_dir, load_checkpoint
-
 from pathlib import Path
-
 from datetime import datetime
-
-import orjson
-
 from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer
-
 from lm_optimizer.services.best_effort import log_best_effort
-
 from lm_optimizer.api.state import registry
 
-
 router = APIRouter()
-
 #: When a status probe fails, skip the next probes for this long so the
 #: dashboard does not wait on the same dead endpoint every poll.
 _STATUS_OFFLINE_TTL_S = 15.0
 _STATUS_OFFLINE_UNTIL = 0.0
-
-
 # Current run is held in the small API RunRegistry, not raw globals.
-
-
 # In-memory A/B compare jobs (short-lived; polling via GET /compare/{id}).
-
 _compare_jobs: dict[str, dict] = {}
-
-
 # In-memory sandbox duels (files persist under results/sandbox/{job_id}/).
-
 _sandbox_jobs: dict[str, dict] = {}
 
 
 def get_lm_studio_url() -> str:
     """Get the explicit LM Studio URL from settings."""
-
     return settings_repo.get("lm_studio_url", "http://127.0.0.1:1234")
 
 
 def get_provider() -> str:
     """Resolve the active inference provider (settings override or config)."""
-
     raw = settings_repo.get("provider_override", "") or config.backend or "lm-studio"
     try:
         return normalize_provider(raw)
@@ -143,7 +108,6 @@ def get_provider() -> str:
 
 def get_backend_url(provider: str | None = None) -> str:
     """Return the base URL for the active provider."""
-
     resolved = normalize_provider(provider or get_provider())
     if resolved == "ollama":
         return settings_repo.get("ollama_url", config.ollama_base_url)
@@ -159,23 +123,17 @@ async def warm_capability_cache() -> bool:
 
     Never raises: a down backend must not prevent server startup.
     """
-
     try:
         client = await get_lm_client(echo_probe=False)
-
         try:
             return True
-
         finally:
             try:
                 await client.close()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
     except Exception as e:
         logger.warning("Startup capability warmup skipped", error=str(e)[:160])
-
         return False
 
 
@@ -186,7 +144,6 @@ async def get_lm_client(echo_probe: bool = True) -> Any:
     echo_probe=False: the LM Studio echo phase loads a real model, which takes
     far longer than the UI timeout and disturbs loaded models.
     """
-
     provider = get_provider()
     url = get_backend_url(provider)
     if provider == "lm-studio":
@@ -195,21 +152,15 @@ async def get_lm_client(echo_probe: bool = True) -> Any:
     return await create_backend_client(provider, url, echo_probe=echo_probe)
 
 
-
-
-
 def _convert_model(m: ModelIdentity) -> ModelIdentitySchema:
-
     return ModelIdentitySchema.model_validate(m)
 
 
 def _convert_hardware(h: HardwareInfo) -> HardwareInfoSchema:
-
     return HardwareInfoSchema.model_validate(h)
 
 
 def _convert_config(c: LoadConfiguration) -> LoadConfigSchema:
-
     return LoadConfigSchema.model_validate(c)
 
 
@@ -232,34 +183,25 @@ def _winner_metrics(r) -> dict:
     config. Missing => None (never a fake 0 that looks measured).
 
     """
-
     best = None
-
     configs = list(getattr(r, "configurations", []) or [])
-
     if configs:
         try:
             from lm_optimizer.services.orchestration.run_summary import final_recommendation
 
             best = final_recommendation(configs, r)
-
         except Exception:
             best = None
-
     if best is None and getattr(r, "best_config_id", None):
         try:
             best = config_repo.get(str(r.best_config_id))
-
         except Exception:
             best = None
-
     if best is None:
         try:
             best = config_repo.get_best_for_run(str(r.id))
-
         except Exception:
             best = None
-
     if best is None:
         return {
             "best_gen_tok_s": None,
@@ -267,19 +209,13 @@ def _winner_metrics(r) -> dict:
             "best_context_length": None,
             "has_validated_winner": False,
         }
-
     q = getattr(best, "quality_score", None)
-
     gen = None
-
     try:
         g = best.get_avg_generation_tok_s()
-
         gen = round(float(g), 3) if g else None
-
     except Exception:
         gen = None
-
     return {
         "best_gen_tok_s": gen,
         "best_quality": float(q.overall) if q is not None else None,
@@ -289,19 +225,13 @@ def _winner_metrics(r) -> dict:
 
 
 def _convert_run(r, config_count: int = 0, stale: bool = False) -> OptimizationRunResponse:
-
     pab = (r.benchmark_params or {}).get("phase_ab") or {}
-
     raw_id = pab.get("raw_fastest_id")
-
     try:
         raw_uuid = UUID(str(raw_id)) if raw_id else None
-
     except Exception:
         raw_uuid = None
-
     winner = _winner_metrics(r)
-
     return OptimizationRunResponse(
         id=r.id,
         model=_convert_model(r.model),
@@ -340,11 +270,8 @@ def _convert_run(r, config_count: int = 0, stale: bool = False) -> OptimizationR
 
 
 def _convert_config_result(c: ConfigurationResult) -> ConfigurationResultResponse:
-
     # Build quality dict with correctness terminology
-
     quality_dict = None
-
     if c.quality_score:
         quality_dict = {
             "overall": c.quality_score.overall,
@@ -363,7 +290,6 @@ def _convert_config_result(c: ConfigurationResult) -> ConfigurationResultRespons
             else f"{c.quality_score.checks_passed}/{c.quality_score.checks_total} checks passed",
             "label": "Correctness / Quality Score (heuristic checks)",
         }
-
     return ConfigurationResultResponse(
         id=c.id,
         run_id=c.run_id,
@@ -411,7 +337,6 @@ def _convert_config_result(c: ConfigurationResult) -> ConfigurationResultRespons
 
 
 def _convert_preset(p: dict) -> PresetSchema:
-
     return PresetSchema(
         id=UUID(p["id"]),
         model_id=p["model_id"],
@@ -428,15 +353,9 @@ def _convert_preset(p: dict) -> PresetSchema:
 
 
 # Import datetime
-
-
 # ============================================================
-
 # Hardware & LM Studio Status
-
 # ============================================================
-
-
 @router.post("/blender/detect")
 async def blender_detect(apply: bool = False) -> dict:
     """Detect Blender + MCP-Link + LM Studio for seamless 3D setup.
@@ -445,20 +364,18 @@ async def blender_detect(apply: bool = False) -> dict:
     ``~/.lmstudio/mcp.json`` automatically.
     """
     from lm_optimizer.services.blender_mcp import seamless_setup
+
     return seamless_setup(apply=apply)
 
 
 @router.get("/status", response_model=StatusResponse)
 async def get_status() -> dict[str, Any]:
     """Get system status (degrades to disconnected when LM Studio is down)."""
-
     global _STATUS_OFFLINE_UNTIL
-
     provider = get_provider()
     url = get_backend_url(provider)
 
     def _offline():
-
         return {
             "lm_studio": {
                 "connected": False,
@@ -472,40 +389,30 @@ async def get_status() -> dict[str, Any]:
     if time.monotonic() < _STATUS_OFFLINE_UNTIL:
         # A recent probe already failed; do not make the dashboard wait again.
         return _offline()
-
     try:
         client = await asyncio.wait_for(get_lm_client(echo_probe=False), timeout=3.0)
     except Exception as e:
         logger.warning("LM Studio unreachable for /status", error=str(e)[:160])
         _STATUS_OFFLINE_UNTIL = time.monotonic() + _STATUS_OFFLINE_TTL_S
         return _offline()
-
     _STATUS_OFFLINE_UNTIL = 0.0
     hardware = hardware_detector.detect()
-
     try:
         try:
             lm_connected = await asyncio.wait_for(client.health_check(), timeout=2.0)
         except Exception:
             lm_connected = False
-
         # Get currently loaded model
-
         loaded_model = None
-
         if lm_connected:
             try:
                 models = await client.list_models()
-
                 loaded_ids = await loaded_model_ids(client)
                 loaded = [m for m in models if m.id in loaded_ids]
-
                 if loaded:
                     loaded_model = _convert_model(loaded[0])
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
         return {
             "lm_studio": {
                 "connected": bool(lm_connected),
@@ -515,11 +422,9 @@ async def get_status() -> dict[str, Any]:
             },
             "hardware": _convert_hardware(hardware),
         }
-
     finally:
         try:
             await client.close()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
 
@@ -528,6 +433,7 @@ async def get_status() -> dict[str, Any]:
 async def get_version() -> dict:
     """Report the running LLMOptimiser version."""
     from lm_optimizer import __version__
+
     return {"version": __version__}
 
 
@@ -535,7 +441,9 @@ async def get_version() -> dict:
 async def check_update() -> dict:
     """Check GitHub for a newer release (best-effort, never raises)."""
     from lm_optimizer.services.updater import check_update as _check
+
     return _check().as_dict()
+
 
 @router.post("/update/apply")
 async def apply_update_endpoint(request: Request) -> dict:
@@ -561,70 +469,48 @@ async def apply_update_endpoint(request: Request) -> dict:
 @router.post("/connect")
 async def connect_lm_studio(url: str) -> dict[str, Any]:
     """Test connection to LM Studio."""
-
     try:
         client = await create_client(url, echo_probe=False)
-
         await client.close()
-
         # Update setting
-
         settings_repo.set("lm_studio_url", url)
-
         return {"success": True, "message": "Connected successfully"}
-
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 # ============================================================
-
 # Models
-
 # ============================================================
-
-
 @router.get("/models", response_model=ModelsResponse)
 async def list_models() -> dict[str, Any]:
     """List all available models from LM Studio (empty when unreachable)."""
-
     global _STATUS_OFFLINE_UNTIL
-
     if time.monotonic() < _STATUS_OFFLINE_UNTIL:
         return {"models": []}
-
     try:
         client = await asyncio.wait_for(get_lm_client(echo_probe=False), timeout=3.0)
-
     except Exception as e:
         logger.warning("LM Studio unreachable for /models", error=str(e)[:160])
         _STATUS_OFFLINE_UNTIL = time.monotonic() + _STATUS_OFFLINE_TTL_S
         return {"models": []}
-
     try:
         try:
             models = await asyncio.wait_for(client.list_models(), timeout=3.0)
-
         except Exception:
             return {"models": []}
-
         return {"models": [_convert_model(m) for m in models]}
-
     finally:
         try:
             await client.close()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
 
 
 def _is_embedding_model(m) -> bool:
     """Embedding-only models cannot be text-optimized (excluded from Optimize)."""
-
     mid = (getattr(m, "id", "") or "").lower()
-
     mt = (getattr(m, "model_type", "") or "").lower()
-
     return "embed" in mid or mt in ("embeddings", "embedding")
 
 
@@ -638,37 +524,26 @@ async def _read_inventory() -> tuple[list, str | None]:
     the dashboard can show an error state instead of a misleading 0.
 
     """
-
     client = None
     timeout_note = f"provider probe timed out after {PROVIDER_PROBE_TIMEOUT_S:g}s"
-
     try:
         client = await asyncio.wait_for(
             get_lm_client(echo_probe=False), timeout=PROVIDER_PROBE_TIMEOUT_S
         )
-
     except TimeoutError:
         return [], timeout_note
-
     except Exception as e:
         return [], f"{type(e).__name__}: {e}"[:160]
-
     try:
-        models = await asyncio.wait_for(
-            client.list_models(), timeout=PROVIDER_PROBE_TIMEOUT_S
-        )
+        models = await asyncio.wait_for(client.list_models(), timeout=PROVIDER_PROBE_TIMEOUT_S)
         return list(models), None
-
     except TimeoutError:
         return [], timeout_note
-
     except Exception as e:
         return [], f"{type(e).__name__}: {e}"[:160]
-
     finally:
         try:
             await client.close()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
 
@@ -676,33 +551,20 @@ async def _read_inventory() -> tuple[list, str | None]:
 @router.get("/stats", response_model=StatsResponse)
 async def get_stats() -> dict[str, Any]:
     """Dashboard quick-stats with documented, tested meanings."""
-
     models, inv_err = await _read_inventory()
-
     total = len(models)
-
     embedding_only = sum(1 for m in models if _is_embedding_model(m))
-
     optimized = total_runs = runs_today = 0
-
     try:
         installed = {getattr(m, "id", "") for m in models}
-
         winners = run_repo.models_with_validated_winner()
-
         # "Optimized" must mean installed models: old campaign models whose
-
         # files are gone must not inflate the dashboard above "available".
-
         optimized = len(installed & winners)
-
         total_runs = run_repo.count_all()
-
         runs_today = run_repo.count_created_on(datetime.now().strftime("%Y-%m-%d"))
-
     except Exception as e:
         logger.warning("Stats DB read failed", error=str(e)[:160])
-
     return StatsResponse(
         models_available=total - embedding_only,
         models_total=total,
@@ -719,57 +581,40 @@ async def get_stats() -> dict[str, Any]:
 @router.get("/models/{model_id}")
 async def get_model(model_id: str) -> dict[str, Any]:
     """Get model details."""
-
     try:
         client = await get_lm_client(echo_probe=False)
-
     except Exception:
         raise HTTPException(status_code=503, detail="LM Studio unreachable")
-
     try:
         model = await client.get_model(model_id)
-
         if not model:
             raise HTTPException(status_code=404, detail="Model not found")
-
         return _convert_model(model)
-
     finally:
         await client.close()
 
 
 # ============================================================
-
 # Optimization
-
 # ============================================================
-
-
 @router.post("/optimize", response_model=OptimizationRunResponse)
 async def start_optimization(
     request: OptimizationRequest, background_tasks: BackgroundTasks
 ) -> dict[str, Any]:
     """Start an optimization run."""
-
     if (
         registry.optimizer
         and registry.optimizer.state
         and not registry.optimizer.state.run.completed_at
     ):
         raise HTTPException(status_code=409, detail="Optimization already running")
-
     # Cross-process job lock (shared with the CLI): one optimizer job per
-
     # machine. PID-liveness means a stale lock never blocks forever; two
-
     # workers racing resolve to exactly one winner (atomic create).
-
     try:
         acquire_lock(f"optimize:{request.model_id}")
-
     except JobBusyError as e:
         holder = e.holder or {}
-
         raise HTTPException(
             status_code=409,
             detail=(
@@ -777,118 +622,74 @@ async def start_optimization(
                 f"(pid {holder.get('pid')}, purpose {holder.get('purpose')!r})."
             ),
         )
-
     try:
         # Validate model exists
-
         client = await get_lm_client()
-
         model = await client.get_model(request.model_id)
-
         if not model:
             await client.close()
-
             raise HTTPException(status_code=404, detail="Model not found")
-
         # Fail-closed start: never optimize onto a dirty host (two models
-
         # sharing the GPU silently invalidates speed measurements).
-
         try:
             from lm_optimizer.services.unload_guard import UnloadNotClean, assert_unloaded
 
             await assert_unloaded(client, purpose=f"optimize:{request.model_id}")
-
         except UnloadNotClean as e:
             try:
                 await client.close()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
             raise HTTPException(status_code=409, detail=str(e)[:300])
-
         # Get hardware
-
         hardware = hardware_detector.detect()
-
         # Merge top-level workload into advanced settings (canonical source).
-
         from lm_optimizer.services.workload import normalize_workload
 
         adv = request.advanced_settings.dict() if request.advanced_settings else {}
-
         adv.setdefault("workload_type", normalize_workload(request.workload_type))
-
         adv["workload_type"] = normalize_workload(adv.get("workload_type"))
-
         adv.setdefault("style", "balanced")
-
         adv.setdefault("max_tokens_scale", 1.0)
-
         adv.setdefault("min_speed", 0.0)
-
         # Top-level request fields are authoritative for the speed floor and
-
         # preset; advanced_settings defaults must not silently override them.
-
         adv["min_generation_tok_s"] = float(request.min_generation_tok_s)
-
         adv["enforce_min_generation_speed"] = bool(request.enforce_min_generation_speed)
-
         adv["run_preset"] = str(request.run_preset)
-
         # Granular modes: compose the skip set the same way the CLI does, so
-
         # the web endpoint honours --speed-only/--quality-only/... too.
-
         from lm_optimizer.services.orchestration.optimizer import compose_granular_skips
 
         if any(
             adv.get(key) for key in ("speed_only", "quality_only", "reasoning_sweep", "mtp_test")
         ):
             adv["skip_phases"] = compose_granular_skips(adv)
-
         if adv.get("reasoning_sweep"):
             adv["include_categories"] = {"reasoning"}
-
         # Scheduled artifact test: validate before any run is created so an
-
         # unknown task fails fast instead of being silently disabled.
-
         if adv.get("artifact_test_id"):
             from lm_optimizer.services.orchestration.optimizer import validate_artifact_test_id
 
             try:
                 adv["artifact_test_id"] = validate_artifact_test_id(adv["artifact_test_id"])
-
             except ValueError as e:
                 try:
                     await client.close()
-
                 except Exception as exc:
                     log_best_effort("best-effort operation failed", exc)
-
                 raise HTTPException(status_code=422, detail=str(e)[:300]) from None
-
         # Create services from one typed settings boundary. The factory keeps
-
         # CLI and API flag lists, warmup and max-token scale in sync.
-
         adv = AdvancedSettings(adv)
-
         optimizer = build_optimizer(client, adv, quality_threshold=request.quality_threshold)
-
         weights = (
             ProfileWeights(**request.custom_weights.dict()) if request.custom_weights else None
         )
-
         profile = OptimizationProfile(request.profile.value)
-
         # Prepare run + state synchronously so the response carries a real run id
-
         # (state used to appear only inside the background task -> HTTP 500).
-
         try:
             run, baseline_config, adv = await optimizer.prepare_run(
                 model,
@@ -898,22 +699,15 @@ async def start_optimization(
                 request.quality_threshold,
                 adv,
             )
-
         except Exception as e:
             try:
                 await client.close()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
             raise _internal_error("start run", e)
-
         registry.optimizer = optimizer
-
         registry.run_id = run.id
-
         # Run in background from the prepared state (never re-prepares).
-
         background_tasks.add_task(
             run_optimization_task,
             optimizer,
@@ -923,18 +717,13 @@ async def start_optimization(
             baseline_config,
             adv,
         )
-
     except Exception:
         # Start failed after the lock was claimed: never leak it.
-
         try:
             release_lock()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
-
         raise
-
     return _convert_run(run, config_count=0, stale=False)
 
 
@@ -955,44 +744,32 @@ async def run_optimization_task(
     re-prepares, so the returned run id stays the executed one.
 
     """
-
     try:
         run = await optimizer.execute(model, profile, run, baseline_config, advanced_settings)
-
         try:
             from lm_optimizer.api.websocket import broadcast_complete
 
             await broadcast_complete(run.id, {"status": run.status.value, "stage": run.stage.value})
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
-
     except asyncio.CancelledError:
         try:
             if optimizer.state is not None:
                 optimizer.checkpoint_now(reason="task-cancelled")
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
-
     except Exception as e:
         logger.error("Optimization task failed", error=str(e))
-
         try:
             if optimizer.state is not None:
                 optimizer.checkpoint_now(reason="task-failed")
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
-
     finally:
         registry.optimizer = None
-
         registry.run_id = None
-
         try:
             release_lock()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
 
@@ -1000,96 +777,69 @@ async def run_optimization_task(
 @router.post("/optimize/{run_id}/pause")
 def pause_optimization(run_id: UUID) -> dict[str, Any]:
     """Pause current optimization."""
-
     if (
         registry.optimizer
         and registry.optimizer.state
         and registry.optimizer.state.run.id == run_id
     ):
         registry.optimizer.pause()
-
         return {"success": True}
-
     raise HTTPException(status_code=404, detail="Run not found or not running")
 
 
 @router.post("/optimize/{run_id}/resume")
 def resume_optimization(run_id: UUID) -> dict[str, Any]:
     """Resume paused optimization."""
-
     if (
         registry.optimizer
         and registry.optimizer.state
         and registry.optimizer.state.run.id == run_id
     ):
         registry.optimizer.resume()
-
         return {"success": True}
-
     raise HTTPException(status_code=404, detail="Run not found or not running")
 
 
 @router.post("/runs/{run_id}/pause")
 def pause_run(run_id: UUID) -> dict[str, Any]:
     """Pause any running optimization by run ID (creates pause flag for next safe boundary)."""
-
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     status_value = run.status.value if hasattr(run.status, "value") else run.status
-
     if status_value not in ("running", "resumed"):
         raise HTTPException(status_code=409, detail=f"Run is {status_value}, not running")
-
     flag = Path(str(checkpoint_dir())) / f"pause_{run_id}.flag"
-
     try:
         payload = {
             "requested_at": datetime.now().isoformat(timespec="seconds"),
             "reason": "user_requested",
         }
-
-        flag.write_bytes(orjson.dumps(payload))
-
+        flag.write_bytes(json.dumps(payload).encode("utf-8"))
     except OSError as e:
         raise _internal_error("write pause flag", e)
-
     return {"success": True, "message": "Pause requested; will take effect at next safe boundary"}
 
 
 @router.post("/runs/{run_id}/resume")
 async def resume_run(run_id: UUID) -> dict[str, Any]:
     """Resume a paused run from its checkpoint (no re-runs)."""
-
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     status_value = run.status.value if hasattr(run.status, "value") else run.status
-
     # Finishable states: paused, partial_success, interrupted. Live runs
-
     # (running/resumed) and explicit cancels stay manual.
-
     if status_value not in ("paused", "partial_success", "interrupted"):
         raise HTTPException(status_code=409, detail=f"Run is {status_value}, not resumable")
-
     ckpt = load_checkpoint(run_id)
-
     if not ckpt:
         raise HTTPException(status_code=404, detail="No checkpoint for run")
-
     # Resume via the existing background task mechanism
-
     from fastapi import BackgroundTasks
 
     background_tasks = BackgroundTasks()
-
     await resume_run_from_checkpoint(run_id, background_tasks)
-
     return {
         "success": True,
         "run_id": str(run_id),
@@ -1100,33 +850,23 @@ async def resume_run(run_id: UUID) -> dict[str, Any]:
 @router.post("/optimize/{run_id}/cancel")
 def cancel_optimization(run_id: UUID) -> dict[str, Any]:
     """Cancel current optimization (checkpoint is written before ack)."""
-
     if (
         registry.optimizer
         and registry.optimizer.state
         and registry.optimizer.state.run.id == run_id
     ):
         registry.optimizer.checkpoint_now(reason="api-cancel")
-
         registry.optimizer.cancel()
-
         return {"success": True, "checkpoint": True}
-
     # Also allow cancelling a persisted RESUMED/RUNNING run record.
-
     run = run_repo.get(str(run_id))
-
     if run and run.status.value in ("running", "resumed", "paused"):
         run.status = RunStatus.CANCELLED
-
         from lm_optimizer.domain.models import OptimizationStage as _Stage
 
         run.stage = _Stage.CANCELLED
-
         run_repo.save(run)
-
         return {"success": True, "checkpoint": False}
-
     raise HTTPException(status_code=404, detail="Run not found or not running")
 
 
@@ -1135,16 +875,12 @@ async def resume_run_from_checkpoint(
     run_id: UUID, background_tasks: BackgroundTasks
 ) -> dict[str, Any]:
     """Resume an interrupted/cancelled run from its checkpoint (no re-runs)."""
-
     if registry.optimizer and registry.optimizer.state:
         raise HTTPException(status_code=409, detail="Another optimization is running")
-
     try:
         acquire_lock(f"resume:{run_id}")
-
     except JobBusyError as e:
         holder = e.holder or {}
-
         raise HTTPException(
             status_code=409,
             detail=(
@@ -1152,68 +888,47 @@ async def resume_run_from_checkpoint(
                 f"(pid {holder.get('pid')}, purpose {holder.get('purpose')!r})."
             ),
         )
-
     from lm_optimizer.storage.run_checkpoint import load_checkpoint
 
     try:
         try:
             ckpt = load_checkpoint(run_id)
-
         except ValueError as e:
             raise HTTPException(status_code=422, detail=f"Corrupted checkpoint: {e}")
-
         if not ckpt:
             raise HTTPException(status_code=404, detail="No checkpoint for run")
-
         run = run_repo.get(str(run_id))
-
         if not run:
             raise HTTPException(status_code=404, detail="Run not found")
-
         client = await get_lm_client()
-
         hardware_detector.detect()
-
         optimizer = build_optimizer(
             client, run.advanced_settings or {}, quality_threshold=run.quality_threshold
         )
-
         registry.optimizer = optimizer
-
         background_tasks.add_task(resume_run_task, optimizer, run_id)
-
     except Exception:
         try:
             release_lock()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
-
         raise
-
     completed = len(ckpt.get("completed_candidate_ids", []))
-
     return {"success": True, "run_id": str(run_id), "completed": completed}
 
 
 async def resume_run_task(optimizer: AdaptiveOptimizer, run_id: UUID) -> dict[str, Any]:
     """Background resume task."""
-
     try:
         await optimizer.resume_from_checkpoint(run_id)
-
     except asyncio.CancelledError:
         pass
-
     except Exception as e:
         logger.error("Resume task failed", error=str(e))
-
     finally:
         registry.optimizer = None
-
         try:
             release_lock()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
 
@@ -1221,7 +936,6 @@ async def resume_run_task(optimizer: AdaptiveOptimizer, run_id: UUID) -> dict[st
 @router.get("/checkpoints", response_model=CheckpointsResponse)
 def list_checkpoints() -> dict[str, Any]:
     """List interrupt checkpoints."""
-
     from lm_optimizer.storage.run_checkpoint import list_checkpoints as _list
 
     return {"checkpoints": _list()}
@@ -1230,7 +944,6 @@ def list_checkpoints() -> dict[str, Any]:
 @router.get("/optimize/{run_id}/progress")
 def get_optimization_progress(run_id: UUID) -> dict[str, Any]:
     """Get live optimization progress (never fakes ETA)."""
-
     from datetime import datetime as _dt
 
     if (
@@ -1239,40 +952,28 @@ def get_optimization_progress(run_id: UUID) -> dict[str, Any]:
         and registry.optimizer.state.run.id == run_id
     ):
         from lm_optimizer.services.failure_states import is_terminal_failure
-
         from lm_optimizer.services.orchestration.optimizer import _display_total
 
         state = registry.optimizer.state
-
         total = _display_total(state)
-
         tested = len(state.tested_configs)
-
         passed = sum(1 for c in state.tested_configs if c.status == ConfigurationStatus.PASSED)
-
         failed = sum(
             1
             for c in state.tested_configs
             if is_terminal_failure(c.status)
             and c.status not in (ConfigurationStatus.OOM, ConfigurationStatus.TIMEOUT)
         )
-
         oom = sum(1 for c in state.tested_configs if c.status == ConfigurationStatus.OOM)
-
         timeouts = sum(1 for c in state.tested_configs if c.status == ConfigurationStatus.TIMEOUT)
-
         current_config = None
-
         current_metrics = None
-
         if state.current_config_id:
             for c in state.tested_configs:
                 if c.id == state.current_config_id:
                     current_config = _convert_config(c.config)
-
                     if c.metrics:
                         m = c.metrics[0]
-
                         current_metrics = {
                             "generation_tok_s": m.generation_tok_s,
                             "prompt_tok_s": m.prompt_tok_s,
@@ -1280,36 +981,23 @@ def get_optimization_progress(run_id: UUID) -> dict[str, Any]:
                             "vram_gb": c.peak_vram_gb,
                             "quality": c.quality_score.overall if c.quality_score else None,
                         }
-
                     break
-
         best_score = 0.0
-
         best_config = None
-
         current_speed = 0.0
-
         vram = None
-
         ram = None
-
         if state.best_config:
             best_score = state.best_config.score
-
             best_config = _convert_config(state.best_config.config)
-
             current_speed = round(state.best_config.get_avg_generation_tok_s(), 1)
-
             vram = state.best_config.peak_vram_gb
-
             ram = state.best_config.peak_ram_gb
-
         elapsed = (
             (_dt.now() - state.started_at).total_seconds()
             if getattr(state, "started_at", None)
             else 0.0
         )
-
         return {
             "run_id": run_id,
             "stage": state.run.stage.value,
@@ -1333,14 +1021,10 @@ def get_optimization_progress(run_id: UUID) -> dict[str, Any]:
             "remaining": "adaptive / unknown",
             "events": list(getattr(state, "event_log", []))[-10:],
         }
-
     # Return saved progress (distinguish terminal states explicitly).
-
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     done_states = (
         "completed",
         "success",
@@ -1350,7 +1034,6 @@ def get_optimization_progress(run_id: UUID) -> dict[str, Any]:
         "cancelled",
         "interrupted",
     )
-
     return {
         "run_id": run_id,
         "stage": run.stage.value,
@@ -1378,33 +1061,23 @@ def get_optimization_progress(run_id: UUID) -> dict[str, Any]:
 
 
 # ============================================================
-
 # Results
-
 # ============================================================
-
-
 def _safe_convert_run(r):
     """Convert one run; unreadable rows are skipped (never kill the list)."""
-
     try:
         return _convert_run(r)
-
     except Exception as e:
         logger.warning("Skipping unreadable run row", error=str(e)[:160])
-
         return None
 
 
 def _safe_convert_config(c):
     """Convert one config; unreadable rows are skipped (never kill the list)."""
-
     try:
         return _convert_config_result(c)
-
     except Exception as e:
         logger.warning("Skipping unreadable config row", error=str(e)[:160])
-
         return None
 
 
@@ -1418,213 +1091,147 @@ def _present_config_detail(config, model_id: str) -> dict:
     and enrichment so list and detail endpoints cannot drift.
 
     """
-
     conv = _convert_config_result(config).model_dump()
-
     try:
         from lm_optimizer.services.quality import QualityEvaluator
 
         full = {m.test_name: m.output_text or "" for m in (config.metrics or [])}
-
         ev = QualityEvaluator()
-
         for m in conv.get("metrics", []):
             try:
                 name = m.get("test_name", "")
-
                 if name in full:
                     m["output_text"] = full[name]
-
                     if full[name]:
                         q = ev.evaluate(model_id, name, full[name])
-
                         m["quality_overall"] = round(q.overall, 3)
-
                         try:
                             if q.details.get("thinking_outside_json"):
                                 m["thinking_outside_json"] = True
-
                         except Exception as exc:
                             log_best_effort("best-effort operation failed", exc)
-
                 src = next((x for x in (config.metrics or []) if x.test_name == name), None)
-
                 if src is not None:
                     if getattr(src, "thinking_text", ""):
                         m["thinking_text"] = src.thinking_text
-
                     if getattr(src, "prompt", ""):
                         m["prompt"] = src.prompt
-
             except Exception:
                 continue
-
     except Exception as e:
         logger.warning("Detail enrich failed", error=str(e)[:160])
-
     return conv
 
 
 @router.get("/runs", response_model=RunsResponse)
 def list_runs(limit: int = 50, offset: int = 0, model_id: str | None = None) -> dict[str, Any]:
     """List optimization runs (corrupt rows skipped, counted)."""
-
     if model_id:
         runs = run_repo.get_by_model(model_id, limit)
-
     else:
         runs = run_repo.list_all(limit, offset)
-
     kept, skipped = [], 0
-
     for r in runs:
         try:
             n = run_repo.count_configurations(str(r.id))
-
         except Exception:
             n = 0
-
         stale = _is_stale_run(
             getattr(r, "id", None), getattr(getattr(r, "status", None), "value", "")
         )
-
         c = _safe_convert_run(r)
-
         if c is None:
             skipped += 1
-
         else:
             c.config_count = n
-
             c.stale = stale
-
             kept.append(c)
-
     return {"runs": kept, "skipped": skipped}
 
 
 @router.get("/runs/{run_id}", response_model=OptimizationRunResponse)
 def get_run(run_id: UUID) -> dict[str, Any]:
     """Get optimization run details."""
-
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     try:
         n = run_repo.count_configurations(str(run_id))
-
     except Exception:
         n = len(run.configurations or [])
-
     stale = _is_stale_run(str(run_id), getattr(getattr(run, "status", None), "value", ""))
-
     return _convert_run(run, config_count=n, stale=stale)
 
 
 @router.get("/runs/{run_id}/configurations", response_model=ConfigurationsResponse)
 def list_configurations(run_id: UUID) -> dict[str, Any]:
     """List all configurations for a run (corrupt rows skipped, counted)."""
-
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     kept, skipped = [], 0
-
     for c in run.configurations:
         conv = _safe_convert_config(c)
-
         if conv is None:
             skipped += 1
-
         else:
             kept.append(conv)
-
     return {"configurations": kept, "skipped": skipped}
 
 
 @router.get("/runs/{run_id}/configurations/{config_id}", response_model=ConfigurationResultResponse)
 def get_configuration(run_id: UUID, config_id: UUID) -> dict[str, Any]:
     """Get configuration result details (full outputs, per-test quality)."""
-
     config = config_repo.get(str(config_id))
-
     if not config or str(config.run_id) != str(run_id):
         raise HTTPException(status_code=404, detail="Configuration not found")
-
     model_id = ""
-
     try:
         run = run_repo.get(str(run_id))
-
         if run is not None and getattr(run, "model", None) is not None:
             model_id = run.model.id or ""
-
     except Exception as exc:
         log_best_effort("best-effort operation failed", exc)
-
     return _present_config_detail(config, model_id)
 
 
 @router.get("/runs/{run_id}/pareto")
 def get_pareto_frontier(run_id: UUID) -> dict[str, Any]:
     """Get Pareto frontier configurations."""
-
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     pareto = run.get_pareto_configs()
-
     kept = [c for c in (_safe_convert_config(x) for x in pareto) if c is not None]
-
     return {"configurations": kept}
 
 
 # ============================================================
-
 # Apply Configuration
-
 # ============================================================
-
-
 @router.post("/apply")
 async def apply_configuration(request: ApplyConfigRequest) -> dict[str, Any]:
     """Apply a configuration to LM Studio (one-shot load, not a saved default)."""
-
     client = await get_lm_client(echo_probe=False)
-
     try:
         try:
             model = await client.get_model(request.model_id)
-
         except Exception:
             model = None
-
         if not model:
             raise HTTPException(
                 status_code=404, detail=f"Model '{request.model_id}' not found in LM Studio"
             )
-
         result = await client.load_model(
             request.model_id, LoadConfiguration(**request.config.dict())
         )
-
         if not result.success:
             raise HTTPException(status_code=400, detail=result.error or "Failed to load model")
-
         _audit_config_change("apply", model_id=request.model_id)
-
         return {"success": True, "identifier": result.identifier}
-
     finally:
         try:
             await client.close()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
 
@@ -1632,107 +1239,72 @@ async def apply_configuration(request: ApplyConfigRequest) -> dict[str, Any]:
 @router.post("/restore/{model_id}")
 async def restore_previous(model_id: str) -> dict[str, Any]:
     """Restore previous model configuration."""
-
     # This would restore the baseline configuration
-
     # For now, just unload the model
-
     client = await get_lm_client()
-
     try:
         await unload_backend_model(client, model_id)
-
         _audit_config_change("unload_previous", model_id=model_id)
-
         return {"success": True, "message": "Model unloaded"}
-
     finally:
         await client.close()
 
 
 # ============================================================
-
 # Presets
-
 # ============================================================
-
-
 @router.get("/presets", response_model=PresetsResponse)
 def list_presets(model_id: str | None = None) -> dict[str, Any]:
     """List saved presets."""
-
     if model_id:
         presets = preset_repo.list_by_model(model_id)
-
     else:
         presets = preset_repo.list_all()
-
     return {"presets": [_convert_preset(p) for p in presets]}
 
 
 @router.post("/presets", response_model=SavePresetResponse)
 def save_preset(preset: PresetSchema) -> dict[str, Any]:
     """Save a preset."""
-
     preset_data = preset.dict()
-
     preset_data["id"] = str(preset.id)
-
     preset_id = preset_repo.save(preset_data)
-
     return {"id": preset_id, "success": True}
 
 
 @router.delete("/presets/{preset_id}")
 def delete_preset(preset_id: UUID) -> dict[str, Any]:
     """Delete a preset."""
-
     success = preset_repo.delete(str(preset_id))
-
     if not success:
         raise HTTPException(status_code=404, detail="Preset not found")
-
     return {"success": True}
 
 
 @router.post("/presets/{preset_id}/apply")
 async def apply_preset(preset_id: UUID) -> dict[str, Any]:
     """Apply a saved preset."""
-
     preset = preset_repo.get(str(preset_id))
-
     if not preset:
         raise HTTPException(status_code=404, detail="Preset not found")
-
     client = await get_lm_client()
-
     try:
         from lm_optimizer.services.preset_export import load_config_from_preset
 
-        result = await client.load_model(
-            preset["model_id"], load_config_from_preset(preset)
-        )
-
+        result = await client.load_model(preset["model_id"], load_config_from_preset(preset))
         if not result.success:
             raise HTTPException(status_code=400, detail=result.error or "Failed to load model")
-
         return {"success": True, "identifier": result.identifier}
-
     finally:
         await client.close()
 
 
 # ============================================================
-
 # Settings
-
 # ============================================================
-
-
 @router.get("/settings", response_model=SettingsSchema)
 def get_settings() -> dict[str, Any]:
     """Get all settings. The API token is never returned."""
-
     settings = settings_repo.get_all()
     values = {k: v["value"] for k, v in settings.items()}
     # The settings table stores everything as text; empty optional numbers
@@ -1765,43 +1337,31 @@ def get_settings() -> dict[str, Any]:
 @router.put("/settings")
 def update_settings(settings: SettingsSchema) -> dict[str, Any]:
     """Update settings. Empty secrets leave the stored values unchanged."""
-
     global _STATUS_OFFLINE_UNTIL
-
     previous = settings_repo.get("provider_override", "") or ""
     for key, value in settings.model_dump().items():
         if key in ("api_token", "unsloth_api_key") and not value:
             continue
         settings_repo.set(key, "" if value is None else str(value))
-
     if previous != (settings.provider_override or ""):
         # Do not carry the old provider's offline TTL into the new one.
         _STATUS_OFFLINE_UNTIL = 0.0
-
     return {"success": True}
 
 
 # ============================================================
-
 # Export/Import
-
 # ============================================================
-
-
 @router.get("/runs/{run_id}/export-config")
 def export_lmstudio_config(run_id: UUID) -> dict[str, Any]:
     """Export the validated winner as a reusable load-config JSON."""
-
     from lm_optimizer.services.config_export import build_load_config_export
 
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     try:
         return build_load_config_export(run)
-
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from None
 
@@ -1809,7 +1369,6 @@ def export_lmstudio_config(run_id: UUID) -> dict[str, Any]:
 @router.get("/model-default")
 def get_model_default(model_id: str) -> dict[str, Any]:
     """Inspect a model's current LM Studio defaults, fields and backups."""
-
     from lm_optimizer.services.lmstudio_defaults import (
         DefaultsError,
         ModelNotFoundError,
@@ -1819,17 +1378,12 @@ def get_model_default(model_id: str) -> dict[str, Any]:
 
     try:
         path = resolve_defaults_path(model_id)
-
     except ModelNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from None
-
     except Exception as e:  # noqa: BLE001 - surface resolution errors
         raise HTTPException(status_code=400, detail=str(e)) from None
-
     existed = path.exists()
-
     fields: dict = {}
-
     if existed:
         try:
             from lm_optimizer.services.lmstudio_defaults import (
@@ -1838,14 +1392,10 @@ def get_model_default(model_id: str) -> dict[str, Any]:
             )
 
             document, _ = _read_document(path)
-
             fields = _normalize_backup_fields(document)
-
         except DefaultsError as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
-
     backups = [entry.name for entry in list_backups(path)]
-
     return {
         "model_id": model_id,
         "path": str(path),
@@ -1858,7 +1408,6 @@ def get_model_default(model_id: str) -> dict[str, Any]:
 @router.post("/model-default/restore")
 def restore_model_default(request: RestoreDefaultsRequest) -> dict[str, Any]:
     """Restore a model's LM Studio defaults from a backup."""
-
     from lm_optimizer.services.lmstudio_defaults import (
         DefaultsError,
         ModelNotFoundError,
@@ -1867,49 +1416,36 @@ def restore_model_default(request: RestoreDefaultsRequest) -> dict[str, Any]:
 
     try:
         result = restore_defaults(request.model_id, backup=request.backup, dry_run=request.dry_run)
-
     except ModelNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from None
-
     except DefaultsError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
-
     _audit_config_change(
         "restore_lmstudio_default",
         model_id=request.model_id,
         backup=request.backup,
         dry_run=request.dry_run,
     )
-
     return result.to_dict()
 
 
 @router.get("/runs/{run_id}/default-diff")
 def get_run_default_diff(run_id: UUID) -> dict[str, Any]:
     """Diff a run's validated winner against the model's current defaults."""
-
     from dataclasses import replace as _replace
 
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     best = run.get_best_config()
-
     if best is None:
         raise HTTPException(status_code=404, detail="No validated winner in this run")
-
     config = best.config
-
     if config is None:
         raise HTTPException(status_code=404, detail="No validated winner in this run")
-
     if config.context_length is None and getattr(best, "context_length", None):
         config = _replace(config, context_length=best.context_length)
-
     model_id = getattr(getattr(run, "model", None), "id", "") or ""
-
     from lm_optimizer.services.lmstudio_defaults import (
         DefaultsError,
         ModelNotFoundError,
@@ -1918,63 +1454,45 @@ def get_run_default_diff(run_id: UUID) -> dict[str, Any]:
 
     try:
         diff = diff_defaults(model_id, config)
-
     except ModelNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from None
-
     except DefaultsError as e:
         raise HTTPException(status_code=409, detail=str(e)) from None
-
     return diff.to_dict()
 
 
 @router.post("/runs/{run_id}/verify-default")
 async def verify_run_default(run_id: UUID) -> dict[str, Any]:
     """Verify a run's saved defaults via an echo load (never writes)."""
-
     from dataclasses import replace as _replace
 
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     best = run.get_best_config()
-
     if best is None:
         raise HTTPException(status_code=404, detail="No validated winner in this run")
-
     config = best.config
-
     if config is None:
         raise HTTPException(status_code=404, detail="No validated winner in this run")
-
     if config.context_length is None and getattr(best, "context_length", None):
         config = _replace(config, context_length=best.context_length)
-
     model_id = getattr(getattr(run, "model", None), "id", "") or ""
-
     _client_result = get_lm_client(echo_probe=False)
-
     if hasattr(_client_result, "__await__"):
         client = await _client_result
-
     else:
         client = _client_result
-
     try:
         from lm_optimizer.services.lmstudio_default_verify import verify_defaults
 
         result = await verify_defaults(model_id, config, client=client)
-
     finally:
         try:
             if hasattr(client, "close"):
                 await client.close()
-
         except Exception:  # noqa: BLE001
             logger.debug("Unexpected error in route handler", exc_info=True)
-
     return result
 
 
@@ -1983,7 +1501,6 @@ async def save_lmstudio_default(
     run_id: UUID, dry_run: bool = False, verify: bool = False
 ) -> dict[str, Any]:
     """Persist the validated winner as LM Studio's per-model load default."""
-
     from lm_optimizer.services.lmstudio_defaults import (
         DefaultsError,
         ModelNotFoundError,
@@ -1992,23 +1509,16 @@ async def save_lmstudio_default(
     )
 
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     try:
         result = save_run_defaults(run, dry_run=dry_run)
-
     except (NoWinnerError, ModelNotFoundError) as e:
         raise HTTPException(status_code=404, detail=str(e)) from None
-
     except DefaultsError as e:
         # Unreadable/conflicting local file: never overwrite user data.
-
         raise HTTPException(status_code=409, detail=str(e)) from None
-
     payload = result.to_dict()
-
     _audit_config_change(
         "save_lmstudio_default",
         run_id=str(run_id),
@@ -2016,89 +1526,64 @@ async def save_lmstudio_default(
         dry_run=dry_run,
         verify=verify,
     )
-
     if verify:
         if dry_run:
             payload["verification"] = {"skipped": "dry_run"}
-
         else:
             from dataclasses import replace as _replace
 
             best = run.get_best_config()
-
             config = best.config if best is not None else None
-
             if config is None:
                 payload["verification"] = {"skipped": "no_winner"}
-
                 return payload
-
             if config.context_length is None and getattr(best, "context_length", None):
                 config = _replace(config, context_length=best.context_length)
-
             model_id = getattr(getattr(run, "model", None), "id", "") or ""
-
             _client_result = get_lm_client(echo_probe=False)
-
             if hasattr(_client_result, "__await__"):
                 client = await _client_result
-
             else:
                 client = _client_result
-
             try:
                 from lm_optimizer.services.lmstudio_default_verify import verify_defaults
 
                 verification = await verify_defaults(model_id, config, client=client)
-
             finally:
                 try:
                     if hasattr(client, "close"):
                         await client.close()
-
                 except Exception as exc:
                     log_best_effort("best-effort operation failed", exc)
-
             payload["verification"] = verification
-
     return payload
 
 
 @router.get("/runs/{run_id}/export")
 def export_run(run_id: UUID, format: str = "json") -> dict[str, Any]:
     """Export run results."""
-
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     data = _convert_run(run).dict()
-
     data["configurations"] = [_convert_config_result(c).dict() for c in run.configurations]
-
     if format == "json":
         return JSONResponse(
             content=data, headers={"Content-Disposition": f"attachment; filename=run_{run_id}.json"}
         )
-
     if format == "markdown":
         # Generate markdown report
-
         md = generate_markdown_report(run)
-
         return JSONResponse(
             content=md,
             headers={"Content-Disposition": f"attachment; filename=run_{run_id}.md"},
             media_type="text/markdown",
         )
-
     raise HTTPException(status_code=400, detail="Unsupported format")
 
 
 def generate_markdown_report(run) -> str:
     """Generate markdown report for a run."""
-
     lines = [
         "# Optimization Run Report",
         "",
@@ -2117,13 +1602,10 @@ def generate_markdown_report(run) -> str:
         "",
         "## Best Configuration",
     ]
-
     if run.best_config_id:
         best = next((c for c in run.configurations if c.id == run.best_config_id), None)
-
         if best:
             bc = best.config
-
             lines.extend(
                 [
                     f"- **Context:** {best.context_length}",
@@ -2144,83 +1626,62 @@ def generate_markdown_report(run) -> str:
                     else "- **Quality:** N/A",
                 ]
             )
-
     lines.append("")
-
     lines.append("## All Configurations")
-
     for c in run.configurations:
         q = f"{c.quality_score.overall:.3f}" if c.quality_score else "N/A"
-
         flag = "PASS" if c.status == ConfigurationStatus.PASSED else "FAIL"
-
         lines.append(
             f"- {c.context_length} ctx, KV "
             f"{'GPU' if c.config.offload_kv_cache_to_gpu else 'CPU'}, "
             f"{c.get_avg_generation_tok_s():.1f} tok/s, Q={q} {flag}"
         )
-
     return "\n".join(lines)
 
 
 @router.post("/compare", response_model=CompareResponse)
 def start_compare(request: CompareRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
     """Start an A/B comparison of two configs on the SAME tests."""
-
     import uuid
-
     from lm_optimizer.services.compare import parse_compare_cases
 
     if request.tests is not None:
         try:
             parse_compare_cases({"tests": [t.model_dump() for t in request.tests]})
-
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-
     compare_id = str(uuid.uuid4())
-
     _compare_jobs[compare_id] = {
         "status": "running",
         "verdict": None,
         "result": None,
         "error": None,
     }
-
     background_tasks.add_task(_run_compare_task, compare_id, request)
-
     return CompareResponse(compare_id=compare_id, status="running")
 
 
 @router.get("/compare/{compare_id}", response_model=CompareResponse)
 def get_compare(compare_id: str) -> dict[str, Any]:
     """Poll an A/B comparison result."""
-
     job = _compare_jobs.get(compare_id)
-
     if not job:
         raise HTTPException(status_code=404, detail="Compare job not found")
-
     return CompareResponse(compare_id=compare_id, **job)
 
 
 async def _run_compare_task(compare_id: str, request: CompareRequest) -> None:
     """Background A/B task: same tests on A then B, partial-safe."""
-
     try:
         from lm_optimizer.services.compare import CompareCase, run_ab_compare
 
         client = await get_lm_client()
-
         try:
             cfg_a = LoadConfiguration(**request.config_a.model_dump(exclude_none=True))
-
             cfg_b = LoadConfiguration(**request.config_b.model_dump(exclude_none=True))
-
             cases = (
                 [CompareCase(**t.model_dump()) for t in request.tests] if request.tests else None
             )
-
             res = await run_ab_compare(
                 client,
                 request.model_id,
@@ -2230,21 +1691,17 @@ async def _run_compare_task(compare_id: str, request: CompareRequest) -> None:
                 repetitions=request.repetitions,
                 context_length=request.context_length,
             )
-
             _compare_jobs[compare_id] = {
                 "status": "done",
                 "verdict": res.verdict,
                 "result": res.to_dict(),
                 "error": None,
             }
-
         finally:
             try:
                 await client.close()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
     except Exception as e:
         _compare_jobs[compare_id] = {
             "status": "failed",
@@ -2259,42 +1716,32 @@ async def start_sandbox(
     request: SandboxRequest, background_tasks: BackgroundTasks
 ) -> dict[str, Any]:
     """Start a model-vs-model duel (text / html / scene). Sequential A then B."""
-
     import uuid
 
     try:
         client = await get_lm_client(echo_probe=False)
-
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"LM Studio unreachable: {str(e)[:160]}")
-
     try:
         for mid in (request.model_a, request.model_b):
             try:
                 found = await client.get_model(mid)
-
             except Exception:
                 found = None
-
             if not found:
                 raise HTTPException(status_code=404, detail=f"Model '{mid}' not found")
-
     finally:
         try:
             await client.close()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
-
     job_id = uuid.uuid4().hex[:12]
-
     _sandbox_jobs[job_id] = {
         "status": "running",
         "kind": request.kind.value,
         "result": None,
         "error": None,
     }
-
     try:
         duel_repo.save(
             {
@@ -2310,19 +1757,15 @@ async def start_sandbox(
                 "completed_at": None,
             }
         )
-
     except Exception as e:
         logger.warning("Duel history save failed (job still runs)", error=str(e)[:160])
-
     background_tasks.add_task(_run_sandbox_task, job_id, request)
-
     return SandboxResponse(job_id=job_id, status="running", kind=request.kind.value)
 
 
 @router.get("/generation-profiles")
 def generation_profiles(model_id: str, architecture: str | None = None) -> dict[str, Any]:
     """Measured benchmark settings + publisher recommendations per purpose."""
-
     from lm_optimizer.services.generation_profiles import profiles_for
 
     return {"model_id": model_id, "profiles": profiles_for(model_id, architecture)}
@@ -2330,9 +1773,7 @@ def generation_profiles(model_id: str, architecture: str | None = None) -> dict[
 
 #: Audit sidecars are not deliverables. A run whose only surviving file is a
 #: raw reply or thinking log has no viewable answer.
-_SIDECAR_ARTIFACTS = frozenset(
-    {"model_output.txt", "thinking.log", "debug.json", "blender.log"}
-)
+_SIDECAR_ARTIFACTS = frozenset({"model_output.txt", "thinking.log", "debug.json", "blender.log"})
 
 
 def _filter_existing_artifacts(row: dict[str, Any]) -> dict[str, Any]:
@@ -2365,14 +1806,8 @@ def _filter_existing_artifacts(row: dict[str, Any]) -> dict[str, Any]:
                 pass
         else:
             missing.append(name)
-    viewable = [
-        str(name)
-        for name in artifacts
-        if Path(str(name)).name not in _SIDECAR_ARTIFACTS
-    ]
-    viewable_existing = [
-        name for name in viewable if name in existing and name not in empty
-    ]
+    viewable = [str(name) for name in artifacts if Path(str(name)).name not in _SIDECAR_ARTIFACTS]
+    viewable_existing = [name for name in viewable if name in existing and name not in empty]
     claims_success = row.get("final_success") is True
     no_viewable_output = claims_success and not viewable_existing
     if not missing and not empty and not no_viewable_output:
@@ -2395,7 +1830,6 @@ def _filter_existing_artifacts(row: dict[str, Any]) -> dict[str, Any]:
 @router.get("/sandbox/runs")
 def list_sandbox_task_runs(limit: int = 100) -> dict[str, Any]:
     """Recent single-model sandbox task runs (CLI `lab sandbox` history)."""
-
     from lm_optimizer.services.sandbox_history import list_runs
 
     return {"runs": [_filter_existing_artifacts(r) for r in list_runs(limit)]}
@@ -2404,14 +1838,11 @@ def list_sandbox_task_runs(limit: int = 100) -> dict[str, Any]:
 @router.get("/sandbox/run/{index}")
 def get_sandbox_task_run(index: int) -> dict[str, Any]:
     """Detail of one single-model sandbox task run by index (0 = newest)."""
-
     from lm_optimizer.services.sandbox_history import list_runs
 
     runs = list_runs(1000)
-
     if index < 0 or index >= len(runs):
         raise HTTPException(status_code=404, detail="Sandbox run not found")
-
     return _filter_existing_artifacts(runs[index])
 
 
@@ -2464,9 +1895,7 @@ async def _run_ai_compare_job(job_id: str, payload: dict[str, Any]) -> None:
     def progress(task: str, done: int, total: int) -> None:
         job = _ai_compare_jobs.get(job_id)
         if job is not None:
-            job["progress"] = {
-                "done": done, "total": total, "current_task": task
-            }
+            job["progress"] = {"done": done, "total": total, "current_task": task}
 
     try:
         verdict = await run_ai_compare(
@@ -2509,9 +1938,7 @@ def ai_compare_submit(
 
     rows = _list_runs(1000)
     for model in (request.model_a, request.model_b):
-        if not any(
-            row.get("model") == model and _viewable(row) for row in rows
-        ):
+        if not any(row.get("model") == model and _viewable(row) for row in rows):
             raise HTTPException(status_code=400, detail=f"no viewable evidence for {model}")
     with _ai_compare_lock:
         active = next(
@@ -2561,7 +1988,6 @@ def ai_compare_status(job_id: str) -> dict[str, Any]:
 @router.post("/sandbox/runs/clear-failed")
 def clear_failed_sandbox_task_runs() -> dict[str, Any]:
     """Delete all failed single-model sandbox runs (history + artifact dirs)."""
-
     from lm_optimizer.services.sandbox_history import clear_failed_sandbox_runs
 
     return clear_failed_sandbox_runs()
@@ -2574,16 +2000,13 @@ def clear_sandbox_task_runs(payload: dict | None = None) -> dict[str, Any]:
     Body: ``{"statuses": ["failed", "not_measured"], "run_ids": ["..."]}``.
     At least one filter is required; the artifact directories are removed too.
     """
-
     from lm_optimizer.services.sandbox_history import clear_sandbox_runs
 
     data = payload or {}
     statuses = [str(s) for s in (data.get("statuses") or [])]
     run_ids = [str(i) for i in (data.get("run_ids") or [])]
     if not statuses and not run_ids:
-        raise HTTPException(
-            status_code=400, detail="statuses or run_ids is required"
-        )
+        raise HTTPException(status_code=400, detail="statuses or run_ids is required")
     return clear_sandbox_runs(statuses=statuses, identifiers=run_ids)
 
 
@@ -2599,8 +2022,13 @@ def get_sandbox_image(file_path: str) -> Response:
 
     bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
     normalized = file_path.replace("\\", "/")
-    allowed = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-               ".gif": "image/gif", ".webp": "image/webp"}
+    allowed = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".gif": "image/gif",
+        ".webp": "image/webp",
+    }
     for base in bases:
         resolved_base = base.resolve()
         candidate = (resolved_base / normalized).resolve()
@@ -2625,7 +2053,6 @@ def _artifact_headers() -> dict[str, str]:
     so it cannot read the workspace, call same-origin APIs, or reach cookies.
     Inline scripts and styles still run, which is what generated pages need.
     """
-
     return {
         "Content-Security-Policy": (
             "sandbox allow-scripts; connect-src 'none'; form-action 'none'"
@@ -2646,15 +2073,11 @@ def get_sandbox_file(file_path: str, raw: bool = False) -> Response:
     traversal escapes are rejected.
 
     """
-
     from pathlib import Path
 
     bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
-
     # Normalize backslashes (Windows) to forward slashes before joining.
-
     normalized = file_path.replace("\\", "/")
-
     target = None
     for base in bases:
         resolved_base = base.resolve()
@@ -2667,24 +2090,18 @@ def get_sandbox_file(file_path: str, raw: bool = False) -> Response:
         if candidate.is_file():
             target = candidate
             break
-
     if target is None:
         raise HTTPException(status_code=404, detail="Sandbox file not found")
-
     # HTML/HTM is served raw so the browser renders it; every other artifact
     # is embedded in a small dark/light viewer page (JSON pretty-printed).
-
     suffix = target.suffix.lower()
     text = target.read_text(encoding="utf-8", errors="replace")
-
     # ``raw=1`` is for in-app text tabs (thinking, prompt, logs): plain text
     # without the HTML viewer wrapper.
     if raw:
         return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
-
     if suffix in (".html", ".htm"):
         return PlainTextResponse(text, media_type="text/html", headers=_artifact_headers())
-
     if suffix == ".stl":
         # An STL is unreadable as text and the browser cannot show a mesh:
         # render it as an inline isometric SVG instead.
@@ -2698,7 +2115,6 @@ def get_sandbox_file(file_path: str, raw: bool = False) -> Response:
             )
         except (OSError, ValueError):
             pass  # fall through to the text viewer with the real content
-
     import html as _html
     import json as _json
 
@@ -2735,17 +2151,12 @@ def save_sandbox_artifact(payload: dict) -> dict[str, Any]:
     absolute directory. Returns the saved path so the UI can show it.
     """
     import shutil
-
     from pathlib import Path
 
     file_path = str(payload.get("file_path") or "")
-
     target_dir = str(payload.get("target_dir") or "").strip().strip('"')
-
     bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
-
     normalized = file_path.replace("\\", "/")
-
     source = None
     for base in bases:
         resolved_base = base.resolve()
@@ -2757,23 +2168,19 @@ def save_sandbox_artifact(payload: dict) -> dict[str, Any]:
         if candidate.is_file():
             source = candidate
             break
-
     if source is None:
         raise HTTPException(status_code=404, detail="Sandbox file not found")
-
     target = Path(target_dir).expanduser() if target_dir else None
     if target is None or not target.is_absolute() or not target.is_dir():
         raise HTTPException(
             status_code=400,
             detail="target_dir must be an existing absolute folder",
         )
-
     destination = target / source.name
     try:
         shutil.copy2(source, destination)
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"cannot save: {exc}"[:200])
-
     return {"saved": str(destination), "size": destination.stat().st_size}
 
 
@@ -2798,9 +2205,7 @@ def get_sandbox_workdir_files(workdir: str) -> dict[str, Any]:
         if not candidate.is_dir():
             continue
         files = sorted(
-            p.relative_to(resolved_base).as_posix()
-            for p in candidate.rglob("*")
-            if p.is_file()
+            p.relative_to(resolved_base).as_posix() for p in candidate.rglob("*") if p.is_file()
         )
         return {"workdir": normalized, "files": files}
     raise HTTPException(status_code=404, detail="Sandbox workdir not found")
@@ -2809,32 +2214,23 @@ def get_sandbox_workdir_files(workdir: str) -> dict[str, Any]:
 @router.get("/sandbox/{job_id}", response_model=SandboxResponse)
 def get_sandbox(job_id: str) -> dict[str, Any]:
     """Poll a sandbox duel result (in-memory first, history fallback)."""
-
     import json as _json
 
     job = _sandbox_jobs.get(job_id)
-
     if job:
         return SandboxResponse(job_id=job_id, **job)
-
     try:
         row = duel_repo.get(job_id)
-
     except Exception:
         row = None
-
     if not row:
         raise HTTPException(status_code=404, detail="Sandbox job not found")
-
     result = None
-
     if row.get("result_json"):
         try:
             result = _json.loads(row["result_json"])
-
         except Exception:
             result = None
-
     return SandboxResponse(
         job_id=job_id,
         status=row.get("status", "done"),
@@ -2847,28 +2243,21 @@ def get_sandbox(job_id: str) -> dict[str, Any]:
 @router.get("/duels")
 def list_duels(limit: int = 50, offset: int = 0) -> dict[str, Any]:
     """Duel history (summaries; full result via single get)."""
-
     import time as _time
 
     def _stale(r: dict) -> bool:
-
         if str(r.get("status", "")).lower() not in ("running",):
             return False
-
         try:
             from datetime import datetime as _dt
 
             created = _dt.fromisoformat(str(r.get("created_at", "")).replace("Z", ""))
-
             return (_time.time() - created.timestamp()) > 6 * 3600
-
         except Exception:
             return False
 
     rows = duel_repo.list_all(limit, offset)
-
     out = []
-
     for r in rows:
         d = {
             k: r[k]
@@ -2885,35 +2274,26 @@ def list_duels(limit: int = 50, offset: int = 0) -> dict[str, Any]:
             )
             if k in r
         }
-
         d["prompt"] = (r.get("prompt") or "")[:300]
-
         d["stale"] = _stale(r)
-
         out.append(d)
-
     return {"duels": out}
 
 
 @router.get("/duels/{job_id}")
 def get_duel(job_id: str) -> dict[str, Any]:
     """Full duel record including result."""
-
     try:
         row = duel_repo.get(job_id)
-
     except Exception:
         row = None
-
     if not row:
         raise HTTPException(status_code=404, detail="Duel not found")
-
     return row
 
 
 def _duel_files_dir(job_id: str):
     """Sandbox file root (module attr: monkeypatchable in tests)."""
-
     from lm_optimizer.services import sandbox as _sb
 
     return _sb.DEFAULT_SANDBOX_ROOT / job_id
@@ -2922,7 +2302,6 @@ def _duel_files_dir(job_id: str):
 @router.delete("/duels/{job_id}")
 def delete_duel(job_id: str) -> dict[str, Any]:
     """Delete a duel record plus its generated files."""
-
     import re
     import shutil
 
@@ -2930,65 +2309,47 @@ def delete_duel(job_id: str) -> dict[str, Any]:
     # that is not a plain id before rmtree can follow it outside.
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
         raise HTTPException(status_code=400, detail="invalid duel id")
-
     try:
         shutil.rmtree(_duel_files_dir(job_id), ignore_errors=True)
-
     except Exception as exc:
         log_best_effort("best-effort operation failed", exc)
-
     try:
         gone = duel_repo.delete(job_id)
-
     except Exception as e:
         raise _internal_error("delete run", e)
-
     _sandbox_jobs.pop(job_id, None)
-
     if not gone:
         raise HTTPException(status_code=404, detail="Duel not found")
-
     return {"success": True, "id": job_id}
 
 
 @router.delete("/runs/{run_id}")
 def delete_run(run_id: UUID) -> dict[str, Any]:
     """Delete a run (refuses live or fresh non-terminal runs)."""
-
     try:
         run = run_repo.get(str(run_id))
-
     except Exception as e:
         raise _internal_error("lookup", e)
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     status_value = getattr(getattr(run, "status", None), "value", "")
-
     if str(run_id) == str(registry.run_id) or (
         str(status_value).lower() in ("running", "resumed")
         and not _is_stale_run(str(run_id), status_value)
     ):
         raise HTTPException(status_code=409, detail="Run is active; pause/cancel first")
-
     try:
         ok = run_repo.delete(str(run_id))
-
     except Exception as e:
         raise _internal_error("delete run", e)
-
     if not ok:
         raise HTTPException(status_code=404, detail="Run not found")
-
     try:
         from lm_optimizer.storage.run_checkpoint import remove_checkpoint as _rm
 
         _rm(str(run_id))
-
     except Exception as exc:
         log_best_effort("best-effort operation failed", exc)
-
     return {"success": True, "id": str(run_id)}
 
 
@@ -3003,49 +2364,34 @@ def abandon_run(run_id: UUID, force: bool = False) -> dict[str, Any]:
     unless force=1. Stale running/resumed processes are the main target.
 
     """
-
     from datetime import datetime
 
     try:
         run = run_repo.get(str(run_id))
-
     except Exception as e:
         raise _internal_error("lookup", e)
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     status_value = str(getattr(getattr(run, "status", None), "value", "")).lower()
-
     terminal = status_value not in ("running", "resumed", "paused", "pending")
-
     if terminal and not force:
         raise HTTPException(status_code=409, detail=f"Run is already {status_value}")
-
     if not force and (
         str(run_id) == str(registry.run_id)
         or (status_value in ("running", "resumed") and not _is_stale_run(str(run_id), status_value))
     ):
         raise HTTPException(status_code=409, detail="Run looks alive; pause/cancel first")
-
     try:
         run.status = RunStatus.INTERRUPTED
-
         run.completed_at = datetime.now()
-
         run.error = (
             run.error + "; " if getattr(run, "error", None) else ""
         ) + "abandoned: process gone, no fresh checkpoint"
-
         run_repo.save(run)
-
     except Exception as e:
         raise _internal_error("abandon run", e)
-
     # Checkpoint is intentionally preserved: history + diagnostics + a possible
-
     # later resume must survive an abandon. Abandon is not deletion.
-
     return {"success": True, "id": str(run_id), "status": "interrupted"}
 
 
@@ -3060,7 +2406,6 @@ def reconcile_runs(apply: bool = False) -> dict[str, Any]:
     Keeps all candidate results, reports and checkpoints.
 
     """
-
     from lm_optimizer.services.run_reconcile import reconcile_stale_runs
 
     return reconcile_stale_runs(dry_run=not apply, current_run_id=registry.run_id)
@@ -3075,7 +2420,6 @@ def _persist_duel(
     faster: str | None = None,
 ) -> None:
     """Best-effort duel history write (never breaks the duel itself)."""
-
     try:
         from datetime import datetime
 
@@ -3093,21 +2437,18 @@ def _persist_duel(
                 "completed_at": datetime.now().isoformat() if status != "running" else None,
             }
         )
-
     except Exception as e:
         logger.warning("Duel history update failed", error=str(e)[:160])
 
 
 async def _run_sandbox_task(job_id: str, request: SandboxRequest) -> None:
     """Background duel: A, unload, B. Files land in results/sandbox/{job}/."""
-
     import json as _json
 
     try:
         from lm_optimizer.services.sandbox import run_duel
 
         client = await get_lm_client(echo_probe=False)
-
         try:
             res = await run_duel(
                 client,
@@ -3118,68 +2459,51 @@ async def _run_sandbox_task(job_id: str, request: SandboxRequest) -> None:
                 timeout_s=request.timeout_s,
                 job_id=job_id,
             )
-
             _sandbox_jobs[job_id] = {
                 "status": "done",
                 "kind": request.kind.value,
                 "result": res.to_dict(),
                 "error": None,
             }
-
             _persist_duel(
                 job_id, request, "done", _json.dumps(res.to_dict()), None, faster=res.faster
             )
-
         finally:
             try:
                 await client.close()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-
     except Exception as e:
         err = f"{type(e).__name__}: {e}"[:300]
-
         _sandbox_jobs[job_id] = {
             "status": "failed",
             "kind": request.kind.value,
             "result": None,
             "error": err,
         }
-
         _persist_duel(job_id, request, "failed", None, err)
 
 
 # ==================== JUDGE ENDPOINTS ====================
-
-
 # In-memory job tracking for async judge requests
-
 _judge_jobs: dict[str, dict] = {}
 
 
 async def _run_judge_async(judge_id: str, request: JudgeRequest):
     """Background task to run judge evaluation."""
-
     from lm_optimizer.services.judge_service import JudgeService
-
     from lm_optimizer.database.manager import DatabaseManager
-
     from lm_optimizer.config import config
 
     try:
         DatabaseManager(config.storage.database_path)
-
         svc = JudgeService(db_path=config.storage.database_path)
-
         verdict = await svc.run_judge(request)
-
         _judge_jobs[judge_id] = {
             "status": "completed",
             "verdict": verdict.to_dict(),
             "error_message": None,
         }
-
     except Exception as e:
         _judge_jobs[judge_id] = {
             "status": "failed",
@@ -3193,42 +2517,29 @@ async def judge_submit(
     request: JudgeRequest, background: BackgroundTasks, wait: bool = False
 ) -> dict[str, Any]:
     """Submit a judge evaluation request."""
-
     import uuid
 
     # Validate request
-
     if not request.run_ids and not request.model_ids:
         raise HTTPException(status_code=400, detail="Either run_ids or model_ids must be provided")
-
     if request.backend == JudgeBackendSchema.API and not request.api_key:
         raise HTTPException(status_code=400, detail="API key required for API backend")
-
     judge_id = str(uuid.uuid4())
-
     _judge_jobs[judge_id] = {"status": "pending", "verdict": None, "error_message": None}
-
     if wait:
         # Run synchronously
-
         from lm_optimizer.services.judge_service import JudgeService
-
         from lm_optimizer.database.manager import DatabaseManager
-
         from lm_optimizer.config import config
 
         DatabaseManager(config.storage.database_path)
-
         svc = JudgeService(db_path=config.storage.database_path)
-
         verdict = await svc.run_judge(request)
-
         _judge_jobs[judge_id] = {
             "status": "completed",
             "verdict": verdict.to_dict(),
             "error_message": None,
         }
-
         return JudgeVerdictResponse(
             judge_id=judge_id,
             status="completed",
@@ -3236,16 +2547,12 @@ async def judge_submit(
             error_message=None,
             poll_url=f"/api/judge/{judge_id}",
         )
-
     else:
         # Run in background - return 202 Accepted
-
         from fastapi import Response
 
         _judge_jobs[judge_id] = {"status": "pending", "verdict": None, "error_message": None}
-
         background.add_task(_run_judge_async, judge_id, request)
-
         return Response(
             content=JudgeVerdictResponse(
                 judge_id=judge_id,
@@ -3262,29 +2569,21 @@ async def judge_submit(
 @router.get("/judge/history", response_model=list[JudgeHistoryItem])
 def judge_history(limit: int = 20) -> dict[str, Any]:
     """Get recent judge verdicts from database."""
-
     from lm_optimizer.database.manager import DatabaseManager
-
     from lm_optimizer.config import config
-
     import json
 
     db = DatabaseManager(config.storage.database_path)
-
     with db.get_connection() as conn:
         conn.row_factory = sqlite3.Row
-
         rows = conn.execute(
             "SELECT id, run_ids_json, use_case, backend, judge_model, verdict_json, created_at, status "
             "FROM judge_verdicts ORDER BY created_at DESC LIMIT ?",
             (limit,),
         ).fetchall()
-
         results = []
-
         for row in rows:
             verdict = json.loads(row["verdict_json"]) if row["verdict_json"] else {}
-
             results.append(
                 JudgeHistoryItem(
                     id=row["id"],
@@ -3298,21 +2597,15 @@ def judge_history(limit: int = 20) -> dict[str, Any]:
                     overall_winner_model=verdict.get("overall_winner", {}).get("model_id"),
                 )
             )
-
         return results
 
 
 # --- Lab workflows (P2-P5) ------------------------------------------------
-
-
 @router.get("/judge/{judge_id}", response_model=JudgeVerdictResponse)
 def judge_get(judge_id: str) -> dict[str, Any]:
     """Get judge verdict by ID."""
-
     # First check in-memory jobs (for pending/running)
-
     job = _judge_jobs.get(judge_id)
-
     if job:
         return JudgeVerdictResponse(
             judge_id=judge_id,
@@ -3321,31 +2614,22 @@ def judge_get(judge_id: str) -> dict[str, Any]:
             error_message=job.get("error_message"),
             poll_url=f"/api/judge/{judge_id}",
         )
-
     # Fallback to database (for completed verdicts)
-
     from lm_optimizer.database.manager import DatabaseManager
-
     from lm_optimizer.config import config
-
     import json
 
     db = DatabaseManager(config.storage.database_path)
-
     with db.get_connection() as conn:
         conn.row_factory = sqlite3.Row
-
         row = conn.execute(
             "SELECT id, run_ids_json, config_ids_json, use_case, custom_prompt, priority, backend, judge_model, verdict_json, prompt_tokens, completion_tokens, latency_ms, status, error_message, created_at "
             "FROM judge_verdicts WHERE id = ?",
             (judge_id,),
         ).fetchone()
-
         if not row:
             raise HTTPException(status_code=404, detail="Judge job not found")
-
         verdict = json.loads(row["verdict_json"]) if row["verdict_json"] else {}
-
         return JudgeVerdictResponse(
             judge_id=row["id"],
             status=row["status"],
@@ -3371,27 +2655,21 @@ def lab_recommend(
     local measurements in the database outrank community priors.
 
     """
-
     from lm_optimizer.services.recommender import (
         HardwareFingerprint,
         ModelRecommender,
         RecommenderRequest,
         UseCase,
     )
-
     from lm_optimizer.services.host.hardware import hardware_detector
 
     try:
         hw_info = hardware_detector.detect()
-
     except Exception:
         hw_info = None
-
     gpu = None
-
     if hw_info is not None and getattr(hw_info, "gpus", None):
         gpu = max(hw_info.gpus, key=lambda g: getattr(g, "vram_gb", 0) or 0)
-
     hardware = HardwareFingerprint(
         gpu_name=(getattr(gpu, "name", "") or ""),
         vram_gb=float(getattr(gpu, "vram_gb", 0) or 0),
@@ -3405,20 +2683,14 @@ def lab_recommend(
         disk_type=(getattr(hw_info, "disk_type", "") or ""),
         os_name=(getattr(hw_info, "os", "") or ""),
     )
-
     catalog = _lab_catalog()
-
     recommender = ModelRecommender(catalog=catalog)
-
     for model_id, (tps, run_id, ctx) in _local_measurements().items():
         recommender.add_local_measurement(model_id, tps, run_ids=[run_id], context_length=ctx)
-
     try:
         use = UseCase(use_case)
-
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Unknown use case: {use_case}")
-
     request = RecommenderRequest(
         hardware=hardware,
         use_case=use,
@@ -3426,9 +2698,7 @@ def lab_recommend(
         min_context=min_context,
         vram_only=vram_only,
     )
-
     results = recommender.recommend(request)
-
     return {
         "hardware": hardware.as_dict(),
         "recommendations": [r.as_dict() for r in results],
@@ -3438,7 +2708,6 @@ def lab_recommend(
 @router.get("/lab/quality-tasks")
 def lab_quality_tasks() -> dict[str, Any]:
     """The deterministic quality task library (P3)."""
-
     from lm_optimizer.services.quality_lab import default_tasks
 
     return {
@@ -3459,7 +2728,6 @@ def lab_quality_tasks() -> dict[str, Any]:
 @router.get("/lab/duel-types")
 def lab_duel_types() -> dict[str, Any]:
     """Available duel types and their task sets (P4)."""
-
     from lm_optimizer.services.duel import DUEL_TASKS, DuelType
 
     return {"types": [{"id": t.value, "tasks": list(DUEL_TASKS[t])} for t in DuelType]}
@@ -3468,7 +2736,6 @@ def lab_duel_types() -> dict[str, Any]:
 @router.get("/lab/sandbox-tasks")
 def lab_sandbox_tasks() -> dict[str, Any]:
     """Sandbox task definitions with their acceptance criteria (P4)."""
-
     from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, task_status
 
     return {
@@ -3507,16 +2774,19 @@ def lab_sandbox_tasks() -> dict[str, Any]:
 _LADDER_RESULTS_DIR = Path("results")
 _LADDER_MARKDOWN = "ladder_contexts.md"
 _LADDER_PICKS = "ladder_picks.json"
-
 _LADDER_MODEL_KEYS = {"model", "modelid", "models"}
 _LADDER_CTX_KEYS = {
-    "chosenctx", "ctx", "context", "contextlength", "chosencontext", "chosencontextlength",
+    "chosenctx",
+    "ctx",
+    "context",
+    "contextlength",
+    "chosencontext",
+    "chosencontextlength",
 }
 _LADDER_PEAK_KEYS = {"peak", "peaktoks", "peakgenerationtoks"}
 _LADDER_CHOSEN_KEYS = {"chosentoks", "toks", "generationtoks"}
 _LADDER_LOSS_KEYS = {"loss", "losspct", "losspercent", "lossvspeak"}
 _LADDER_LOG_GLOB = "ctx_*.log"
-
 # Real ladder runs are kept as plain logs, e.g. "  4096  PASS  9.5 tok/s"
 # followed by "Retrieval: FAIL (key VERDIGEN-8412)".
 _LADDER_LOG_RUNG = re.compile(
@@ -3567,7 +2837,6 @@ def _ladder_markdown_records(directory: Path) -> dict[str, dict[str, Any]]:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return {}
-
     records: dict[str, dict[str, Any]] = {}
     columns: list[str] = []
     for line in lines:
@@ -3608,7 +2877,6 @@ def _ladder_picks_records(directory: Path) -> dict[str, dict[str, Any]]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return {}
-
     if isinstance(payload, dict):
         models = payload.get("models")
         candidates = (
@@ -3623,7 +2891,6 @@ def _ladder_picks_records(directory: Path) -> dict[str, dict[str, Any]]:
         candidates = payload
     else:
         return {}
-
     records: dict[str, dict[str, Any]] = {}
     for item in candidates:
         if not isinstance(item, dict):
@@ -3661,7 +2928,6 @@ def _ladder_explorer(directory: Path, model: str) -> tuple[list[dict], dict]:
         return [], empty
     if not isinstance(payload, dict) or not isinstance(payload.get("points"), list):
         return [], empty
-
     rungs: list[dict] = []
     passing: list[int] = []
     failing: list[int] = []
@@ -3682,15 +2948,16 @@ def _ladder_explorer(directory: Path, model: str) -> tuple[list[dict], dict]:
         if isinstance(retrieval, str):
             text = retrieval.strip().lower()
             retrieval = (
-                True if text in ("true", "pass", "passed", "yes")
-                else False if text in ("false", "fail", "failed", "no")
+                True
+                if text in ("true", "pass", "passed", "yes")
+                else False
+                if text in ("false", "fail", "failed", "no")
                 else None
             )
         if retrieval is True:
             passing.append(ctx)
         elif retrieval is False:
             failing.append(ctx)
-
     rungs.sort(key=lambda rung: rung["ctx"])
     # A failure is the conservative ceiling. With several, the lowest wins;
     # an explicit PASS caps at the largest rung with passing recall.
@@ -3716,14 +2983,12 @@ def _ladder_log_paths(directory: Path, model: str, picks: dict | None) -> list[P
         names.add(Path(str(explicit).replace("\\", "/")).name)
     names.add(f"ctx_{model}.log")
     names.add(f"ctx_{_ladder_sanitize(model)}.log")
-
     last = str(model).split("/")[-1]
     keys = [last, re.split(r"[-_:]", last)[0]]
     for path in directory.glob(_LADDER_LOG_GLOB):
         stem = path.stem.lower()
         if any(len(key) >= 4 and key.lower() in stem for key in keys):
             names.add(path.name)
-
     return [directory / name for name in sorted(names) if (directory / name).is_file()]
 
 
@@ -3738,14 +3003,12 @@ def _ladder_logs_evidence(
     by_ctx: dict[int, dict] = {}
     passing: list[int] = []
     failing: list[int] = []
-
     for path in _ladder_log_paths(directory, model, picks):
         try:
             with path.open("r", encoding="utf-8", errors="replace") as handle:
                 lines = handle.readlines()
         except OSError:
             continue
-
         seen: list[int] = []
         pending: list[str] = []
         for line in lines:
@@ -3772,10 +3035,11 @@ def _ladder_logs_evidence(
         for verdict in pending:
             if final is not None:
                 (failing if verdict == "FAIL" else passing).append(final)
-
     recall = (
-        {"status": "fail", "rung": min(failing)} if failing
-        else {"status": "pass", "rung": max(passing)} if passing
+        {"status": "fail", "rung": min(failing)}
+        if failing
+        else {"status": "pass", "rung": max(passing)}
+        if passing
         else {"status": "untested", "rung": None}
     )
     return [by_ctx[ctx] for ctx in sorted(by_ctx)], recall
@@ -3804,7 +3068,6 @@ def _ladder_db_evidence(model: str) -> tuple[dict, dict]:
         runs = run_repo.get_by_model(model, 20) or []
     except Exception:  # a broken DB row must not hide the file-based evidence
         return stable, raw_fastest
-
     for run in runs:
         config_id = getattr(run, "best_config_id", None)
         if not config_id:
@@ -3853,7 +3116,6 @@ def lab_ladder() -> dict[str, Any]:
     directory = Path(_LADDER_RESULTS_DIR)
     markdown = _ladder_markdown_records(directory)
     picks = _ladder_picks_records(directory)
-
     models: list[dict[str, Any]] = []
     for model in sorted(set(markdown) | set(picks)):
         evidence = markdown.get(model) or picks[model]
@@ -3921,9 +3183,7 @@ def _parse_min_speed(payload: dict[str, Any]) -> float:
             status_code=400, detail="min_speed must be a number between 0 and 100"
         ) from None
     if not 0 <= value <= 100:
-        raise HTTPException(
-            status_code=400, detail="min_speed must be between 0 and 100"
-        )
+        raise HTTPException(status_code=400, detail="min_speed must be between 0 and 100")
     return value
 
 
@@ -3940,78 +3200,71 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
     Returns a job id; poll GET /lab/sandbox-run/{job_id}.
 
     """
-
     import uuid as _uuid
-
     from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS
 
     task_id = str(payload.get("task") or "")
-
     model = str(payload.get("model") or "")
-
     reasoning = str(payload.get("reasoning") or "off")
-
     min_speed = _parse_min_speed(payload)
-
     max_output_tokens = _parse_max_output_tokens(payload)
-
     cad_engine = str(payload.get("cad_engine") or "")
-
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
-
     if not model:
         raise HTTPException(status_code=400, detail="model is required")
-
     job_id = str(_uuid.uuid4())
-
     _sandbox_jobs[job_id] = {
-        "status": "pending", "result": None, "error": None, "reasoning": reasoning,
-        "min_speed": min_speed, "max_output_tokens": max_output_tokens,
+        "status": "pending",
+        "result": None,
+        "error": None,
+        "reasoning": reasoning,
+        "min_speed": min_speed,
+        "max_output_tokens": max_output_tokens,
         "cad_engine": cad_engine,
     }
-
     background.add_task(
-        _run_sandbox_job, job_id, task_id, model, reasoning, min_speed,
-        max_output_tokens, cad_engine,
+        _run_sandbox_job,
+        job_id,
+        task_id,
+        model,
+        reasoning,
+        min_speed,
+        max_output_tokens,
+        cad_engine,
     )
-
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
 
 
 @router.get("/lab/sandbox-run/{job_id}")
 def lab_sandbox_status(job_id: str) -> dict[str, Any]:
     """Poll a sandbox job."""
-
     job = _sandbox_jobs.get(job_id)
-
     if job is None:
         raise HTTPException(status_code=404, detail="Unknown job id")
-
     return {"job_id": job_id, **job}
 
 
 async def _run_sandbox_job(
-    job_id: str, task_id: str, model: str, reasoning: str = "off",
-    min_speed: float = 1.0, max_output_tokens: int = 0,
+    job_id: str,
+    task_id: str,
+    model: str,
+    reasoning: str = "off",
+    min_speed: float = 1.0,
+    max_output_tokens: int = 0,
     cad_engine: str = "",
 ) -> None:
     """Background worker: run the sandbox task with the repair loop."""
-
     from datetime import datetime as _dt
-
     from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, SandboxPolicy
-
     from lm_optimizer.services.sandbox_runner import SandboxRunner, apply_retention
     from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
-
     from lm_optimizer.services.sandbox_context import resolve_sandbox_load
 
     definition = SANDBOX_TASKS[task_id]
     sandbox_config, effective_context = resolve_sandbox_load(model)
     if task_id == "company_website":
         from dataclasses import replace as _replace_definition
-
         from lm_optimizer.services.sandbox_lab import random_web_prompt
 
         definition = _replace_definition(definition, prompt=random_web_prompt())
@@ -4029,14 +3282,11 @@ async def _run_sandbox_job(
     from lm_optimizer.services.sandbox_lab import sampling_temperature
 
     temperature = sampling_temperature(task_id)
-
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
-
     base_dir = Path("results") / "sandbox" / task_id
-
     workdir = base_dir / stamp
-
     from lm_optimizer.services.sandbox_lab import compute_sandbox_timeout
+
     _eff = compute_sandbox_timeout(definition, min_speed)
     policy = SandboxPolicy(
         workdir=workdir,
@@ -4044,7 +3294,6 @@ async def _run_sandbox_job(
         timeout_s=_eff,
         allowed_executables=definition.allowed_executables,
     )
-
     from lm_optimizer.services.sandbox_runner import build_command_for
 
     runner = SandboxRunner(
@@ -4055,16 +3304,12 @@ async def _run_sandbox_job(
         command=build_command_for(definition),
         model=model,
     )
-
     client = None
     lease = None
     launch_command = ""
-
     try:
         _sandbox_jobs[job_id]["status"] = "running"
-
         client = await get_lm_client(echo_probe=False)
-
         # A model without vision cannot run a vision task. The UI never offers
         # one, but an API caller can still ask; refuse before paying the load
         # cost instead of producing a misleading 400/HTTP failure row.
@@ -4078,13 +3323,9 @@ async def _run_sandbox_job(
                 _sandbox_jobs[job_id] = {
                     "status": "failed",
                     "result": None,
-                    "error": (
-                        f"vision task skipped: {model} does not report vision "
-                        "support"
-                    ),
+                    "error": (f"vision task skipped: {model} does not report vision support"),
                 }
                 return
-
         # The API job must load the model itself; chat_completion alone cannot
         # guarantee a resident model and used to hang forever on a cold server.
         # Unload first so a stale instance with a different context can never
@@ -4107,15 +3348,10 @@ async def _run_sandbox_job(
             return
 
         async def _generate(feedback: str) -> str:
-
             prompt = definition.prompt
-
             if feedback:
                 prompt = feedback + "\n\n" + definition.prompt
-
-            reasoning_value = (
-                None if reasoning.strip().lower() in ("", "default") else reasoning
-            )
+            reasoning_value = None if reasoning.strip().lower() in ("", "default") else reasoning
             images = None
             image_path = getattr(definition, "image_path", "")
             if image_path:
@@ -4124,11 +3360,7 @@ async def _run_sandbox_job(
 
                 img_path = _Path(image_path)
                 if img_path.exists():
-                    mime = (
-                        "image/png"
-                        if img_path.suffix.lower() == ".png"
-                        else "image/jpeg"
-                    )
+                    mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
                     b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
                     images = [f"data:{mime};base64,{b64}"]
             response = await client.chat_completion(
@@ -4141,16 +3373,14 @@ async def _run_sandbox_job(
                 timeout_cap_s=policy.timeout_s,
                 retry=False,
             )
-
             choices = response.get("choices") or []
-
             if not choices:
                 return ""
-
             content = choices[0].get("message", {}).get("content", "") or ""
             # Retain the separate thinking channel as a sidecar (GeneratedText
             # is a str subclass, so scoring is unchanged).
             from lm_optimizer.services.sandbox_runner import GeneratedText
+
             thinking = ""
             if isinstance(response, dict):
                 thinking = response.get("thinking_text", "") or ""
@@ -4164,16 +3394,13 @@ async def _run_sandbox_job(
         result = await runner.run_async(_generate)
         result.load_s = load_s
         duration_s = time.perf_counter() - started
-
         apply_retention(base_dir, policy)
-
         from lm_optimizer.services.sandbox_history import (
             record_run as _record_run,
             settings_from_reasoning as _settings_from_reasoning,
         )
 
         execution_backend = "mcp" if definition.kind.value == "blender" else ""
-
         settings = _settings_from_reasoning(
             reasoning,
             context_length=effective_context,
@@ -4183,7 +3410,6 @@ async def _run_sandbox_job(
         settings["backend"] = getattr(client, "backend_name", "") or ""
         if launch_command:
             settings["launch_command"] = launch_command
-
         _record_run(
             model,
             task_id,
@@ -4194,20 +3420,17 @@ async def _run_sandbox_job(
             settings=settings,
             execution_backend=execution_backend,
         )
-
         _sandbox_jobs[job_id] = {
             "status": "completed",
             "result": result.as_dict(),
             "error": None,
         }
-
     except Exception as e:  # noqa: BLE001
         _sandbox_jobs[job_id] = {
             "status": "failed",
             "result": None,
             "error": f"{type(e).__name__}: {e}"[:300],
         }
-
     finally:
         if lease is not None:
             try:
@@ -4217,13 +3440,11 @@ async def _run_sandbox_job(
         if client is not None:
             try:
                 await client.close()
-
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
 
 
 #: In-memory sandbox jobs (same lifetime semantics as the judge jobs).
-
 _sandbox_jobs: dict[str, dict] = {}
 
 
@@ -4237,82 +3458,57 @@ def _local_measurements() -> dict[str, tuple[float, str, int | None]]:
     result at 4096 tokens is NOT comparable with a 9 tok/s result at 16384.
 
     """
-
     import json
-
     import sqlite3
-
     from lm_optimizer.config import config
 
     db_path = config.storage.database_path
-
     if not db_path or not db_path.exists():
         return {}
-
     out: dict[str, tuple[float, str, int | None]] = {}
-
     try:
         con = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
-
         con.row_factory = sqlite3.Row
-
         runs = con.execute(
             "SELECT id, model_id, created_at FROM runs "
             "WHERE status IN ('completed_no_validated_winner','success','completed') "
             "ORDER BY created_at DESC"
         ).fetchall()
-
         seen: set[str] = set()
-
         for run in runs:
             model_id = run["model_id"]
-
             if model_id in seen:
                 continue
-
             speeds: list[float] = []
-
             contexts: list[int] = []
-
             for cfg in con.execute(
                 "SELECT metrics_json, context_length FROM configurations "
                 "WHERE run_id=? AND status='passed'",
                 (run["id"],),
             ):
                 raw = cfg["metrics_json"]
-
                 if raw:
                     try:
                         for t in json.loads(raw):
                             g = t.get("generation_tok_s")
-
                             if isinstance(g, (int, float)) and t.get("category") == "speed":
                                 speeds.append(g)
-
                     except Exception:
                         continue
-
                 if cfg["context_length"]:
                     contexts.append(int(cfg["context_length"]))
-
             if len(speeds) >= 4:
                 ctx = max(contexts) if contexts else None
-
                 out[model_id] = (statistics.median(speeds), run["id"], ctx)
-
                 seen.add(model_id)
-
         con.close()
-
     except Exception as e:  # noqa: BLE001
         logger.debug("lab local measurement load failed", error=str(e))
-
     return out
 
 
 def _lab_catalog() -> list:
     """Curated catalog for the recommender (mirrors the CLI catalogue)."""
-
     from lm_optimizer.services.recommender import Confidence, ModelCatalogEntry
 
     def entry(**kw) -> dict[str, Any]:
@@ -4328,9 +3524,7 @@ def _lab_catalog() -> list:
             capabilities=["chat", "tools"],
             confidence=Confidence.C,
         )
-
         base.update(kw)
-
         return ModelCatalogEntry(**base)
 
     return [
@@ -4415,39 +3609,30 @@ def _lab_catalog() -> list:
 
 
 # Import logger
-
 import structlog
-
 
 logger = structlog.get_logger(__name__)
 
 
 def _internal_error(action: str, exc: Exception) -> HTTPException:
     """Log the real exception and return a generic 500 response."""
-
     logger.exception("API internal error", action=action)
-
     return HTTPException(status_code=500, detail="Internal server error")
 
 
 def _audit_config_change(action: str, **fields) -> None:
     """Emit a structured audit event for state-changing config operations."""
-
     payload = {key: value for key, value in fields.items() if value is not None}
-
     logger.info("config_change", action=action, **payload)
 
 
 # --- Ollama defaults (mirrors LM Studio persistence loop) ---
-
 from pydantic import BaseModel as _OllamaBaseModel
 
 
 class _OllamaRestoreRequest(_OllamaBaseModel):
     model_id: str
-
     backup: str = "latest"
-
     dry_run: bool = False
 
 
@@ -4457,26 +3642,19 @@ def get_ollama_default(model_id: str) -> dict[str, Any]:
 
     try:
         path = resolve_ollama_defaults_path(model_id)
-
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
-
     existed = path.exists()
-
     fields = {}
-
     if existed:
         try:
             import json
 
             with open(path, "r", encoding="utf-8") as f:
                 doc = json.load(f)
-
             fields = doc.get("config", {})
-
         except Exception:
             fields = {}
-
     return {"model_id": model_id, "path": str(path), "exists": existed, "fields": fields}
 
 
@@ -4485,29 +3663,22 @@ def save_ollama_default(run_id: UUID, dry_run: bool = False) -> dict[str, Any]:
     from lm_optimizer.services.ollama_defaults import DefaultsError, save_run_ollama_defaults
 
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     try:
         result = save_run_ollama_defaults(run, dry_run=dry_run)
-
     except DefaultsError as e:
         raise HTTPException(status_code=409, detail=str(e)) from None
-
     _audit_config_change(
         "save_ollama_default",
         run_id=str(run_id),
         model_id=getattr(getattr(run, "model", None), "id", None),
         dry_run=dry_run,
     )
-
     return result.to_dict() if hasattr(result, "to_dict") else result
 
 
 # --- Ollama restore + diff (missing from batch 1 review) ---
-
-
 @router.post("/ollama-default/restore")
 def restore_ollama_default(request: RestoreDefaultsRequest) -> dict[str, Any]:
     from lm_optimizer.services.ollama_defaults import DefaultsError, restore_ollama_defaults
@@ -4516,17 +3687,14 @@ def restore_ollama_default(request: RestoreDefaultsRequest) -> dict[str, Any]:
         result = restore_ollama_defaults(
             request.model_id, backup=request.backup, dry_run=request.dry_run
         )
-
     except DefaultsError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
-
     _audit_config_change(
         "restore_ollama_default",
         model_id=request.model_id,
         backup=request.backup,
         dry_run=request.dry_run,
     )
-
     return result.to_dict() if hasattr(result, "to_dict") else result
 
 
@@ -4535,25 +3703,17 @@ def get_run_ollama_default_diff(run_id: UUID) -> dict[str, Any]:
     from dataclasses import replace as _replace
 
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     best = run.get_best_config()
-
     if best is None:
         raise HTTPException(status_code=404, detail="No validated winner in this run")
-
     config = best.config
-
     if config is None:
         raise HTTPException(status_code=404, detail="No validated winner config")
-
     if config.context_length is None and getattr(best, "context_length", None):
         config = _replace(config, context_length=best.context_length)
-
     model_id = getattr(getattr(run, "model", None), "id", "") or ""
-
     from lm_optimizer.services.ollama_defaults import diff_ollama_defaults
 
     return diff_ollama_defaults(model_id, config)
@@ -4562,56 +3722,39 @@ def get_run_ollama_default_diff(run_id: UUID) -> dict[str, Any]:
 @router.post("/runs/{run_id}/verify-ollama-default")
 async def verify_ollama_default(run_id: UUID) -> dict[str, Any]:
     """Verify saved Ollama defaults via echo load (never writes)."""
-
     from dataclasses import replace as _replace
 
     run = run_repo.get(str(run_id))
-
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
-
     best = run.get_best_config()
-
     if best is None:
         raise HTTPException(status_code=404, detail="No validated winner in this run")
-
     config = best.config
-
     if config is None:
         raise HTTPException(status_code=404, detail="No validated winner config")
-
     if config.context_length is None and getattr(best, "context_length", None):
         config = _replace(config, context_length=best.context_length)
-
     model_id = getattr(getattr(run, "model", None), "id", "") or ""
-
     _client_result = get_lm_client(echo_probe=False)
-
     if hasattr(_client_result, "__await__"):
         client = await _client_result
-
     else:
         client = _client_result
-
     try:
         from lm_optimizer.services.lmstudio_default_verify import verify_defaults
 
         result = await verify_defaults(model_id, config, client=client)
-
     finally:
         try:
             if hasattr(client, "close"):
                 await client.close()
-
         except Exception as exc:
             log_best_effort("best-effort operation failed", exc)
-
     return result
 
 
 # --- Monitoring / profiling helper routes ---
-
-
 @router.get("/monitor/gpu-status")
 def get_gpu_status() -> dict[str, Any]:
     from lm_optimizer.services.host.gpu_monitor import should_run_tests
@@ -4620,8 +3763,6 @@ def get_gpu_status() -> dict[str, Any]:
 
 
 # --- Speculative decoding + KV cache helpers exposed via routes ---
-
-
 @router.post("/runs/{run_id}/auto-tune-speculative")
 def auto_tune_speculative_for_run(run_id: UUID) -> dict[str, Any]:
     from lm_optimizer.api.routes import auto_tune_speculative
@@ -4637,43 +3778,29 @@ def auto_tune_kv_cache_for_run(run_id: UUID, gpu_vram_gb: float = 8.0) -> dict[s
 
 
 # --- End of added routes ---
-
-
 # --- Speculative decoding + KV cache auto-tuning helpers ---
-
-
 def auto_tune_speculative(config, best_config=None) -> dict[str, Any]:
     """Auto-select speculative decoding params based on model size and config."""
-
     return {"draftSimple": True, "draftMaxTokens": 3, "draftMinTokens": 0, "draftMtp": False}
 
 
 def auto_tune_kv_cache(config, gpu_vram_gb=8.0) -> dict[str, Any]:
     """Auto-select KV cache quantization based on GPU VRAM."""
-
     if gpu_vram_gb >= 24:
         return {"vCacheQuantizationType": "q8_0", "kCacheQuantizationType": "q8_0"}
-
     elif gpu_vram_gb >= 12:
         return {"vCacheQuantizationType": "q4_0", "kCacheQuantizationType": "q4_0"}
-
     else:
         return {"vCacheQuantizationType": "f16", "kCacheQuantizationType": "f16"}
 
 
 def wire_monitoring(test_manager_instance) -> dict[str, Any]:
     """Wire hw_monitor into test_manager for real-time profiling."""
-
     from lm_optimizer.services.host.hardware import HardwareDetector
 
     detector = HardwareDetector()
-
     info = detector.detect()
-
     gpus = getattr(info, "gpus", None) or []
-
     vram_gb = float(getattr(gpus[0], "vram_gb", 8.0) if gpus else 8.0)
-
     test_manager_instance.vram_floor_mb = int(vram_gb * 1024 * 0.9)
-
     return {"vram_gb": vram_gb, "floor_mb": test_manager_instance.vram_floor_mb}

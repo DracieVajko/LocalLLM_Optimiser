@@ -188,7 +188,7 @@ def _code_fingerprint(code: str) -> str:
     """
     stripped = re.sub(r"#[^\n]*", "", code)
     stripped = re.sub(r"\s+", "", stripped)
-    return hashlib.sha1(stripped.encode("utf-8")).hexdigest()
+    return hashlib.sha256(stripped.encode("utf-8")).hexdigest()
 
 
 @dataclass

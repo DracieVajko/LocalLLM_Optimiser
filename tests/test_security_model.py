@@ -48,6 +48,27 @@ def test_mutating_request_requires_token(monkeypatch):
         assert present.status_code != 401
 
 
+def test_foreign_host_header_is_refused_on_loopback_bind():
+    """DNS rebinding: a non-loopback Host must not reach the loopback server."""
+    with TestClient(app, raise_server_exceptions=False) as client:
+        evil = client.get("/api/version", headers={"Host": "evil.example.com"})
+        assert evil.status_code == 400
+        assert "Host" in evil.json()["detail"]
+
+        local = client.get("/api/version", headers={"Host": "127.0.0.1:8080"})
+        assert local.status_code == 200
+        named = client.get("/api/version", headers={"Host": "localhost:8080"})
+        assert named.status_code == 200
+
+
+def test_foreign_host_header_allowed_when_bound_remotely(monkeypatch):
+    """Remote mode (opt-in + token) deliberately accepts other hostnames."""
+    monkeypatch.setattr(config.web_ui, "host", "0.0.0.0")
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/api/version", headers={"Host": "lab.example.com"})
+        assert response.status_code == 200
+
+
 def test_cross_origin_mutation_is_refused():
     """A visited web page can send simple POSTs to loopback: refuse them.
 
