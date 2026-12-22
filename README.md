@@ -9,19 +9,20 @@
 compare models on real sandbox tasks with evidence, not vibes.**
 
 LLMOptimiser measures instead of guessing. It talks to your local
-inference server ([LM Studio](https://lmstudio.ai), Unsloth Desktop, Ollama),
-sweeps the settings the server exposes over REST, and keeps the fastest
-configuration that still passes a fixed quality suite. It also runs a model
-sandbox - reproducible tasks with real acceptance checks (HTML, CAD/STL,
+inference server ([LM Studio](https://lmstudio.ai), Unsloth Desktop, Ollama,
+llama.cpp), sweeps the settings the server exposes over REST, and keeps the
+fastest configuration that still passes a fixed quality suite. It also runs a
+model sandbox - reproducible tasks with real acceptance checks (HTML, CAD/STL,
 Blender MCP, vision) - so two models can be compared on the same prompt and the
-artifacts inspected.
+artifacts inspected. The workspace ships as a browser UI, a native desktop shell
+and a CLI, and bundles 45 CAD / 3D-modeling agent skills.
 
 - 🔍 **Probes what your server actually accepts** - unknown load keys are
   rejected before a model loads, so the capability list is measured, not assumed.
 - ⚡ **Finds the fastest configuration that still passes quality gates** -
   context length, flash attention, KV placement, batch sizes, with the evidence
   attached to every result.
-- 🧪 **21 sandbox tasks** - web, research, security, writing, vision, CAD and
+- 🧪 **22 sandbox tasks** - web, research, security, writing, vision, CAD and
   Blender; each one has real checks, and a run that was not measured is never
   reported as `0.0`.
 - 🧱 **3D work that is validated, not just generated** - Blender MCP sessions
@@ -50,10 +51,11 @@ Quick start:
 git clone https://github.com/DracieVajko/LocalLLM_Optimiser.git
 cd LocalLLM_Optimiser
 pip install -e ".[dev]"
-lm-optimizer status                        # is LM Studio reachable?
-lm-optimizer optimize <model-id>           # search the best configuration
-lm-optimizer lab sandbox --task cad_shovel_handle --model <model-id>
-python -m lm_optimizer.web_main            # http://127.0.0.1:8080
+llmoptimiser status                        # is LM Studio reachable?
+llmoptimiser optimize <model-id>           # search the best configuration
+llmoptimiser lab sandbox --task cad_shovel_handle --model <model-id>
+llmoptimiser-web                           # http://127.0.0.1:8080
+# `lm-optimizer` / `lm-optimizer-web` remain compatible aliases.
 ```
 
 ---
@@ -118,7 +120,7 @@ searches inference configurations, but for a different job.
 | Target runtime | Consumer/local servers: LM Studio, Unsloth Desktop, Ollama, llama.cpp | Datacenter serving frameworks: vLLM, SGLang |
 | What is searched | Load configuration (context, flash attention, KV placement, batches) with quality gates | Server/client parameters (parallelism, batching, concurrency) |
 | Quality | Fixed quality suite plus artifact checks - the fastest broken config never wins | Performance metrics only (TTFT, ITL, throughput) |
-| Model capability | 21 sandbox tasks with real artifacts (HTML, STL, `.blend`, images), pixel and geometry checks | None |
+| Model capability | 22 sandbox tasks with real artifacts (HTML, STL, `.blend`, images), pixel and geometry checks | None |
 | Hardware | Measured on your machine; fit is estimated from file size | Estimated from GPU TFLOPS tables, or measured |
 | Multi-GPU | Out of scope | Tensor/data parallel sweeps |
 | Output | SQLite history, Markdown reports, Web UI with artifact previews | JSON results + interactive Pareto dashboard |
@@ -185,12 +187,29 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-The install creates two console commands: `lm-optimizer` (CLI) and
-`lm-optimizer-web` (browser UI). They also run without the scripts as
-`python -m lm_optimizer` and `python -m lm_optimizer.web_main`.
+The install creates the primary console commands `llmoptimiser` (CLI) and
+`llmoptimiser-web` (browser UI), plus the backwards-compatible aliases
+`lm-optimizer` and `lm-optimizer-web`. Everything also runs without installed
+scripts as `python -m lm_optimizer` and `python -m lm_optimizer.web_main`.
+
+You can also use the exact lockfile with `uv`:
+
+```bash
+uv sync --extra dev
+uv run llmoptimiser status
+```
 
 Optional launchers for Windows (`.bat`) and Linux/macOS (`.sh`) are in the
-repository root (`start.bat`, `start.sh`).
+repository root (`start.bat`, `start.sh`). A prebuilt Windows desktop shell is
+`llm-optimiser-desktop.exe` (source and build steps in [`desktop/`](desktop/)).
+
+Verify the installation:
+
+```bash
+llmoptimiser --version
+llmoptimiser status --quick
+llmoptimiser skills list            # 45 bundled CAD / 3D modeling skills
+```
 
 ## 6. Quick start
 
@@ -578,26 +597,35 @@ isometric 3D SVG preview with its measured stats, not as raw text.
 ## 14. Web UI
 
 ```bash
-lm-optimizer-web                     # after installation
+llmoptimiser-web                     # after installation
 python -m lm_optimizer.web_main      # equivalent, no install needed
 # http://127.0.0.1:8080
 ```
 
 Pages: **Overview** (system snapshot, live status, model groups), **Runs**
-(filter/search, bulk actions, compare), **Sandbox** (by model or by test - pick
-one test and compare every model that ran it, with the failed and
-not-measured runs listed below; artifacts, AI compare), **Models** and **Model
-detail** (per-model runs, analytics, best config), **Summaries**, **Compare**
-(run-vs-run or AI model compare), **Image endpoint**, **Artifacts**, **CLI &
-scripts**, **MTP models**, **Schedule**, and **System info**. Everything the API
-exposes is under a single `/api` prefix; a websocket streams progress. If LM
-Studio is down, the read-only pages still render and show an error banner.
+(filter/search, bulk actions, compare, export), **Sandbox** (by model or by
+test, artifacts, AI compare), **Models** and **Model detail** (per-model runs,
+analytics, best config), **Summaries**, **Compare** (run-vs-run or AI model
+compare), **Ladder** (context-ladder evidence), **Image endpoint**, **Artifacts**,
+**CLI & scripts**, **MTP models**, **Schedule**, **System info**, and **Settings**
+(General, Endpoints, Benchmark defaults, Safety & advanced, Shortcuts & about).
+A command palette (`Ctrl+K`) searches runs and pages; light/dark themes and a
+390 px mobile layout are supported. Everything the API exposes is under a single
+`/api` prefix; a websocket streams progress. If LM Studio is down, the read-only
+pages still render and show an error banner.
 
-![Workspace overview](docs/screenshots/workspace-overview-2026-12-08.png)
+![Workspace overview](docs/media/screenshots/overview-light.png)
 
-| Sandbox by test | Run detail |
+| Sandbox | Compare |
 |---|---|
-| ![Sandbox by test](docs/screenshots/sandbox-by-test-2026-12-08.png) | ![Run detail](docs/screenshots/run-detail-2026-12-08.png) |
+| ![Sandbox](docs/media/screenshots/sandbox-light.png) | ![Compare](docs/media/screenshots/compare-light.png) |
+| **Model detail** | **Settings** |
+| ![Model detail](docs/media/screenshots/model-detail-light.png) | ![Settings](docs/media/screenshots/settings-light.png) |
+| **Dark theme** | **Mobile** |
+| ![Dark overview](docs/media/screenshots/overview-dark.png) | ![Mobile](docs/media/screenshots/overview-mobile.png) |
+
+Every screen, output format and the animated tour are documented in
+[`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md).
 
 A native desktop window is available: [`desktop/`](desktop/) is a Rust front-end
 (`llm-optimiser-desktop.exe`) that starts the local server if needed. The
@@ -609,9 +637,8 @@ browser, and the CLI stays a separate, optional interface.
 It binds `127.0.0.1` by default. Binding to another interface requires both
 `LM_OPTIMIZER_ALLOW_REMOTE=1` and `LM_OPTIMIZER_API_TOKEN`; mutating
 requests from non-loopback clients must then send `X-API-Token`. Put an
-authenticating reverse proxy in front of it for anything wider.
-
-If LM Studio is down, the read-only pages still work and say so.
+authenticating reverse proxy in front of it for anything wider. See
+[`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md).
 
 ## 15. History and configuration
 
@@ -708,6 +735,7 @@ MIT - see [`LICENSE`](LICENSE).
 
 | Document | What it covers |
 |---|---|
+| [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md) | Every UI surface, screenshots and output formats |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, module map, data flow |
 | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) | Every setting, its default and its effect |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptoms, causes, fixes |
@@ -722,3 +750,25 @@ MIT - see [`LICENSE`](LICENSE).
 | [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md) | Every sandbox check, weight and critical gate |
 | [`docs/AI_COMPARE_PROMPT.md`](docs/AI_COMPARE_PROMPT.md) | Copy-paste prompt for an external AI comparison |
 | [`docs/README.md`](docs/README.md) | Full documentation index |
+
+## Showcase
+
+[![LLMOptimiser UI showcase](docs/media/showcase.gif)](docs/media/video/llmoptimiser-showcase.mp4)
+
+A 19-second tour through the workspace (Overview → Runs → Sandbox → Models →
+Model detail → Compare → Settings → dark mode). The GIF is embedded above and
+plays on GitHub; the higher-quality MP4 is in
+[`docs/media/video/llmoptimiser-showcase.mp4`](docs/media/video/llmoptimiser-showcase.mp4).
+
+| Overview | Model detail |
+|---|---|
+| ![Overview](docs/media/screenshots/overview-light.png) | ![Model detail](docs/media/screenshots/model-detail-light.png) |
+| **Sandbox** | **Compare** |
+| ![Sandbox](docs/media/screenshots/sandbox-light.png) | ![Compare](docs/media/screenshots/compare-light.png) |
+| **Settings** | **Dark theme** |
+| ![Settings](docs/media/screenshots/settings-light.png) | ![Dark theme](docs/media/screenshots/overview-dark.png) |
+
+All screenshots are captured from a real local instance (desktop 1440×900 and
+mobile 390×844). The complete surface-by-surface documentation — Web UI, desktop
+shell, CLI/API, artifacts and outputs — is in
+[`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md).

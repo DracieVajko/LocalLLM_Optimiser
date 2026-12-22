@@ -1254,6 +1254,23 @@ tbody tr:hover { background: var(--surface-warm); }
   .about-list dd { margin-bottom: 8px; }
 }
 
+
+/* responsive layout fixes after the redesign overrides */
+.search-wrap { min-width: 196px; }
+.search-trigger { min-width: 196px; width: 100%; padding: 0 60px 0 12px; justify-content: flex-start; }
+@media (max-width: 1180px) {
+  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-wrap { min-width: 36px; }
+  .search-trigger { min-width: 36px; width: 36px; padding: 0; justify-content: center; }
+}
+@media (max-width: 640px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-wrap { min-width: 36px; }
+  .search-trigger { min-width: 36px; width: 36px; padding: 0; justify-content: center; }
+}
 .tabs {padding-bottom: 2px;}
 
 </style>

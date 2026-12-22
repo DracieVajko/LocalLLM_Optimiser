@@ -2,6 +2,7 @@
 
 | Path | What it is |
 |---|---|
+| `UI_SHOWCASE.md` | Every UI surface (Web UI, desktop shell, CLI/API), screenshots, animated tour and output formats. |
 | `ARCHITECTURE.md` | Layers, module map and data flow of the whole system. |
 | `CONFIGURATION.md` | Every environment variable, its default and what it influences. |
 | `TROUBLESHOOTING.md` | Symptoms, real causes and the fixes that worked. |
