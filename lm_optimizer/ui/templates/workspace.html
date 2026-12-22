@@ -3,43 +3,46 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LLM Optimiser — Workspace</title>
-    <meta name="description" content="Local LLM optimiser workspace: runs, sandbox, comparison and system info." />
+    <title>LLMOptimiser — Workspace</title>
+    <meta name="application-name" content="LLMOptimiser" />
+    <meta name="description" content="LLMOptimiser (LLM Optimiser) workspace: runs, sandbox, comparison and system info." />
     <style data-od-inline-asset="styles.css">
 
       :root {
-        --bg: #f7f8fc;
-        --surface: #ffffff;
-        --surface-warm: #eef1ff;
-        --fg: #111827;
-        --fg-2: #374151;
-        --muted: #5f6674;
-        --meta: #4f46e5;
-        --border: #dfe3ed;
-        --border-soft: #eef1f7;
-        --accent: #4f46e5;
+        --bg: #f4f2ec;
+        --surface: #fffefa;
+        --surface-warm: #f8f6f0;
+        --surface-3: #efede5;
+        --fg: #14161a;
+        --fg-2: #3c414b;
+        --muted: #6b707b;
+        --meta: #2452e0;
+        --border: #e3dfd4;
+        --border-soft: #efede5;
+        --accent: #2452e0;
         --accent-on: #ffffff;
-        --accent-hover: color-mix(in oklab, var(--accent), black 8%);
-        --accent-active: color-mix(in oklab, var(--accent), black 14%);
-        --success: #10b981;
-        --warn: #f59e0b;
-        --danger: #ef4444;
-        --font-display: Inter, system-ui, sans-serif;
-        --font-body: Inter, system-ui, sans-serif;
-        --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+        --accent-hover: #1a3fc4;
+        --accent-active: #1636ab;
+        --success: #0e7d57;
+        --warn: #a15c07;
+        --danger: #b3261e;
+        --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+        --font-body: "Inter", "Aptos", "Segoe UI", system-ui, -apple-system, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+        --font-heading: var(--font-display);
         --text-xxs: 10px;
         --text-tiny: 11px;
         --text-xs: 12px;
-        --text-sm: 14px;
-        --text-base: 16px;
-        --text-lg: 18px;
+        --text-sm: 13.5px;
+        --text-base: 14px;
+        --text-lg: 16px;
         --text-h1: 28px;
-        --text-xl: 24px;
+        --text-xl: 28px;
         --text-2xl: 36px;
         --text-3xl: 54px;
         --text-4xl: 76px;
-        --leading-body: 1.52;
-        --leading-tight: 1.04;
+        --leading-body: 1.5;
+        --leading-tight: 1.08;
         --tracking-display: -0.025em;
         --space-1: 4px;
         --space-2: 8px;
@@ -52,21 +55,27 @@
         --section-y-desktop: 104px;
         --section-y-tablet: 72px;
         --section-y-phone: 52px;
-        --radius-sm: 10px;
-        --radius-md: 16px;
-        --radius-lg: 24px;
-        --radius-pill: 9999px;
+        --radius-sm: 9px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        --radius-pill: 999px;
         --elev-flat: none;
         --elev-ring: 0 0 0 1px var(--border);
-        --elev-raised: 0 22px 58px rgba(17, 24, 39, 0.11);
-        --focus-ring: 0 0 0 4px rgba(79, 70, 229, 0.24);
+        --elev-raised: 0 22px 58px rgba(20, 22, 26, 0.11);
+        --focus-ring: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 72%);
         --motion-fast: 150ms;
         --motion-base: 240ms;
         --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
-        --container-max: 1180px;
+        --container-max: 1480px;
         --container-gutter-desktop: 36px;
         --container-gutter-tablet: 24px;
         --container-gutter-phone: 16px;
+        --sidebar-bg: #111418;
+        --sidebar-ink: #b7bcc6;
+        --sidebar-muted: #7c838f;
+        --sidebar-border: #23272d;
+        --lime: #c8f169;
+        --lime-ink: #10160a;
       }
     
 
@@ -76,61 +85,66 @@
 }
 
 :root {
-  --sidebar-w: 248px;
-  --topbar-h: 64px;
-  --font-heading: "IBM Plex Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  --chart-1: #4f46e5;
-  --chart-2: #0d9488;
-  --chart-3: #d97706;
-  --chart-4: #e11d48;
-  --chart-5: #0284c7;
-  --ok-bg: #ecfdf5;
-  --ok-fg: #047857;
-  --warn-bg: #fffbeb;
-  --warn-fg: #b45309;
-  --bad-bg: #fef2f2;
-  --bad-fg: #b91c1c;
-  --code-bg: #f8fafc;
-  --chart-grid: #e8ecf5;
-  --shadow-sm: 0 1px 2px rgba(17, 24, 39, .05);
-  --shadow-md: 0 8px 24px rgba(17, 24, 39, .08);
+  --sidebar-w: 258px;
+  --topbar-h: 66px;
+  --font-heading: var(--font-display);
+  --chart-1: #2452e0;
+  --chart-2: #0c7c79;
+  --chart-3: #c2740c;
+  --chart-4: #be185d;
+  --chart-5: #6d4bd8;
+  --ok-bg: #e7f6ef;
+  --ok-fg: #0e7d57;
+  --warn-bg: #fcf1dd;
+  --warn-fg: #a15c07;
+  --bad-bg: #fbe9e7;
+  --bad-fg: #b3261e;
+  --code-bg: #f7f5ef;
+  --chart-grid: #e9e6dd;
+  --shadow-sm: 0 1px 2px rgba(20, 22, 26, .05);
+  --shadow-md: 0 10px 30px rgba(20, 22, 26, .09);
   --scrim: rgba(17, 24, 39, .45);
 }
 
 [data-theme="dark"] {
-  --bg: #0d1020;
-  --surface: #151a2e;
-  --surface-warm: #1d2340;
-  --fg: #f3f4f8;
-  --fg-2: #cbd2e3;
-  --muted: #9aa4bf;
-  --meta: #a5a6ff;
-  --border: #2c3552;
-  --border-soft: #222a43;
-  --accent: #8b8cf6;
-  --accent-on: #0d1020;
-  --accent-hover: #a0a1ff;
-  --accent-active: #c7c8ff;
-  --success: #34d399;
+  --bg: #0b0e11;
+  --surface: #13171c;
+  --surface-warm: #181d23;
+  --surface-3: #1e242b;
+  --fg: #f2f1ec;
+  --fg-2: #c3c7cf;
+  --muted: #8b919c;
+  --meta: #c8f169;
+  --border: #252c34;
+  --border-soft: #1b2027;
+  --accent: #c8f169;
+  --accent-on: #10160a;
+  --accent-hover: #d6f78a;
+  --accent-active: #e4fba8;
+  --success: #4ade80;
   --warn: #fbbf24;
   --danger: #fb7185;
-  --focus-ring: 0 0 0 4px rgba(139, 140, 246, .34);
-  --chart-1: #a5a6ff;
+  --focus-ring: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 72%);
+  --chart-1: #a9c1ff;
   --chart-2: #2dd4bf;
   --chart-3: #fbbf24;
   --chart-4: #fb7185;
-  --chart-5: #38bdf8;
-  --ok-bg: #10362e;
-  --ok-fg: #6ee7b7;
-  --warn-bg: #3d2d10;
-  --warn-fg: #fcd34d;
-  --bad-bg: #3d1823;
-  --bad-fg: #fda4af;
-  --code-bg: #10152a;
-  --chart-grid: #28314d;
+  --chart-5: #c4b5fd;
+  --ok-bg: #12261d;
+  --ok-fg: #4ade80;
+  --warn-bg: #2a2110;
+  --warn-fg: #fbbf24;
+  --bad-bg: #2b1419;
+  --bad-fg: #fb7185;
+  --code-bg: #0f1317;
+  --chart-grid: #232a32;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
-  --shadow-md: 0 12px 32px rgba(0, 0, 0, .38);
-  --scrim: rgba(3, 5, 14, .7);
+  --shadow-md: 0 12px 34px rgba(0, 0, 0, .42);
+  --scrim: rgba(3, 5, 8, .72);
+  --sidebar-bg: #0d1013;
+  --sidebar-ink: #aab0bb;
+  --sidebar-muted: #727986;
+  --sidebar-border: #1c2128;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -887,10 +901,341 @@ body.has-compare .content { padding-bottom: 120px; }
 .overview-group-head .model-info {display: grid; min-width: 0;}
 .nav-label {font-size: var(--text-tiny);}
 [data-theme="light"] .btn-danger {background: #dc2626;}
+
+/* --- LLMOptimiser workspace redesign (warm paper + ink sidebar + signal lime) --- */
+body { background: var(--bg); font-family: var(--font-body); }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: .55;
+  background-image: radial-gradient(color-mix(in oklab, var(--fg) 6%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+  z-index: 0;
+}
+.app-shell { position: relative; z-index: 1; }
+.sidebar {
+  gap: 0;
+  padding: 0;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--sidebar-border);
+  color: var(--sidebar-ink);
+}
+.brand {
+  gap: 11px;
+  padding: 18px 18px 16px;
+  border-bottom: 1px solid var(--sidebar-border);
+}
+.brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+.brand-text strong {
+  color: #f4f4f0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
+.brand-text small {
+  margin-top: 3px;
+  color: var(--sidebar-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.nav { gap: 1px; padding: 14px 10px 10px; }
+.nav-label {
+  margin: 14px 10px 6px;
+  color: var(--sidebar-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  letter-spacing: .16em;
+}
+.nav-label:first-child { margin-top: 2px; }
+.nav-item {
+  position: relative;
+  gap: 10px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  color: var(--sidebar-ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.nav-item .od-icon { --od-icon-size: 17px; color: inherit; opacity: .82; }
+.nav-item:hover { background: rgba(255, 255, 255, .055); color: #eceee9; }
+.nav-item:hover .od-icon { color: inherit; }
+.nav-item.is-active { background: rgba(200, 241, 105, .11); color: #f1f7df; }
+.nav-item.is-active .od-icon { color: var(--lime); opacity: 1; }
+.nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--lime);
+}
+.nav-count {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, .08);
+  color: var(--sidebar-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+}
+.nav-item.is-active .nav-count { background: rgba(200, 241, 105, .18); color: var(--lime); }
+.sidebar-foot {
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--sidebar-border);
+  background: transparent;
+}
+.backend-line { color: var(--sidebar-ink); font-size: var(--text-tiny); gap: 8px; }
+.sidebar-note { margin-top: 2px; color: var(--sidebar-muted); font-size: var(--text-xxs); line-height: 1.45; }
+.sidebar .nav-item.sidebar-settings {
+  margin-top: 4px;
+  min-height: 36px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .06);
+  color: #e7e9e4;
+  justify-content: center;
+}
+.sidebar .nav-item.sidebar-settings:hover { background: rgba(255, 255, 255, .1); }
+.icon-btn.menu-toggle { display: none; }
+.two-col { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; }
+.two-col > * { min-width: 0; }
+.topbar {
+  height: var(--topbar-h);
+  padding: 0 26px;
+  gap: 12px;
+  background: color-mix(in oklab, var(--bg) 86%, transparent);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(14px);
+}
+.crumb { gap: 8px; color: var(--muted); font-size: var(--text-xs); }
+.crumb strong { font-weight: 600; color: var(--fg); }
+.topbar-actions { gap: 8px; }
+.icon-btn { width: 36px; height: 36px; border-radius: 10px; border-color: var(--border); background: var(--surface); }
+.icon-btn:hover { border-color: var(--border-strong, var(--border)); background: var(--surface-warm); color: var(--fg); }
+.search-trigger {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 10px;
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.search-trigger:hover { border-color: var(--border); box-shadow: var(--shadow-sm); color: var(--muted); }
+.search-trigger kbd { margin-left: auto; background: var(--surface-warm); border-color: var(--border); font-size: var(--text-xxs); }
+.backend-banner { margin: 16px 24px 0; border-radius: var(--radius-md); background: var(--surface); }
+.content { max-width: var(--container-max); padding: 28px 30px 64px; }
+.view { gap: 18px; }
+.page-head { align-items: flex-end; gap: 18px; padding-top: 4px; }
+.page-head h1 {
+  font-family: var(--font-display);
+  font-size: clamp(30px, 3.2vw, 42px);
+  line-height: 1.04;
+  letter-spacing: -.025em;
+  font-weight: 600;
+}
+.eyebrow {
+  margin-bottom: 6px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  font-weight: 600;
+  letter-spacing: .14em;
+}
+[data-theme="dark"] .eyebrow { color: var(--lime); }
+.lead { margin-top: 8px; max-width: 72ch; color: var(--muted); font-size: var(--text-sm); }
+.page-actions { gap: 8px; }
+.notice {
+  gap: 10px;
+  padding: 11px 14px;
+  border-color: var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+}
+.notice .od-icon { color: var(--accent); }
+[data-theme="dark"] .notice .od-icon { color: var(--lime); }
+.notice strong { color: var(--fg); }
+.snapshot { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.snapshot-item { padding: 13px 16px; border-right-color: var(--border); gap: 2px; }
+.snapshot-item span { color: var(--muted); font-family: var(--font-mono); font-size: var(--text-xxs); letter-spacing: .12em; }
+.snapshot-item strong { font-family: var(--font-body); font-size: var(--text-sm); font-weight: 600; }
+.snapshot-item small { font-size: var(--text-xxs); color: var(--muted); }
+.kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.kpi { display: grid; gap: 5px; align-content: start; padding: 15px 16px 14px; }
+.kpi-label {
+  gap: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.kpi-label .od-icon { --od-icon-size: 13px; color: var(--muted); }
+.kpi-value {
+  margin-top: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl) !important;
+  line-height: 1.05;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-value small { margin-left: 4px; color: var(--muted); font-family: var(--font-body); font-size: var(--text-xs); font-weight: 500; }
+.kpi-sub { margin-top: 0; color: var(--muted); font-size: var(--text-xxs); }
+.kpi-delta {
+  width: fit-content;
+  margin-top: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  font-weight: 600;
+}
+.kpi-delta.delta-up { background: var(--ok-bg); color: var(--ok-fg); }
+.kpi-delta.delta-down { background: var(--bad-bg); color: var(--bad-fg); }
+.kpi-delta.delta-flat { background: var(--surface-warm); color: var(--muted); }
+.charts-grid { gap: 18px; }
+.model-stack { gap: 10px; }
+.model-group { border-radius: var(--radius-md); border-color: var(--border); }
+.model-avatar { background: color-mix(in oklab, var(--accent) 12%, var(--surface)); color: var(--accent); }
+.model-info small { color: var(--muted); }
+.overview-group-head { gap: 10px; min-height: 56px; padding: 0 16px; }
+.overview-group-toggle { gap: 10px; }
+.overview-group-body { padding: 0 16px 14px; }
+.stage-grid { gap: 10px; }
+.chart-axis { fill: var(--muted); font-family: var(--font-mono); font-size: var(--text-xxs); }
+.legend-item { font-size: var(--text-tiny); color: var(--muted); }
+.donut-wrap { grid-template-columns: 190px minmax(0, 1fr); }
+.toolbar { gap: 8px; }
+.field-input, .field-select, textarea {
+  min-height: 36px;
+  border-color: var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-xs);
+}
+.field-input:focus, .field-select:focus, textarea:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.field-input { min-width: 190px; }
+.field-select { min-width: 132px; }
+.search-box .field-input { padding-left: 34px; }
+.chip { min-height: 28px; font-size: var(--text-xs); font-weight: 500; }
+.chip.is-on { background: var(--fg); border-color: var(--fg); color: var(--surface); }
+[data-theme="dark"] .chip.is-on { background: var(--lime); border-color: var(--lime); color: var(--lime-ink); }
+table { font-size: var(--text-xs); }
+th {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  font-weight: 600;
+  letter-spacing: .09em;
+}
+td { padding: 11px 14px; border-bottom-color: var(--border); }
+tbody tr:hover { background: var(--surface-warm); }
+.cell-main strong { font-size: var(--text-xs); }
+.cell-main small { font-size: var(--text-xxs); }
+.cell-num { font-size: var(--text-tiny); }
+.date-group td { background: var(--surface-warm); font-size: var(--text-xxs); }
+.row-actions .icon-btn { width: 29px; height: 29px; border-radius: 7px; }
+.bulk-bar { background: var(--surface-warm); }
+.model-card { border-radius: var(--radius-lg); }
+.model-card:hover { border-color: var(--border); box-shadow: var(--shadow-md); }
+.model-card h3 { font-family: var(--font-body); font-size: var(--text-lg); font-weight: 650; letter-spacing: -.01em; }
+.model-card-stats b { font-family: var(--font-mono); }
+.sandbox-grid { gap: 18px; }
+.scrim { backdrop-filter: blur(2px); }
+.drawer { width: min(520px, 100vw); box-shadow: var(--shadow-md); }
+.drawer-head { padding: 18px 20px; border-bottom-color: var(--border); }
+.drawer-head h2 { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; letter-spacing: -.02em; }
+.drawer-body { padding: 18px 20px 30px; gap: 16px; }
+.modal { border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+.modal-head { padding: 17px 20px; border-bottom-color: var(--border); }
+.modal-head h2 { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; }
+.modal-body { padding: 18px 20px; }
+.modal-foot { padding: 13px 20px; border-top-color: var(--border); }
+.palette { border-radius: var(--radius-lg); top: 13vh; }
+.palette-input-wrap { padding: 13px 16px; border-bottom-color: var(--border); }
+.palette-item { min-height: 44px; }
+.toast { border-left-color: var(--accent); border-radius: var(--radius-sm); }
+.compare-tray { background: var(--ink-bg, var(--fg)); color: var(--surface); border-color: var(--fg); border-radius: var(--radius-md); }
+.compare-tray .btn-secondary { background: transparent; color: var(--surface); border-color: rgba(255, 255, 255, .2); }
+.compare-tray .tray-label, .compare-tray .tray-item { color: var(--surface); }
+.compare-tray .tray-item b { color: var(--lime); }
+[data-theme="dark"] .compare-tray { background: var(--fg); color: var(--bg); }
+[data-theme="dark"] .compare-tray .btn-secondary { color: var(--bg); border-color: rgba(0, 0, 0, .2); }
+.code-block, .debug-console {
+  border-radius: var(--radius-md);
+  border-color: var(--border);
+  background: var(--code-bg);
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-tiny);
+}
+.link-btn { color: var(--accent); }
+.stars .star.is-on, .rating-star.is-on { color: var(--warn); }
+/* Settings view */
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); width: fit-content; max-width: 100%; }
+.settings-tab { border: 0; padding: 6px 13px; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--text-xs); font-weight: 600; }
+.settings-tab:hover { color: var(--fg); background: var(--surface-warm); }
+.settings-tab.is-active { background: var(--fg); color: var(--surface); }
+[data-theme="dark"] .settings-tab.is-active { background: var(--lime); color: var(--lime-ink); }
+.theme-choices { display: flex; gap: 8px; flex-wrap: wrap; }
+.theme-choice { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg-2); font-size: var(--text-xs); font-weight: 600; }
+.theme-choice:hover { border-color: var(--border); background: var(--surface-warm); }
+.theme-choice.is-active { border-color: var(--accent); color: var(--accent); box-shadow: var(--focus-ring); }
+[data-theme="dark"] .theme-choice.is-active { color: var(--lime); border-color: var(--lime); }
+.shortcut-list { display: grid; }
+.shortcut-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border-soft); font-size: var(--text-xs); }
+.shortcut-row:last-child { border-bottom: 0; }
+.shortcut-row kbd { font-family: var(--font-mono); font-size: var(--text-xxs); padding: 2px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-warm); color: var(--fg-2); }
+.about-list { display: grid; grid-template-columns: 150px 1fr; gap: 10px 16px; font-size: var(--text-xs); }
+.about-list dt { color: var(--muted); }
+.about-list dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+@media (max-width: 1180px) {
+  .snapshot { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .snapshot-item:nth-child(3n) { border-right: 0; }
+}
+@media (max-width: 900px) {
+  .sidebar { background: var(--sidebar-bg); }
+  .icon-btn.menu-toggle { display: grid; }
+  .two-col { grid-template-columns: 1fr; }
+  .content { padding: 20px 16px 64px; }
+  .topbar { padding: 0 14px; }
+}
+@media (max-width: 640px) {
+  .snapshot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .snapshot-item { border-right: 0; border-bottom: 1px solid var(--border); }
+  .snapshot-item:nth-child(odd) { border-right: 1px solid var(--border); }
+  .content { padding: 16px 12px 80px; }
+  .page-head h1 { font-size: var(--text-h1); }
+  .about-list { grid-template-columns: 1fr; gap: 2px; }
+  .about-list dd { margin-bottom: 8px; }
+}
+
 .tabs {padding-bottom: 2px;}
 
 </style>
-      <link rel="stylesheet" href="/static/css/workspace-components.css" />
+      <link rel="stylesheet" href="/static/css/workspace-components.css?v=48" />
       <script src="/static/js/reference-api.js?v=47"></script>
   </head>
   <body>
@@ -898,9 +1243,9 @@ body.has-compare .content { padding-bottom: 120px; }
       <aside class="sidebar" id="sidebar">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">
-            <svg class="od-icon" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+            <svg class="od-icon" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
           </span>
-          <span class="brand-text"><strong>LLM Optimiser</strong><small>Local workspace</small></span>
+          <span class="brand-text"><strong>LLMOptimiser</strong><small>Local model workbench</small></span>
         </div>
 
         <nav class="nav" aria-label="Main navigation">
@@ -958,15 +1303,15 @@ body.has-compare .content { padding-bottom: 120px; }
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
             <span>System info</span>
           </button>
-          <a class="nav-item" href="/settings">
-            <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-            <span>Settings</span>
-          </a>
         </nav>
 
         <div class="sidebar-foot">
           <div class="backend-line" id="backend-lm"><span class="dot dot-bad" aria-hidden="true"></span><span>LM Studio · checking…</span></div>
           <div class="backend-line" id="backend-image"><span class="dot dot-bad" aria-hidden="true"></span><span>Image endpoint · checking…</span></div>
+          <button class="nav-item sidebar-settings" type="button" data-view="settings" aria-label="Open settings">
+            <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            <span>Settings</span>
+          </button>
           <p class="sidebar-note" id="backend-note">Status comes from /api/status and /api/prism/tests. No simulated results.</p>
         </div>
       </aside>
@@ -1280,7 +1625,7 @@ body.has-compare .content { padding-bottom: 120px; }
     customTests: loadJSON('llm-optimiser-tests', []),
     prismResults: {}, debugOpen: false, editingScriptIndex: null,
     updateInfo: null,
-    configOpen: false, scheduleOpen: false,
+    configOpen: false, scheduleOpen: false, settingsTab: 'general',
     ratings: loadJSON('llm-optimiser-ratings', {}),
     preferences: loadJSON('llm-optimiser-preferences', { quality: 50, speed: 30, context: 20, minStars: 0 }),
     personalConfigs: loadJSON('llm-optimiser-personal-configs', {}),
@@ -2119,6 +2464,92 @@ body.has-compare .content { padding-bottom: 120px; }
     </div>`;
   }
 
+  function renderSettings() {
+    const s = window.__REF_SETTINGS || {};
+    const provider = s.provider_override || '';
+    const isProvider = (value) => provider === value || (value === 'lmstudio' && provider === 'lm-studio') || (value === 'llamacpp' && provider === 'llama-cpp');
+    const tab = state.settingsTab || 'general';
+    const tabs = [['general', 'General'], ['endpoints', 'Endpoints'], ['defaults', 'Benchmark defaults'], ['safety', 'Safety & advanced'], ['about', 'Shortcuts & about']];
+    const pane = (id, body) => `<div class="settings-panel" data-settings-panel="${id}" ${tab === id ? '' : 'hidden'}>${body}</div>`;
+    const saveBtn = `<button class="btn btn-primary btn-sm" type="button" data-action="save-settings">${icon('check')} Save settings</button>`;
+    const tabBar = `<div class="settings-tabs" role="tablist" aria-label="Settings sections">${tabs.map(([id, label]) => `<button class="settings-tab ${tab === id ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-action="settings-tab" data-tab="${id}">${label}</button>`).join('')}</div>`;
+
+    const general = `<div class="two-col">
+      <section class="panel"><div class="panel-head"><div><h2>Appearance</h2><p>Theme and interface preferences</p></div></div><div class="panel-body" style="display:grid;gap:14px">
+        <div class="field"><span>Color theme</span><div class="theme-choices">
+          <button class="theme-choice ${state.theme === 'light' ? 'is-active' : ''}" type="button" data-action="set-theme" data-color-theme="light" aria-pressed="${state.theme === 'light'}"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg> Light</button>
+          <button class="theme-choice ${state.theme === 'dark' ? 'is-active' : ''}" type="button" data-action="set-theme" data-color-theme="dark" aria-pressed="${state.theme === 'dark'}"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg> Dark</button>
+        </div></div>
+        <div class="notice">${icon('shield')}<span><strong>Local-first.</strong> Prompts, outputs and hardware data stay on this machine unless you explicitly configure a remote endpoint.</span></div>
+      </div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Workspace</h2><p>What this workspace is looking at right now</p></div></div><div class="panel-body"><dl class="about-list">
+        <dt>Models installed</dt><dd>${MODELS.length}</dd>
+        <dt>Runs loaded</dt><dd>${state.runs.length}</dd>
+        <dt>Loaded in memory</dt><dd>${state.loadedModels.size ? esc(MODELS.filter((m) => state.loadedModels.has(m.id)).map((m) => m.label).join(', ')) : 'None'}</dd>
+        <dt>Backend</dt><dd>${esc((SYSTEM && SYSTEM.gpu) || 'Not reported')}</dd>
+        <dt>Saved settings</dt><dd>Through <code>/api/settings</code></dd>
+      </dl><div class="page-actions mt-4"><button class="btn btn-secondary btn-sm" type="button" data-action="reprobe-endpoints">${icon('refresh')} Test all connections</button><button class="btn btn-ghost btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI &amp; scripts</button></div></div></section>
+    </div>`;
+
+    const endpoints = `<section class="panel"><div class="panel-head"><div><h2>Inference endpoints</h2><p>Base URLs used by the API, CLI and status checks</p></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="reprobe-endpoints">${icon('refresh')} Test all connections</button>${saveBtn}</div></div><div class="panel-body"><div class="form-grid">
+      <label class="field"><span>LM Studio URL</span><input class="field-input" id="st-lms" value="${esc(s.lm_studio_url || '')}"/></label>
+      <label class="field"><span>Image endpoint URL</span><input class="field-input" id="st-prism" value="${esc(s.prism_url || 'http://127.0.0.1:8101')}"/></label>
+      <label class="field"><span>Ollama URL</span><input class="field-input" id="st-ollama" value="${esc(s.ollama_url || 'http://127.0.0.1:11434')}"/></label>
+      <label class="field"><span>llama.cpp URL</span><small>Use a different port than the web UI (8080) when both run.</small><input class="field-input" id="st-llamacpp" value="${esc(s.llamacpp_url || 'http://127.0.0.1:8080')}"/></label>
+      <label class="field"><span>Unsloth URL</span><input class="field-input" id="st-unsloth" value="${esc(s.unsloth_url || 'http://127.0.0.1:8888')}"/></label>
+      <label class="field"><span>Unsloth API key</span><input class="field-input" id="st-unsloth-key" type="password" value="" placeholder="${s.unsloth_api_key ? 'Stored key — leave blank to keep' : 'Optional'}"/></label>
+      <label class="field"><span>Provider override</span><select class="field-select" id="st-provider"><option value="">auto (config default)</option><option value="lmstudio" ${isProvider('lmstudio') ? 'selected' : ''}>LM Studio</option><option value="ollama" ${isProvider('ollama') ? 'selected' : ''}>Ollama</option><option value="llamacpp" ${isProvider('llamacpp') ? 'selected' : ''}>llama.cpp</option><option value="unsloth" ${isProvider('unsloth') ? 'selected' : ''}>Unsloth Desktop</option></select></label>
+      <label class="field"><span>API token</span><input class="field-input" id="st-token" type="password" value="" placeholder="${s.api_token ? 'Stored token — leave blank to keep' : 'Optional'}"/></label>
+    </div><p class="snapshot-note mt-3">Saved through /api/settings. The provider override selects which backend the API and status pages use; empty means the config default (LM Studio).</p></div></section>`;
+
+    const defaults = `<section class="panel"><div class="panel-head"><div><h2>Optimisation defaults</h2><p>Applied when you start an optimisation, benchmark or sandbox run</p></div>${saveBtn}</div><div class="panel-body"><div class="form-grid">
+      <label class="field"><span>Default profile</span><select class="field-select" id="st-profile">${['speed', 'balanced', 'context', 'quality'].map((p) => `<option value="${p}" ${s.default_profile === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+      <label class="field"><span>Quality threshold</span><input class="field-input" id="st-quality" type="number" step="0.01" min="0.9" max="1" value="${esc(s.default_quality_threshold ?? 0.97)}"/></label>
+      <label class="field"><span>Benchmark repetitions</span><input class="field-input" id="st-bench" type="number" min="1" max="10" value="${esc(s.default_benchmark_repetitions ?? 3)}"/></label>
+      <label class="field"><span>Validation repetitions</span><input class="field-input" id="st-val" type="number" min="1" max="10" value="${esc(s.default_validation_repetitions ?? 5)}"/></label>
+      <label class="field"><span>Timeout (seconds)</span><input class="field-input" id="st-timeout" type="number" min="60" max="3600" value="${esc(s.timeout_seconds ?? 300)}"/></label>
+      <label class="field"><span>Min speed for sandbox timeout (tok/s, 0 = default)</span><input class="field-input" id="st-min-speed" type="number" step="0.1" min="0" max="100" value="${esc(s.min_speed_tok_s ?? 1.0)}"/></label>
+      <label class="field"><span>Sandbox output cap (tokens, 0 = task default)</span><input class="field-input" id="st-max-output" type="number" min="0" max="65536" step="512" value="${esc(s.sandbox_max_output_tokens ?? 0)}"/></label>
+      <label class="field"><span>Vision model for HTML verification (empty = disabled)</span><input class="field-input" id="st-vision-model" value="${esc(s.vision_model || '')}" placeholder="qwythos-9b-claude-mythos-5-1m"/></label>
+    </div></div></section>`;
+
+    const safety = `<section class="panel"><div class="panel-head"><div><h2>Safety &amp; resource limits</h2><p>Protect the machine while benchmarks load and unload models</p></div>${saveBtn}</div><div class="panel-body"><div class="form-grid">
+      <label class="field checkbox-field"><span><input type="checkbox" id="st-autounload" ${s.auto_unload_after_tests ? 'checked' : ''}/> Auto unload after each test</span></label>
+      <label class="field checkbox-field"><span><input type="checkbox" id="st-wd-enabled" ${s.ram_watchdog_enabled !== false ? 'checked' : ''}/> RAM watchdog (unload model on high memory)</span></label>
+      <label class="field"><span>RAM watchdog threshold (0.5–0.99)</span><input class="field-input" id="st-wd-threshold" type="number" step="0.01" min="0.5" max="0.99" value="${esc(s.ram_watchdog_threshold_pct ?? 0.95)}"/></label>
+      <label class="field"><span>Web host</span><input class="field-input" id="st-host" value="${esc(s.web_host || '')}"/></label>
+      <label class="field"><span>Web port</span><input class="field-input" id="st-port" type="number" min="1" max="65535" value="${esc(s.web_port || 8080)}"/></label>
+      <label class="field"><span>GPU VRAM (GB)</span><input class="field-input" id="st-vram" type="number" step="0.1" min="0" value="${esc(s.gpu_vram_gb ?? '')}" placeholder="Auto-detect"/></label>
+      <label class="field"><span>System RAM (GB)</span><input class="field-input" id="st-ram" type="number" step="0.1" min="0" value="${esc(s.system_ram_gb ?? '')}" placeholder="Auto-detect"/></label>
+      <label class="field"><span>GPU name</span><input class="field-input" id="st-gpu" value="${esc(s.gpu_name || '')}" placeholder="Auto-detect"/></label>
+    </div><div class="notice mt-4">${icon('shield')}<span>The watchdog only acts on models loaded by the optimiser. It never kills an unrelated process.</span></div></div></section>`;
+
+    const about = `<div class="two-col">
+      <section class="panel"><div class="panel-head"><div><h2>Keyboard shortcuts</h2><p>Move without reaching for the mouse</p></div></div><div class="panel-body"><div class="shortcut-list">
+        <div class="shortcut-row"><span>Open search / command palette</span><kbd>Ctrl K</kbd></div>
+        <div class="shortcut-row"><span>Close drawer, modal or palette</span><kbd>Esc</kbd></div>
+        <div class="shortcut-row"><span>Toggle light / dark theme</span><kbd>Theme button</kbd></div>
+        <div class="shortcut-row"><span>Search runs, pages and models</span><kbd>Ctrl K</kbd></div>
+      </div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>About LLMOptimiser</h2><p>Local model benchmarking workspace</p></div></div><div class="panel-body"><dl class="about-list">
+        <dt>Version</dt><dd class="num">${esc((window.__REF_VERSION || '1.9.0'))}</dd>
+        <dt>Engine</dt><dd>Python · FastAPI · SQLite</dd>
+        <dt>UI</dt><dd>Single-file workspace · light &amp; dark</dd>
+        <dt>License</dt><dd>MIT</dd>
+      </dl><p class="snapshot-note mt-3">LLMOptimiser benchmarks, optimises and stress-tests local LLMs on your own hardware. Measurements are hardware-specific and never copied between machines.</p></div></section>
+    </div>`;
+
+    return `<div class="view">
+      ${viewHead('Settings', 'Configuration', 'Everything saved here is written to the local settings file and read by the CLI, API and workspace.', saveBtn)}
+      ${tabBar}
+      ${pane('general', general)}
+      ${pane('endpoints', endpoints)}
+      ${pane('defaults', defaults)}
+      ${pane('safety', safety)}
+      ${pane('about', about)}
+    </div>`;
+  }
+
   function summaryRows(list = state.runs) {
     const runs = list.filter((r) => r.score != null);
     const best = (key, high = true) => runs.slice().sort((a, b) => high ? (b[key] ?? -1) - (a[key] ?? -1) : (a[key] ?? Infinity) - (b[key] ?? Infinity))[0];
@@ -2471,9 +2902,9 @@ body.has-compare .content { padding-bottom: 120px; }
 
   function renderView() {
     const root = $('#view-root');
-    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, artifacts: renderArtifacts, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule, ladder: renderLadder };
+    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, artifacts: renderArtifacts, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule, ladder: renderLadder, settings: renderSettings };
     root.innerHTML = errorBanner() + ((views[state.view] || renderOverview)());
-    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', artifacts: 'Artifacts', prism: 'Image endpoint', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule', ladder: 'Ladder' };
+    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', artifacts: 'Artifacts', prism: 'Image endpoint', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule', ladder: 'Ladder', settings: 'Settings' };
     $('#crumb-current').textContent = labels[state.view] || 'Overview';
     $$('.nav-item').forEach((el) => {
       const active = el.dataset.view === state.view || (state.view === 'model' && el.dataset.view === 'models');
@@ -2562,8 +2993,12 @@ body.has-compare .content { padding-bottom: 120px; }
   }
   function renderPalette(q) {
     const term = q.trim().toLowerCase();
+    const pages = [['overview', 'Overview'], ['runs', 'Runs'], ['sandbox', 'Sandbox'], ['models', 'Models'], ['summaries', 'Summaries'], ['compare', 'Compare'], ['ladder', 'Ladder'], ['prism', 'Image endpoint'], ['artifacts', 'Artifacts'], ['cli', 'CLI & scripts'], ['mtp', 'MTP models'], ['schedule', 'Schedule'], ['system', 'System info'], ['settings', 'Settings']];
+    const pageHits = pages.filter(([id, label]) => !term || (label + ' ' + id).toLowerCase().includes(term)).slice(0, term ? 4 : 5);
     const list = state.runs.filter((r) => !term || [r.name, modelName(r.modelId), r.tags.join(' '), r.output].join(' ').toLowerCase().includes(term)).slice(0, 8);
-    $('#palette-results').innerHTML = list.length ? list.map((r) => `<button class="palette-item" type="button" data-action="palette-open" data-id="${esc(r.id)}">${icon('search')}<span><strong>${esc(r.name)}</strong><small>${esc(modelName(r.modelId))} · ${timeAgo(r.createdAt)}</small></span>${statusPill(r.status)}</button>`).join('') : `<div class="empty">${icon('search')}<h3>No matches</h3><p>Try another term.</p></div>`;
+    const pageHtml = pageHits.map(([id, label]) => `<button class="palette-item" type="button" data-action="palette-nav" data-view="${esc(id)}">${icon('grid')}<span><strong>${esc(label)}</strong><small>Go to page</small></span></button>`).join('');
+    const runHtml = list.map((r) => `<button class="palette-item" type="button" data-action="palette-open" data-id="${esc(r.id)}">${icon('search')}<span><strong>${esc(r.name)}</strong><small>${esc(modelName(r.modelId))} · ${timeAgo(r.createdAt)}</small></span>${statusPill(r.status)}</button>`).join('');
+    $('#palette-results').innerHTML = (pageHtml + runHtml) || `<div class="empty">${icon('search')}<h3>No matches</h3><p>Try another term.</p></div>`;
   }
   function copyText(text, ok) {
     const showLink = () => {
@@ -2714,6 +3149,27 @@ body.has-compare .content { padding-bottom: 120px; }
         break;
       }
 
+      case 'settings-tab': {
+        state.settingsTab = el.dataset.tab || 'general';
+        renderView();
+        break;
+      }
+      case 'set-theme': {
+        const want = el.dataset.colorTheme === 'dark' ? 'dark' : 'light';
+        if (state.theme !== want) toggleTheme();
+        renderView();
+        break;
+      }
+      case 'palette-nav': {
+        closePalette();
+        rememberView();
+        state.view = el.dataset.view || 'overview';
+        state.navOpen = false;
+        document.body.classList.remove('nav-open');
+        renderView();
+        window.scrollTo(0, 0);
+        break;
+      }
       case 'nav': {
         rememberView();
         state.view = el.dataset.view;
@@ -3332,6 +3788,12 @@ body.has-compare .content { padding-bottom: 120px; }
   }
   function init() {
     const scrim = document.createElement('div'); scrim.className = 'nav-scrim'; document.body.appendChild(scrim);
+    const path = (location.pathname || '/').replace(/\/+$/, '') || '/';
+    if (path === '/settings') state.view = 'settings';
+    else if (path === '/history') state.view = 'runs';
+    else if (path === '/sandbox') state.view = 'sandbox';
+    else if (path === '/lab' || path === '/brewery' || path === '/experiments') state.view = 'cli';
+    else if (path.startsWith('/models/')) { state.view = 'model'; state.modelDetailId = decodeURIComponent(path.slice('/models/'.length)); }
     const runId = new URLSearchParams(location.search).get('run');
     if (runId) { state.pageTab = 'output'; renderStandaloneDetail(runId); }
     else renderView();
