@@ -1,6 +1,6 @@
 # Security Audit Report — LLMOptimiser
 
-- **Dátum auditu:** 2026-12-22
+- **Dátum auditu:** 2026-12-22 (doplnené 2026-12-23: ďalšie hardening commity)
 - **Workspace:** `D:\AI\Projekty\LLMOptimiser`
 - **Branch:** `main` (revízia `3847300` + necommitnuté zmeny tohto auditu; `PUSH = no` → iba lokálne commity)
 - **Auditor:** automatizovaný agent (AppSec / DevSecOps)
@@ -10,7 +10,7 @@
 
 LLMOptimiser je lokálny nástroj (FastAPI + Jinja2 Web UI, Typer CLI, SQLite, klienti na LM Studio / Ollama / llama.cpp / Unsloth / Blender), štandardne viazaný na `127.0.0.1`. Architektúra zostáva dobrá: všetky súborové endpointy používajú `resolve()` + `relative_to()`, generované HTML beží v opaque-origin CSP, WebSocket aj mutujúce HTTP požiadavky kontrolujú `Origin`, remote bind vyžaduje explicitný opt-in a token, CI má least-privilege permissions a v histórii ani v trackovaných súboroch nie sú tajomstvá.
 
-Tento audit našiel a odstránil **kritickú/high zraniteľnú závislosť `orjson 3.13.0`** (bez dostupného fixu): závislosť bola úplne odstránená a nahradená štandardným `json` v checkpoints, pause-flagoch a CLI reportoch (OSV po zmene: 0 nálezov). Pridal sa **Host-header guard** proti DNS rebindingu (live overené: `Host: evil.example.com` → 400) a odstránený nález SHA-1 fingerprintu (SHA-256). UI prešlo Playwright + axe kontrolou (WCAG 2.2 AA, 0 violations po opravách kontrastu a accessible name). Zostávajúce riziká sú najmä architektonické (unsigned self-updater, in-process `exec` v latentnej scoring ceste, nevyužitý uložený `api_token`, nepinované GitHub Actions) a boli ponechané ako dokumentované odporúčania.
+Tento audit našiel a odstránil **kritickú/high zraniteľnú závislosť `orjson 3.13.0`** (bez dostupného fixu): závislosť bola úplne odstránená a nahradená štandardným `json` v checkpoints, pause-flagoch a CLI reportoch (OSV po zmene: 0 nálezov). Pridal sa **Host-header guard** proti DNS rebindingu (live overené: `Host: evil.example.com` → 400) a odstránený nález SHA-1 fingerprintu (SHA-256). UI prešlo Playwright + axe kontrolou (WCAG 2.2 AA, 0 violations po opravách kontrastu a accessible name). Zostávajúce riziká sú už len architektonické (unsigned self-updater a legacy `innerHTML` sinky) — in-process `exec` v scoring evaluatore bol presunutý do subprocess runnera, mŕtvy uložený `api_token` bol odstránený z UI/API a GitHub Actions sú pinované na commit SHA.
 
 ## B. Scan coverage
 
@@ -33,8 +33,8 @@ Tento audit našiel a odstránil **kritickú/high zraniteľnú závislosť `orjs
 | Critical | 1 | 1 | 0 |
 | High | 2 | 2 | 0 |
 | Medium | 2 | 1 | 1 |
-| Low | 2 | 0 | 2 |
-| Informational | 4 | 1 | 3 |
+| Low | 2 | 1 | 1 |
+| Informational | 4 | 3 | 1 |
 
 Do počtov sú zahrnuté len overené nálezy tohto auditu; staršie zistenia z 2026-12-15 sú v sekcii D samostatne označené.
 
@@ -60,21 +60,25 @@ Do počtov sú zahrnuté len overené nálezy tohto auditu; staršie zistenia z 
 - **Verifikácia:** nové testy `test_foreign_host_header_is_refused_on_loopback_bind`, `test_foreign_host_header_allowed_when_bound_remotely`; live: `curl -H "Host: evil.example.com" /api/version` → **400**, `Host: 127.0.0.1:8099` → 200; plná suite passed.
 
 ### SEC-2026-12-005 — SHA-1 fingerprint v Blender MCP agentovi — LOW (nekryptografické, hardening) — FIXED
-- **Súbor:** `lm_optimizer/services/blender_mcp_agent.py` (`_code_fingerprint`).
-- **Remediation:** `hashlib.sha1` → `hashlib.sha256` (fingerprint opakovania kódu, nie bezpečnostný hash).
+- **Súbory:** `lm_optimizer/services/blender_mcp_agent.py` (`_code_fingerprint`), `lm_optimizer/services/sandbox_lab.py` (`_stable_custom_id`).
+- **Remediation:** `hashlib.sha1` → `hashlib.sha256` v oboch (fingerprinty/IDs, nie bezpečnostný hash).
 - **Verifikácia:** Semgrep po zmene už SHA-1 nález nehlási; Blender MCP testy prešli.
 
-### SEC-2026-12-006 — Uložený `api_token` v Settings sa nevynucuje — INFO — REMAINING
+### SEC-2026-12-006 — Uložený `api_token` v Settings sa nevynucuje — INFO — FIXED
 - **Súbory:** `lm_optimizer/api/schemas.py`, `routes.py`, Web UI.
-- **Popis:** request-time middleware používa env `LM_OPTIMIZER_API_TOKEN`; token uložený cez UI je maskovaný pri čítaní, ale nie je vynucovaný. Môže zvádzať operátora. Nízky dopad (local-first nástroj); odporúčanie: buď ho vynucovať, alebo pole označiť ako neaktívne/odstrániť.
+- **Popis:** request-time middleware používa env `LM_OPTIMIZER_API_TOKEN`; token uložený cez UI bol maskovaný pri čítaní, ale nikdy sa nevynucoval.
+- **Remediation:** mŕtve pole odstránené z Web UI (Settings → Endpoints aj CLI & scripts); `PUT /api/settings` pole `api_token` ignoruje a nikdy ho neukladá; jediná auth zostáva `LM_OPTIMIZER_API_TOKEN`.
+- **Verifikácia:** nový test `test_legacy_api_token_is_ignored_on_save`; `tests/test_settings_api_roundtrip.py` prešiel.
 
 ### SEC-2026-12-007 — Unsigned self-updater — MEDIUM — REMAINING
 - **Súbor:** `lm_optimizer/services/updater.py`.
 - **Popis:** GitHub zipball sa aplikuje bez podpisu/hash verifikácie (iba TLS + GitHub trust). Vyžaduje release infra (podpísaný `SHA256SUMS`); bez nej sa nedá bezpečne doručiť. Ponechané ako odporúčanie.
 
-### SEC-2026-12-008 — In-process `exec()` modelového výstupu v scoring evaluator — LOW (latent) — REMAINING
+### SEC-2026-12-008 — In-process `exec()` modelového výstupu v scoring evaluator — LOW (latent) — FIXED
 - **Súbor:** `lm_optimizer/scoring/evaluator.py`.
-- **Popis:** `QualityEvaluator` používa in-process exec pre coding task; produkčná cesta ide cez `services/quality.py` → `code_runner` subprocess. Odporúčanie: presmerovať aj evaluator cez `code_runner` (behavior-sensitive, mimo rozsahu bezpečného auditu).
+- **Popis:** `scoring/evaluator.py` používal in-process `compile()` + `exec()` pre coding task.
+- **Remediation:** obe vetvy teraz volajú `services.code_runner.run_find_duplicates` (izolovaný subprocess s timeoutom, skryté behaviourálne prípady aj O(n) performance budget); in-process `exec` bol z evaluatora odstránený.
+- **Verifikácia:** nový test `test_legacy_scoring_evaluator_isolates_coding_execution` (správny kód prejde, nekonečný cyklus vráti 0 a nespadne do timeoutu testu); `tests/test_code_runner_hidden.py` prešiel.
 
 ### SEC-2026-12-009 — `subprocess.Popen(..., shell=True)` v sandbox runneri — LOW — ACCEPTED / REMAINING
 - **Súbor:** `lm_optimizer/services/sandbox_runner.py:333`.
@@ -90,7 +94,7 @@ Do počtov sú zahrnuté len overené nálezy tohto auditu; staršie zistenia z 
 - F-05 orjson: **teraz vyriešené odstránením závislosti** (SEC-2026-12-001..003).
 - F-10 Host header: **teraz vyriešené** (SEC-2026-12-004).
 - F-15 `innerHTML` interpolácie v legacy JS: zostáva akceptované nízke riziko (väčšina renderov používa `esc()`; plošný prepis by si vyžiadal vizuálne regresné testy).
-- F-09 GitHub Actions pinning (`@v4`/`@v5`, `npx eslint@8`): zostáva odporúčanie.
+- F-09 GitHub Actions pinning: **vyriešené** — všetky actions pinované na commit SHA a ESLint na `8.57.1`. Pridanie security jobov (Gitleaks/OSV/Semgrep) do CI zostáva odporúčaním.
 
 ## E. Changes implemented
 
@@ -103,6 +107,9 @@ Do počtov sú zahrnuté len overené nálezy tohto auditu; staršie zistenia z 
 | `lm_optimizer/api/main.py` | Host-header validácia (`_host_header_name`, `_host_header_allowed`, 400 pri cudzom Host); whitespace normalizácia. |
 | `lm_optimizer/services/blender_mcp_agent.py` | SHA-1 fingerprint → SHA-256. |
 | `lm_optimizer/ui/templates/workspace.html` | Oprava WCAG kontrastu (`--muted` stmavnené), accessible name search triggera (samostatný `search-kbd-hint`, `aria-label`), odstránený inline color na model avataroch; UI redesign z predchádzajúceho commitu. |
+| `lm_optimizer/scoring/evaluator.py` | Coding evaluator presunutý z in-process `exec` do `code_runner.run_find_duplicates` subprocessu. |
+| `lm_optimizer/api/routes.py`, `workspace.html` | Odstránené mŕtve `api_token` pole z UI; `PUT /api/settings` ho ignoruje (env token je jediná auth). |
+| `.github/workflows/ci.yml` | Actions pinované na commit SHA, `dtolnay/rust-toolchain` s `toolchain: stable`, ESLint `8.57.1`. |
 | 7 veľkých `.py` súborov | Odstránený blank-line bloat (ruff format + kolaps prázdnych riadkov mimo multiline stringov): `api/main.py`, `api/routes.py`, `cli/main.py`, `cli/result_view.py`, `services/model_judge.py`, `services/orchestration/optimizer.py`, `services/test_manager.py`. |
 | `lm_optimizer/tests/test_web_pause_resume.py`, `test_resume_reconcile.py` | Prispôsobené stdlib `json` (bez orjson). |
 | `tests/test_security_model.py` | Nové regresné testy pre Host-header ochranu. |
@@ -112,10 +119,9 @@ Do počtov sú zahrnuté len overené nálezy tohto auditu; staršie zistenia z 
 ## F. Remaining risks
 
 - Unsigned self-updater (SEC-2026-12-007) — vyžaduje release signing infra.
-- In-process `exec` v latentnom evaluatore (SEC-2026-12-008).
-- Nevyužitý uložený `api_token` (SEC-2026-12-006).
+- `shell=True` v sandbox runneri (akceptované, SEC-2026-12-009).
 - Legacy `innerHTML` sinky v starších `static/js` (F-15) — akceptované nízke riziko.
-- GitHub Actions nie sú pinované na SHA (F-09); `npx eslint@8` je runtime download.
+- CI actions sú pinované; security joby (Gitleaks/OSV/Semgrep) ešte nie sú súčasťou CI.
 - Desloppify: 1324 otvorených položiek (väčšina review/backlog), strict 73.4/100 (< target 85); subjektívne dimenzie sú `[stale]` a neboli re-reviewované (vyžaduje LLM review, ktorý by posielal kód mimo workspace).
 - UI axe beh bol vykonaný v light režime (desktop + mobile); dark režim bol overený screenshotom, nie samostatným axe behom.
 
@@ -124,7 +130,7 @@ Do počtov sú zahrnuté len overené nálezy tohto auditu; staršie zistenia z 
 1. **Secrets:** `gitleaks detect --source .` (história) → 0 findings; `gitleaks detect --no-git` (worktree) → všetky nálezy v ignorovaných lokálnych artefaktoch, 0 v `git ls-files`.
 2. **SAST:** `semgrep scan --config p/python --metrics off ...` pred: 4 findings; po: 3 (2 FP + 1 akceptovaný).
 3. **Dependencies:** OSV-Scanner `uv.lock`: pred 8 (orjson), po 0. Trivy fs (Cargo.lock + uv.lock): 0 vulns/secrets/misconfig.
-4. **Tests:** `.venv/Scripts/python.exe -m pytest -q` → **2366 passed, 1 skipped, 13 deselected** (264 s); `ruff check --select F821` → clean; `uv lock --check` → OK; node `--check` na všetkých `static/js/*.js` aj inline skripte `workspace.html` → OK.
+4. **Tests:** `.venv/Scripts/python.exe -m pytest -q` → **2366 passed, 1 skipped, 13 deselected** (264 s; + nové testy v 2026-12-23 hardening commite); `ruff check --select F821` → clean; `uv lock --check` → OK; node `--check` na všetkých `static/js/*.js` aj inline skripte `workspace.html` → OK.
 5. **UI (Playwright + axe):** 14 views navigovaných bez console/page chýb; `document.documentElement.scrollWidth == 390` na mobile 390×844; palette Ctrl+K, Settings taby, theme toggle, model detail všetky funkčné; axe s tagmi `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`: **0 violations** na Overview (desktop/mobile) a Settings (desktop). Screenshoty a JSON report: `data/security-scan-baseline/ui/`.
 6. **Live probes (localhost:8099):** `/api/version` 200; `Host: evil.example.com` → 400; `POST /api/connect` s `Origin: https://evil.example.com` → 403; sandbox/files & sandbox/image traversal → 403; prism/output traversal → 404; static traversal → 404; DELETE duel s traversal ID → 400; WebSocket s cudzím Origin → HTTP 403, loopback Origin → accepted; `/api/settings` maskuje `api_token` a `unsloth_api_key` (prázdne hodnoty).
 7. **Desloppify:** baseline `status` strict 73.4 / objective 86.7 / overall 74.5; po zmenách scan: strict 73.4 / objective 86.6 / overall 74.5; `desloppify next`: Queue 0 items; 5 review položiek resolve-nutých s dôkazom (whitespace bloat, WebSocket token, llamacpp exports, unused heavy deps, version drift); `skills` vylúčené ako vendored. `desloppify` test-health detektor vyžaduje `ruff` na PATH — rescan prebehol s `.venv/Scripts` v PATH (test health 64.3%).

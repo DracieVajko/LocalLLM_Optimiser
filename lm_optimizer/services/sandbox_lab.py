@@ -2122,7 +2122,7 @@ def _stable_custom_id(prompt: str) -> str:
     """Deterministic id for a custom prompt (stable across processes)."""
     import hashlib
 
-    return "custom_" + hashlib.sha1(prompt.encode("utf-8")).hexdigest()[:10]
+    return "custom_" + hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:10]
 
 
 def validate_custom_prompt(spec: dict) -> dict:

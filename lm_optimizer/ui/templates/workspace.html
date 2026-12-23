@@ -2490,7 +2490,6 @@ tbody tr:hover { background: var(--surface-warm); }
         <label class="field"><span>GPU VRAM (GB)</span><input class="field-input" id="st-vram" type="number" step="0.1" min="0" value="${esc(s.gpu_vram_gb ?? '')}" placeholder="Auto-detect"/></label>
         <label class="field"><span>System RAM (GB)</span><input class="field-input" id="st-ram" type="number" step="0.1" min="0" value="${esc(s.system_ram_gb ?? '')}" placeholder="Auto-detect"/></label>
         <label class="field"><span>GPU name</span><input class="field-input" id="st-gpu" value="${esc(s.gpu_name || '')}" placeholder="Auto-detect"/></label>
-        <label class="field"><span>API token</span><input class="field-input" id="st-token" type="password" value="" placeholder="${s.api_token ? 'Stored token — leave blank to keep' : 'Optional'}"/></label>
         <label class="field checkbox-field"><span><input type="checkbox" id="st-autounload" ${s.auto_unload_after_tests ? 'checked' : ''}/> Auto unload after each test</span></label>
         <label class="field checkbox-field"><span><input type="checkbox" id="st-wd-enabled" ${s.ram_watchdog_enabled !== false ? 'checked' : ''}/> RAM watchdog (unload model on high memory)</span></label>
         <label class="field"><span>RAM watchdog threshold (0.5–0.99)</span><input class="field-input" id="st-wd-threshold" type="number" step="0.01" min="0.5" max="0.99" value="${esc(s.ram_watchdog_threshold_pct ?? 0.95)}"/></label>
@@ -2541,7 +2540,6 @@ tbody tr:hover { background: var(--surface-warm); }
       <label class="field"><span>Unsloth URL</span><input class="field-input" id="st-unsloth" value="${esc(s.unsloth_url || 'http://127.0.0.1:8888')}"/></label>
       <label class="field"><span>Unsloth API key</span><input class="field-input" id="st-unsloth-key" type="password" value="" placeholder="${s.unsloth_api_key ? 'Stored key — leave blank to keep' : 'Optional'}"/></label>
       <label class="field"><span>Provider override</span><select class="field-select" id="st-provider"><option value="">auto (config default)</option><option value="lmstudio" ${isProvider('lmstudio') ? 'selected' : ''}>LM Studio</option><option value="ollama" ${isProvider('ollama') ? 'selected' : ''}>Ollama</option><option value="llamacpp" ${isProvider('llamacpp') ? 'selected' : ''}>llama.cpp</option><option value="unsloth" ${isProvider('unsloth') ? 'selected' : ''}>Unsloth Desktop</option></select></label>
-      <label class="field"><span>API token</span><input class="field-input" id="st-token" type="password" value="" placeholder="${s.api_token ? 'Stored token — leave blank to keep' : 'Optional'}"/></label>
     </div><p class="snapshot-note mt-3">Saved through /api/settings. The provider override selects which backend the API and status pages use; empty means the config default (LM Studio).</p></div></section>`;
 
     const defaults = `<section class="panel"><div class="panel-head"><div><h2>Optimisation defaults</h2><p>Applied when you start an optimisation, benchmark or sandbox run</p></div>${saveBtn}</div><div class="panel-body"><div class="form-grid">
@@ -3175,8 +3173,6 @@ tbody tr:hover { background: var(--surface-warm); }
         if (!Number.isFinite(val) || val < 1 || val > 10) { toast('Validation repetitions must be 1–10', true); break; }
         if (!Number.isFinite(timeout) || timeout < 60 || timeout > 3600) { toast('Timeout must be 60–3600 s', true); break; }
         if (!Number.isFinite(port) || port < 1 || port > 65535) { toast('Web port must be 1–65535', true); break; }
-        const token = $('#st-token').value.trim();
-        if (token) payload.api_token = token;
         const unslothKey = $('#st-unsloth-key').value.trim();
         if (unslothKey) payload.unsloth_api_key = unslothKey;
         window.__REF_SAVE_SETTINGS(payload).then(function(r){

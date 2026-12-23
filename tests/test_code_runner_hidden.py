@@ -192,3 +192,20 @@ def test_suite_declares_no_stop_sequences():
     # LM Studio rejects `stop`; a `}` stop would cut a nested JSON object.
     offenders = {p.name: p.stop_sequences for p in BENCHMARK_SUITE if p.stop_sequences}
     assert offenders == {}
+
+
+def test_legacy_scoring_evaluator_isolates_coding_execution():
+    """scoring.evaluator must use the subprocess runner, never in-process exec."""
+    import time
+
+    from lm_optimizer.scoring.evaluator import QualityEvaluator
+
+    ev = QualityEvaluator()
+    good = ev.evaluate("m", "coding_task", CORRECT_SET)
+    assert good.coding_correctness == 1.0
+
+    started = time.perf_counter()
+    bad = ev.evaluate("m", "coding_task", INFINITE_LOOP)
+    elapsed = time.perf_counter() - started
+    assert bad.coding_correctness == 0.0
+    assert elapsed < 9.0

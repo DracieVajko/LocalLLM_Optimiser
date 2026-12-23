@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from lm_optimizer.benchmark.suite import BENCHMARK_SUITE
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger
-from lm_optimizer.services.best_effort import log_best_effort
 
 logger = get_logger(__name__)
 
@@ -239,44 +238,20 @@ class QualityEvaluator:
         scores["task_completion"] = 1.0 if has_def else 0.0
         details["has_function_def"] = has_def
 
-        # Actually compile and execute the code against assertions
+        # Run the model's code in the same isolated subprocess runner the
+        # production quality service uses: hidden behavioural cases plus the
+        # O(n) performance budget, with a hard timeout (no in-process exec).
         if has_def:
-            try:
-                # Compile the code first
-                compiled = compile(code, "<coding_task>", "exec")
-                # Execute with assertions
-                namespace = {}
-                exec(compiled, namespace)
-                # Try calling the function with test cases
-                func = namespace.get("find_duplicates")
-                if func is not None:
-                    test_cases = [
-                        ([1, 2, 3], []),
-                        ([1, 1, 2], [1]),
-                        ([1, 2, 2, 3, 3], [2, 3]),
-                        ([-1, -1, 0], [-1]),
-                        ([], []),
-                    ]
-                    passed_tests = 0
-                    for nums, expected in test_cases:
-                        try:
-                            result = func(list(nums))
-                            if sorted(result) == sorted(expected):
-                                passed_tests += 1
-                        except Exception as exc:
-                            log_best_effort("coding test execution", exc)
-                    correctness = passed_tests / len(test_cases) if test_cases else 0.0
-                    scores["coding_correctness"] = correctness
-                    details["tests_passed"] = f"{passed_tests}/{len(test_cases)}"
-                else:
-                    scores["coding_correctness"] = 0.0
-                    details["tests_passed"] = "0/0 (function not found)"
-            except SyntaxError as e:
-                scores["coding_correctness"] = 0.0
-                details["tests_passed"] = f"0/0 (syntax error: {e})"
-            except Exception as e:
-                scores["coding_correctness"] = 0.0
-                details["tests_passed"] = f"0/0 (execution error: {e})"
+            from lm_optimizer.services.code_runner import run_find_duplicates
+
+            behaviour_ok, behaviour_detail = run_find_duplicates(
+                code, timeout_s=5.0, perf_timeout_s=2.0
+            )
+            scores["coding_correctness"] = 1.0 if behaviour_ok else 0.0
+            details["tests_passed"] = behaviour_detail
+        else:
+            scores["coding_correctness"] = 0.0
+            details["tests_passed"] = "0/0 (function not found)"
 
         # Check for O(n) claim or implementation hints
         has_complexity = any(kw in code.lower() for kw in ["o(n)", "o(1)", "linear", "constant"])

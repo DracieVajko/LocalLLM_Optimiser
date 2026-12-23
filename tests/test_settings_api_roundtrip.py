@@ -22,3 +22,17 @@ def test_get_settings_treats_empty_optional_numbers_as_null(monkeypatch):
     assert body["gpu_vram_gb"] is None
     assert body["system_ram_gb"] is None
     assert body["api_token"] == ""
+
+
+def test_legacy_api_token_is_ignored_on_save(monkeypatch):
+    """The UI cannot persist a dead API token: env token is the only auth."""
+    saved: dict[str, str] = {}
+    monkeypatch.setattr(
+        routes.settings_repo,
+        "set",
+        lambda key, value, description="": saved.__setitem__(key, value),
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.put("/api/settings", json={"api_token": "legacy-secret"})
+    assert response.status_code == 200
+    assert "api_token" not in saved

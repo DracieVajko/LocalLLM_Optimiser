@@ -1340,7 +1340,13 @@ def update_settings(settings: SettingsSchema) -> dict[str, Any]:
     global _STATUS_OFFLINE_UNTIL
     previous = settings_repo.get("provider_override", "") or ""
     for key, value in settings.model_dump().items():
-        if key in ("api_token", "unsloth_api_key") and not value:
+        # ``api_token`` is a legacy field: the API authenticates remote
+        # clients with the LM_OPTIMIZER_API_TOKEN environment variable, never
+        # with a token stored in the settings table. Ignoring it prevents the
+        # UI from storing a credential that is never enforced.
+        if key == "api_token":
+            continue
+        if key == "unsloth_api_key" and not value:
             continue
         settings_repo.set(key, "" if value is None else str(value))
     if previous != (settings.provider_override or ""):
