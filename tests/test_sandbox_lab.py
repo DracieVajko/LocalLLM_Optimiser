@@ -778,16 +778,16 @@ def test_cad_variant_swaps_to_the_sculta_engine():
     assert build_command_for(task) == "sculta eval --strict --out part.stl part.sculta"
 
 
-def test_cad_variant_defaults_to_the_sculta_engine():
-    """Sculta is the default CAD engine; build123d stays selectable."""
+def test_cad_variant_defaults_to_build123d():
+    """build123d is the default CAD engine (working LensWright route); sculta is optional."""
     from lm_optimizer.services.sandbox_lab import cad_variant
     from lm_optimizer.services.sandbox_runner import build_command_for
 
     task = cad_variant(SANDBOX_TASKS["cad_shovel_handle"], "")
 
-    assert task.cad_engine == "sculta"
-    assert task.artifacts == ("part.sculta", "part.stl")
-    assert build_command_for(task) == "sculta eval --strict --out part.stl part.sculta"
+    assert task.cad_engine == "build123d"
+    assert task.artifacts == ("model.py", "part.stl")
+    assert build_command_for(task) == "cad run model.py"
 
 
 def test_cad_variant_can_select_build123d():

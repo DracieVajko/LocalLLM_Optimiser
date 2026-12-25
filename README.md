@@ -14,8 +14,9 @@ llama.cpp), sweeps the settings the server exposes over REST, and keeps the
 fastest configuration that still passes a fixed quality suite. It also runs a
 model sandbox - reproducible tasks with real acceptance checks (HTML, CAD/STL,
 Blender MCP, vision) - so two models can be compared on the same prompt and the
-artifacts inspected. The workspace ships as a browser UI, a native desktop shell
-and a CLI, and bundles 45 CAD / 3D-modeling agent skills.
+artifacts inspected. The workspace ships as a full native desktop app (pure Rust / egui), an optional
+browser Web UI for headless/SSH machines (`API/server`), and a CLI; it bundles
+45 CAD / 3D-modeling agent skills.
 
 - 🔍 **Probes what your server actually accepts** - unknown load keys are
   rejected before a model loads, so the capability list is measured, not assumed.
@@ -28,7 +29,7 @@ and a CLI, and bundles 45 CAD / 3D-modeling agent skills.
 - 🧱 **3D work that is validated, not just generated** - Blender MCP sessions
   with tool-call logs, pixel-checked renders, camera-framing checks, and CAD
   STL parts measured for watertightness, topology and actual shaft clearance.
-- 📊 **A Web UI for everything** - run history, per-model and per-test views,
+- 📊 **A workspace for everything** - the native desktop app (and the optional Web UI) covers run history, per-model and per-test views,
   artifact previews (including 3D STL previews), and a blind AI compare.
 - 🔒 **Local-first** - no data leaves your machine; the only network calls are
   the ones you configure.
@@ -202,6 +203,37 @@ uv run llmoptimiser status
 Optional launchers for Windows (`.bat`) and Linux/macOS (`.sh`) are in the
 repository root (`start.bat`, `start.sh`). A prebuilt Windows desktop shell is
 `llm-optimiser-desktop.exe` (source and build steps in [`desktop/`](desktop/)).
+
+### Add LLMOptimiser to the OS launcher and search
+
+Register the app once per user so typing **LLMOptimiser** in the operating
+system's search/launcher opens the native desktop app directly (build
+`desktop/` first; there is no browser/WebView fallback):
+
+```bash
+llmoptimiser install-app
+# or without installed scripts:
+python -m lm_optimizer install-app
+```
+
+* **Windows** — creates a Start Menu shortcut (`LLMOptimiser.lnk`), so Windows
+  Search / Start finds it by name; add `--desktop-shortcut` for a Desktop
+  shortcut as well. A hidden launcher puts the project virtualenv Python on
+  `PATH` before starting `llm-optimiser-desktop.exe` (the full native egui UI;
+  no WebView, no browser).
+* **macOS** — creates `~/Applications/LLMOptimiser.app`, indexed by Spotlight
+  and visible in Launchpad.
+* **Linux** — creates
+  `~/.local/share/applications/llmoptimiser.desktop` plus an icon under
+  `~/.local/share/icons/hicolor/scalable/apps/llmoptimiser.svg`, so it appears
+  in the application launcher/menu search.
+
+Use `--dry-run` to see what would be written. Remove the entries (without
+touching model files or history) with:
+
+```bash
+llmoptimiser uninstall-app
+```
 
 Verify the installation:
 
@@ -554,11 +586,15 @@ preview checked for real content.
 
 ### CAD tasks (`cad_mounting_plate`, `cad_shovel_handle`)
 
-The model writes one file - by default `part.sculta`, a
-[Sculta-Pipe](https://github.com/wrong-nebula/sculta) script (the prompt carries
-the engine's own language reference). The harness runs
-`sculta eval --strict --out part.stl part.sculta`, and the result is measured
-with the standard library, never from the model's claims:
+By default the model writes `model.py` (build123d, PEP 723 header). The harness
+runs it in its own process through the local `cad` CLI (or a local build123d
+runtime) and exports the finished `part` to `part.stl` — the same working route
+LensWright uses. `cad run` is standalone; `cad server start` is only needed for
+the interactive viewer. If the model defines `part` without calling
+`export_stl`, the harness still exports it. `--cad-engine sculta` selects the
+optional [Sculta-Pipe](https://github.com/wrong-nebula/sculta) script engine
+when its binary is installed (`sculta eval --strict --out part.stl part.sculta`).
+The result is measured with the standard library, never from the model's claims:
 
 * watertightness, connected components, winding, volume, bounding box, genus,
   and a 100-point quality breakdown,
@@ -568,9 +604,11 @@ with the standard library, never from the model's claims:
 * the part must start at Z=0, not float above it, and a socket without a grip
   above it is not a handle.
 
-`--cad-engine build123d` switches to the Python route instead: the model writes
-`model.py` (build123d, PEP 723 header) and the harness runs it with the `cad`
-CLI, which needs a running `cad server`.
+A missing CAD runtime or sculta binary is reported as `BACKEND_UNAVAILABLE`
+(`not_measured`), never as a model quality `0.0`. Blender and CAD tools are also
+available over the local API: `/api/blender/status|scene|execute|screenshot|import|export`
+and `/api/3d/formats` (ported from LensWright's bridge; Blender import/export
+handles the Blender 3.x/4.x/5.x operator differences).
 
 Binary STLs are read byte-exactly. An STL artifact opens in the Web UI as an
 isometric 3D SVG preview with its measured stats, not as raw text.
@@ -578,7 +616,8 @@ isometric 3D SVG preview with its measured stats, not as raw text.
 ### Optional external engines
 
 * [text-to-cad](https://github.com/earthtojake/text-to-cad) - build123d + STEP/STL
-  export + Blender rendering: `uv tool install cad --python 3.13`.
+  export + Blender rendering: `uv tool install cad --python 3.13` (no server is
+  required for `cad run`).
 * [Sculta](https://github.com/wrong-nebula/sculta) - a pure-Rust headless 3D
   engine with a CLI and MCP server; not bundled here, but it fits as another
   execution backend for the CAD/Blender tasks.
@@ -627,11 +666,24 @@ pages still render and show an error banner.
 Every screen, output format and the animated tour are documented in
 [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md).
 
-A native desktop window is available: [`desktop/`](desktop/) is a Rust front-end
-(`llm-optimiser-desktop.exe`) that starts the local server if needed. The
-default window is pure Rust (egui, no WebView); `--webui` shows the same Web UI
-in an embedded WebView instead. The Web UI itself keeps working in a normal
-browser, and the CLI stays a separate, optional interface.
+The desktop app is [`desktop/`](desktop/): a full **pure-Rust / egui** front-end
+(`llm-optimiser-desktop.exe`) with its own native UI — Overview, Runs, Sandbox,
+Models, Summaries, Compare, Ladder, Image endpoint, Artifacts, CLI & scripts,
+MTP models, Schedule, System info and Settings. It starts the local API server
+when needed; there is **no WebView, no embedded browser and no button that sends
+you to a browser UI**. Both the native window and the optional Web UI read the
+same design tokens (ink sidebar, warm paper canvas, lime signal accent, cards,
+pills, charts), the same Lucide-style vector icons, type scale and motion
+timings, so they look identical in light and dark themes. The native app adds
+system-font typography (Segoe UI / Georgia / Consolas on Windows, with
+cross-platform fallbacks), an **interface scale** selector in the topbar and
+Settings → General (90–200 %, `Ctrl +` / `Ctrl −` / `Ctrl 0`, persisted in
+`ui_state.json`) and animated transitions. **Per-endpoint probe toggles**
+(LM Studio / Unsloth / Ollama / llama.cpp) live in the sidebar footer and
+Settings → Endpoints (and mirror in the Web UI sidebar); switching is
+optimistic and runs in a background worker, so slow probes never freeze the
+window. The Web UI in a browser remains an optional surface for headless or
+SSH-only systems; the CLI stays a separate, optional interface.
 
 **Security model:** the UI has no user accounts and is meant for loopback use.
 It binds `127.0.0.1` by default. Binding to another interface requires both

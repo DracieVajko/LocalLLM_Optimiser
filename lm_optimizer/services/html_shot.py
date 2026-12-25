@@ -67,6 +67,12 @@ def find_browser() -> Path | None:
     import os
     import shutil
 
+    from lm_optimizer.services.component_paths import configured_path
+
+    saved = configured_path("browser")
+    if saved:
+        return Path(saved)
+
     env_path = os.environ.get("CHROME_PATH") or os.environ.get("BROWSER_PATH")
     if env_path:
         p = Path(env_path)

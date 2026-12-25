@@ -128,8 +128,10 @@ from the mean.
    (`sculta eval --strict --out part.stl part.sculta`). **The default engine**
    for every CAD benchmark. Install or update with
    `npm install -g sculta-3d@latest`.
-2. **build123d through the `cad` CLI** - selectable with
-   `--cad-engine build123d` (`cad run model.py`, needs `cad server start`).
+2. **build123d** - the default engine: the harness runs `model.py` via
+   `cad run model.py` (standalone; `cad server start` is only for the viewer)
+   or a local build123d runtime, and exports the finished `part` to
+   `part.stl`. Parity with LensWright's working CAD route.
 3. **FreeCAD MCP** (optional, interactive) - only if a FreeCAD instance is
    available; treat it like Blender MCP (own the process, verify the bridge).
 

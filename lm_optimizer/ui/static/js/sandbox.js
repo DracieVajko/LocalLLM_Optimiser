@@ -14,7 +14,11 @@
     var TASK_REGISTRY = [
         { id: 'company_website', kind: 'web', artifacts: ['index.html'] },
         { id: 'research_synthesis', kind: 'research', artifacts: [] },
-        { id: 'blender_city', kind: 'blender', artifacts: ['build_scene.py', 'scene.blend'] },
+        { id: 'blender_city', kind: 'blender', artifacts: ['scene.blend', 'preview.png'] },
+        { id: 'blender_product', kind: 'blender', artifacts: ['scene.blend', 'preview.png'] },
+        { id: 'cad_mounting_plate', kind: 'cad', artifacts: ['model.py', 'part.stl'] },
+        { id: 'cad_shovel_handle', kind: 'cad', artifacts: ['model.py', 'part.stl'] },
+        { id: 'cad_text_plate', kind: 'cad', artifacts: ['model.py', 'part.stl'] },
         { id: 'email_write', kind: 'text', artifacts: ['email.txt'] },
         { id: 'calendar_event', kind: 'text', artifacts: ['calendar.json'] },
         { id: 'minecraft_world', kind: 'web', artifacts: ['index.html'] },

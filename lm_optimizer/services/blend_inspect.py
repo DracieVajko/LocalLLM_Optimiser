@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
@@ -167,7 +166,11 @@ class BlendStats:
 
 
 def _blender_exe() -> str | None:
-    return shutil.which("blender") or shutil.which("blender.exe")
+    # Use the shared locator: Blender is rarely on PATH on Windows (Program
+    # Files / registry installs), and render_blend already resolves it there.
+    from lm_optimizer.services.blender_locate import find_blender
+
+    return find_blender()
 
 
 def inspect_blend(blend_path: Path, *, timeout_s: float = 120.0) -> BlendStats:

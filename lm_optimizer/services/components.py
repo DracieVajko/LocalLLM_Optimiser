@@ -1,0 +1,566 @@
+"""Find, install and update the external programs LLMOptimiser can use.
+
+Security model
+--------------
+* Install and update run fixed argument lists from :data:`COMPONENTS`. Nothing
+  supplied by a client ever reaches a command line, and no shell is used.
+* Package names were checked against the projects' own repositories. Do not add
+  an entry without doing the same: similarly named packages are often unrelated.
+* A custom path must be an absolute local file whose name matches the component,
+  because its ``--version`` is executed. Network (UNC) paths are refused.
+* Nothing contacts the network until the user asks for an update check.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from lm_optimizer.services.component_paths import configured_path, store_path, stored_path
+
+SELF_ID = "llmoptimiser"
+INSTALL_TIMEOUT_S = 1800
+VERSION_TIMEOUT_S = 15
+LOG_LIMIT = 6000
+#: winget's "no applicable upgrade found", signed and unsigned form.
+_WINGET_UP_TO_DATE = {-1978335189, 2316632107}
+
+
+class ComponentError(ValueError):
+    """A request the user can correct; the message is shown as is."""
+
+
+@dataclass(frozen=True)
+class Component:
+    id: str
+    name: str
+    purpose: str
+    url: str
+    #: Accepted file names (without extension) for a custom path.
+    binaries: tuple[str, ...] = ()
+    find: Callable[[], str | None] | None = None
+    version_args: tuple[str, ...] = ("--version",)
+    uv_tool: str = ""
+    npm: str = ""
+    winget: str = ""
+    brew: tuple[str, ...] = ()
+    #: False when the file is a GUI program or server that must not be started
+    #: just to learn its version.
+    probe_version: bool = True
+
+
+def _which(*names: str) -> str | None:
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _first_file(*candidates: Path) -> str | None:
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
+def _local(*parts: str) -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local", *parts)
+
+
+def _find_blender() -> str | None:
+    from lm_optimizer.services.blender_locate import find_blender
+
+    return find_blender()
+
+
+def _find_blender_mcp() -> str | None:
+    from lm_optimizer.services.blender_mcp_stdio import find_mcp_blender_executable
+
+    return find_mcp_blender_executable()
+
+
+def _find_cad() -> str | None:
+    from lm_optimizer.services.cad_tools import find_cad_cli
+
+    return find_cad_cli()
+
+
+def find_sculta() -> str | None:
+    """Locate the optional ``sculta`` CAD engine."""
+    home = Path.home()
+    suffix = ".exe" if sys.platform == "win32" else ""
+    npm_dir = Path(os.environ.get("APPDATA", "")) / "npm" if os.environ.get("APPDATA") else home
+    return (
+        configured_path("sculta")
+        or _which("sculta")
+        or _first_file(
+            home / ".local" / "bin" / f"sculta{suffix}",
+            home / ".cargo" / "bin" / f"sculta{suffix}",
+            npm_dir / "sculta.cmd",
+        )
+    )
+
+
+def _find_browser() -> str | None:
+    from lm_optimizer.services.html_shot import find_browser
+
+    found = find_browser()
+    return str(found) if found else None
+
+
+def _find_lmstudio() -> str | None:
+    home = Path.home()
+    return _which("lms") or _first_file(
+        home / ".lmstudio" / "bin" / ("lms.exe" if sys.platform == "win32" else "lms"),
+        _local("Programs", "LM Studio", "LM Studio.exe"),
+        Path("/Applications/LM Studio.app/Contents/MacOS/LM Studio"),
+    )
+
+
+def _find_ollama() -> str | None:
+    return _which("ollama") or _first_file(
+        _local("Programs", "Ollama", "ollama.exe"),
+        Path("/Applications/Ollama.app/Contents/Resources/ollama"),
+    )
+
+
+def _find_llamacpp() -> str | None:
+    return _which("llama-server") or _first_file(
+        _local("Microsoft", "WinGet", "Links", "llama-server.exe")
+    )
+
+
+def _find_uv() -> str | None:
+    suffix = ".exe" if sys.platform == "win32" else ""
+    return _which("uv") or _first_file(Path.home() / ".local" / "bin" / f"uv{suffix}")
+
+
+COMPONENTS: tuple[Component, ...] = (
+    Component(
+        SELF_ID,
+        "LLMOptimiser",
+        "This program",
+        "https://github.com/DracieVajko/LocalLLM_Optimiser",
+    ),
+    Component(
+        "blender",
+        "Blender",
+        "3D sandbox tasks and renders",
+        "https://www.blender.org/download/",
+        ("blender", "blender-launcher"),
+        _find_blender,
+        winget="BlenderFoundation.Blender",
+        brew=("--cask", "blender"),
+    ),
+    Component(
+        "blender-mcp",
+        "MCP for Blender",
+        "Lets a model control a running Blender",
+        "https://github.com/ahujasid/blender-mcp",
+        ("mcp-for-blender",),
+        _find_blender_mcp,
+        uv_tool="mcp-for-blender",
+        probe_version=False,
+    ),
+    Component(
+        "cad",
+        "CAD (build123d)",
+        "Default engine for CAD sandbox tasks",
+        "https://github.com/earthtojake/text-to-cad",
+        ("cad",),
+        _find_cad,
+        uv_tool="cad",
+        probe_version=False,
+    ),
+    Component(
+        "sculta",
+        "Sculta",
+        "Optional second CAD engine",
+        "https://github.com/wrong-nebula/sculta",
+        ("sculta",),
+        find_sculta,
+        npm="sculta-3d",
+    ),
+    Component(
+        "browser",
+        "Chrome, Edge or Chromium",
+        "Screenshots of HTML sandbox results",
+        "https://www.google.com/chrome/",
+        ("chrome", "msedge", "chromium", "chromium-browser", "google-chrome", "brave"),
+        _find_browser,
+        probe_version=False,
+    ),
+    Component(
+        "lmstudio",
+        "LM Studio",
+        "Model server",
+        "https://lmstudio.ai/",
+        find=_find_lmstudio,
+        winget="ElementLabs.LMStudio",
+        brew=("--cask", "lm-studio"),
+        probe_version=False,
+    ),
+    Component(
+        "ollama",
+        "Ollama",
+        "Model server",
+        "https://ollama.com/download",
+        find=_find_ollama,
+        winget="Ollama.Ollama",
+        brew=("ollama",),
+    ),
+    Component(
+        "llamacpp",
+        "llama.cpp",
+        "Model server",
+        "https://github.com/ggml-org/llama.cpp",
+        find=_find_llamacpp,
+        winget="ggml.llamacpp",
+        brew=("llama.cpp",),
+    ),
+    Component(
+        "uv",
+        "uv",
+        "Installs the CAD and Blender MCP tools",
+        "https://docs.astral.sh/uv/getting-started/installation/",
+        find=_find_uv,
+        winget="astral-sh.uv",
+        brew=("uv",),
+    ),
+    Component(
+        "node",
+        "Node.js",
+        "Installs Sculta",
+        "https://nodejs.org/",
+        find=lambda: _which("node"),
+        winget="OpenJS.NodeJS.LTS",
+        brew=("node",),
+    ),
+)
+_BY_ID = {component.id: component for component in COMPONENTS}
+
+
+def get_component(component_id: str) -> Component:
+    try:
+        return _BY_ID[component_id]
+    except KeyError:
+        raise ComponentError(f"Unknown component: {component_id}") from None
+
+
+# -- versions ---------------------------------------------------------------
+def _version_in(text: str) -> str:
+    match = re.search(r"\d+(?:\.\d+)+", text or "") or re.search(r"\bb?\d{3,}\b", text or "")
+    return match.group(0).lstrip("b") if match else ""
+
+
+def _run(command: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed argument lists, no shell
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        stdin=subprocess.DEVNULL,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+def _uv_tool_versions() -> dict[str, str]:
+    uv = _find_uv()
+    if not uv:
+        return {}
+    try:
+        output = _run([uv, "tool", "list"], VERSION_TIMEOUT_S).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return dict(re.findall(r"^(\S+) v(\S+)", output, re.MULTILINE))
+
+
+def _installed_version(component: Component, path: str, uv_tools: dict[str, str]) -> str:
+    if component.uv_tool:
+        return uv_tools.get(component.uv_tool, "")
+    if not component.probe_version:
+        return ""
+    try:
+        result = _run([path, *component.version_args], VERSION_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return _version_in(result.stdout) or _version_in(result.stderr)
+
+
+def _version_key(value: str) -> tuple[int, ...]:
+    numbers = [int(part) for part in re.findall(r"\d+", value)][:4]
+    return tuple(numbers + [0] * (4 - len(numbers)))
+
+
+def is_newer(latest: str, installed: str) -> bool:
+    return bool(latest and installed) and _version_key(latest) > _version_key(installed)
+
+
+def _http_json(url: str) -> Any:
+    request = urllib.request.Request(  # noqa: S310 - https constants only
+        url, headers={"Accept": "application/json", "User-Agent": "llmoptimiser"}
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
+        return json.loads(response.read(8 * 1024 * 1024).decode("utf-8", errors="replace"))
+
+
+def _latest_version(component: Component) -> str:
+    if component.uv_tool:
+        return str(_http_json(f"https://pypi.org/pypi/{component.uv_tool}/json")["info"]["version"])
+    if component.npm:
+        return str(_http_json(f"https://registry.npmjs.org/{component.npm}/latest")["version"])
+    manager, command = _package_manager(component)
+    if manager == "winget":
+        shown = _run(
+            [command, "show", "--id", component.winget, "-e", "--source", "winget",
+             "--accept-source-agreements", "--disable-interactivity"],
+            60,
+        ).stdout
+        # The label is translated on non-English Windows; the version line is
+        # the first "label: value" line whose value starts like a version.
+        for line in shown.splitlines():
+            match = re.match(r"^\S[^:]*:\s*(b?\d[\w.+-]*)\s*$", line)
+            if match:
+                return match.group(1).lstrip("b")
+    if manager == "brew":
+        info = json.loads(_run([command, "info", "--json=v2", component.brew[-1]], 60).stdout)
+        if info.get("casks"):
+            return str(info["casks"][0]["version"]).split(",")[0]
+        if info.get("formulae"):
+            return str(info["formulae"][0]["versions"]["stable"])
+    return ""
+
+
+# -- installers -------------------------------------------------------------
+def _package_manager(component: Component) -> tuple[str, str]:
+    """Return ``(manager, executable)``, or ``("", "")`` when none applies."""
+    if component.uv_tool:
+        uv = _find_uv()
+        return ("uv", uv) if uv else ("", "")
+    if component.npm:
+        npm = _which("npm")
+        return ("npm", npm) if npm else ("", "")
+    if component.winget and sys.platform == "win32":
+        winget = _which("winget")
+        return ("winget", winget) if winget else ("", "")
+    if component.brew and sys.platform == "darwin":
+        brew = _which("brew")
+        return ("brew", brew) if brew else ("", "")
+    return "", ""
+
+
+def build_command(component: Component, action: str) -> list[str] | None:
+    """The exact argument list for ``install`` or ``update``."""
+    if component.id == "uv" and action == "update":
+        uv = _find_uv()
+        if uv and Path(uv).parent == Path.home() / ".local" / "bin":
+            # Installed by its own installer, so no package manager knows it.
+            return [uv, "self", "update"]
+    manager, exe = _package_manager(component)
+    if manager == "uv":
+        return [exe, "tool", "install" if action == "install" else "upgrade", component.uv_tool]
+    if manager == "npm":
+        return [exe, "install", "-g", "--ignore-scripts", f"{component.npm}@latest"]
+    if manager == "winget":
+        return [
+            exe, "install" if action == "install" else "upgrade",
+            "--id", component.winget, "-e", "--source", "winget",
+            "--accept-source-agreements", "--accept-package-agreements",
+            "--disable-interactivity",
+        ]
+    if manager == "brew":
+        return [exe, "install" if action == "install" else "upgrade", *component.brew]
+    return None
+
+
+def _manual_reason(component: Component) -> str:
+    if component.uv_tool:
+        return "Install uv first."
+    if component.npm:
+        return "Install Node.js first."
+    return "Install it from its website, then choose its path if it is not found."
+
+
+# -- status -----------------------------------------------------------------
+@dataclass
+class _State:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    latest: dict[str, str] = field(default_factory=dict)
+    check_errors: dict[str, str] = field(default_factory=dict)
+    job: dict[str, Any] | None = None
+
+
+_state = _State()
+
+
+def _describe(component: Component, uv_tools: dict[str, str]) -> dict[str, Any]:
+    latest = _state.latest.get(component.id, "")
+    entry: dict[str, Any] = {
+        "id": component.id,
+        "name": component.name,
+        "purpose": component.purpose,
+        "url": component.url,
+        "latest": latest,
+        "check_error": _state.check_errors.get(component.id, ""),
+        "custom_path": "",
+        "path_error": "",
+        "can_set_path": bool(component.binaries),
+    }
+    if component.id == SELF_ID:
+        from lm_optimizer import __version__
+
+        update = is_newer(latest, __version__)
+        return entry | {
+            "installed": True, "path": "", "version": __version__, "update_available": update,
+            "can_install": False, "can_update": update, "manual": "",
+        }
+    custom = stored_path(component.id) if component.binaries else ""
+    path = component.find() if component.find else None
+    version = _installed_version(component, path, uv_tools) if path else ""
+    command = build_command(component, "update" if path else "install")
+    managed = component.uv_tool in uv_tools if component.uv_tool else True
+    return entry | {
+        "installed": bool(path),
+        "path": path or "",
+        "version": version,
+        "update_available": is_newer(latest, version),
+        "custom_path": custom,
+        "path_error": "The chosen file no longer exists." if custom and not Path(custom).is_file() else "",
+        "can_install": bool(command) and not path,
+        "can_update": bool(command and path and managed),
+        "manual": "" if command or path else _manual_reason(component),
+    }
+
+
+def list_components() -> dict[str, Any]:
+    """Describe every component. Local only: no network access."""
+    uv_tools = _uv_tool_versions()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        entries = list(pool.map(lambda item: _describe(item, uv_tools), COMPONENTS))
+    return {"components": entries, "job": current_job()}
+
+
+def check_updates() -> dict[str, Any]:
+    """Ask each official source for its newest version, then describe all."""
+
+    def fetch(component: Component) -> None:
+        try:
+            if component.id == SELF_ID:
+                from lm_optimizer.services.updater import check_update
+
+                info = check_update()
+                latest, error = info.latest or "", info.error or ""
+            else:
+                latest, error = _latest_version(component), ""
+        except Exception as exc:  # noqa: BLE001 - one source must not hide the rest
+            latest, error = "", f"Update check failed: {type(exc).__name__}"
+        _state.latest[component.id] = latest
+        _state.check_errors[component.id] = error
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(fetch, COMPONENTS))
+    return list_components()
+
+
+def set_custom_path(component_id: str, raw: str) -> None:
+    """Save a user-chosen executable; an empty value returns to auto-detection."""
+    component = get_component(component_id)
+    if not component.binaries:
+        raise ComponentError(f"{component.name} does not take a custom path.")
+    text = (raw or "").strip().strip('"').strip()
+    if not text:
+        store_path(component_id, "")
+        return
+    if text.startswith(("\\\\", "//")):
+        raise ComponentError("Network paths are not allowed. Choose a file on this computer.")
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        raise ComponentError("Enter the full path to the program.")
+    if path.suffix.lower() == ".app":
+        path = path / "Contents" / "MacOS"
+    if path.is_dir():
+        names = [f"{name}{ext}" for name in component.binaries for ext in (".exe", ".cmd", "")]
+        names += [name.capitalize() for name in component.binaries]
+        inside = _first_file(*(path / name for name in names))
+        if not inside:
+            raise ComponentError(f"{component.name} was not found in that folder.")
+        path = Path(inside)
+    if not path.is_file():
+        raise ComponentError("That file does not exist.")
+    allowed = {".exe", ".cmd"} if sys.platform == "win32" else {""}
+    stem = path.stem if path.suffix.lower() in {".exe", ".cmd"} else path.name
+    if stem.lower() not in component.binaries or path.suffix.lower() not in allowed:
+        raise ComponentError(f"That file is not {component.name}.")
+    if sys.platform != "win32" and not os.access(path, os.X_OK):
+        raise ComponentError("That file is not executable.")
+    store_path(component_id, str(path))
+
+
+# -- jobs -------------------------------------------------------------------
+def current_job() -> dict[str, Any] | None:
+    job = _state.job
+    return dict(job) if job else None
+
+
+def start_job(component_id: str, action: str) -> dict[str, Any]:
+    """Start one install or update in the background; only one runs at a time."""
+    if action not in {"install", "update"}:
+        raise ComponentError("Unknown action.")
+    component = get_component(component_id)
+    command = None if component.id == SELF_ID else build_command(component, action)
+    if component.id == SELF_ID and action == "install":
+        raise ComponentError("LLMOptimiser is already installed.")
+    if component.id != SELF_ID and not command:
+        raise ComponentError(_manual_reason(component))
+    with _state.lock:
+        if _state.job and _state.job["status"] == "running":
+            raise ComponentError(f"Wait until {_state.job['name']} is finished.")
+        job: dict[str, Any] = {
+            "component": component.id, "name": component.name, "action": action,
+            "status": "running", "message": "", "log": "", "started": time.time(),
+        }
+        _state.job = job
+    threading.Thread(target=_work, args=(job, command), daemon=True).start()
+    return dict(job)
+
+
+def _work(job: dict[str, Any], command: list[str] | None) -> None:
+    try:
+        if command is None:
+            from lm_optimizer.services.updater import apply_update
+
+            result = apply_update(target_dir=str(Path(__file__).resolve().parents[2]))
+            ok = bool(result.get("success"))
+            message = "Updated. Restart LLMOptimiser." if ok else str(result.get("reason", "Failed"))
+        else:
+            done = _run(command, INSTALL_TIMEOUT_S)
+            job["log"] = (done.stdout + "\n" + done.stderr).strip()[-LOG_LIMIT:]
+            up_to_date = "winget" in Path(command[0]).name.lower() and (
+                done.returncode in _WINGET_UP_TO_DATE
+            )
+            ok = done.returncode == 0 or up_to_date
+            if up_to_date:
+                message = f"{job['name']} is already up to date."
+            elif ok:
+                message = f"{job['name']} is ready."
+            else:
+                message = f"The installer stopped with code {done.returncode}."
+    except subprocess.TimeoutExpired:
+        ok, message = False, "The installer took longer than 30 minutes and was stopped."
+    except Exception as exc:  # noqa: BLE001 - report instead of losing the thread
+        ok, message = False, f"{type(exc).__name__}: {exc}"[:300]
+    job["message"] = message
+    job["status"] = "completed" if ok else "failed"

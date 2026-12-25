@@ -1,36 +1,28 @@
-# Build the desktop front-end.
-#
-# The default build is the native pure-Rust window (egui) and needs no WebView.
-# -WebUi additionally compiles the optional embedded Web UI window (`--webui`)
-# and copies the WebView2 loader next to the exe.
+# Build the native desktop front-end (pure Rust / egui; no WebView, no WebUI shell).
 #
 # The MSVC toolchain needs Visual Studio Build Tools; the GNU toolchain needs
 # MinGW-w64 on PATH (WinLibs: winget install BrechtSanders.WinLibs.POSIX.MSVCRT).
 param(
-    [string]$Toolchain = "stable-x86_64-pc-windows-gnu",
-    [switch]$WebUi
+    [string]$Toolchain = ""
 )
 
 $ErrorActionPreference = "Stop"
 Push-Location $PSScriptRoot
+$previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
 try {
-    $features = if ($WebUi) { @("--features", "webui") } else { @() }
-    cargo "+$Toolchain" build --release @features
-    if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
-
-    if ($WebUi) {
-        $loader = Get-ChildItem "$env:USERPROFILE\.cargo\registry\src" -Recurse `
-            -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match "x64" } | Select-Object -First 1
-        if ($loader) {
-            Copy-Item $loader.FullName "target\release\" -Force
-            Write-Host "copied $($loader.Name) next to the exe (needed by --webui)"
-        } else {
-            Write-Warning "WebView2Loader.dll not found in the cargo registry"
-        }
+    # Keep the builder's home folder and checkout path out of the binary.
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
+    $flags = @($previousFlags, "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$PSScriptRoot=desktop") | Where-Object { $_ }
+    $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
+    if ($Toolchain) {
+        cargo "+$Toolchain" build --release
+    } else {
+        cargo build --release
     }
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     Write-Host "built: $PSScriptRoot\target\release\llm-optimiser-desktop.exe"
 }
 finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags
     Pop-Location
 }

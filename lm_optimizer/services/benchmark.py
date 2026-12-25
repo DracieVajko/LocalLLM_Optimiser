@@ -632,7 +632,7 @@ class BenchmarkService:
             scale = float(getattr(self.config, "max_tokens_scale", 1.0) or 1.0)
         except (TypeError, ValueError):
             scale = 1.0
-        scale = min(1.0, max(0.25, scale))
+        scale = min(4.0, max(0.25, scale))
         
         # Determine context length for speed_only mode
         effective_context = self.speed_context if self.speed_only and self.speed_context else context_length

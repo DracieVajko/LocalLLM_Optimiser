@@ -66,7 +66,7 @@ def test_render_invocation_disables_blend_autoexec(monkeypatch, tmp_path: Path):
 def test_inspect_invocation_disables_blend_autoexec(monkeypatch, tmp_path: Path):
     """Inspecting a model-generated .blend must never run embedded Python."""
     monkeypatch.setattr(
-        blend_inspect.shutil, "which", lambda name: "C:/fake/blender.exe"
+        blender_locate, "find_blender", lambda: "C:/fake/blender.exe"
     )
     blend = tmp_path / "scene.blend"
     blend.write_bytes(b"BLENDER")

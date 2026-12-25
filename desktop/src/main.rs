@@ -1,15 +1,9 @@
 //! Desktop front-end for the LLMOptimiser.
 //!
-//! Two interchangeable front-ends over the same Python engine:
-//!
-//! - **native** (default): a pure-Rust egui window (no WebView, no Chromium)
-//!   that talks to the local REST API and starts the server when needed.
-//! - **webui** (`--webui`, only when built with `--features webui`): the
-//!   wry/tao shell that embeds the Web UI.
-//!
-//! The Web UI itself stays fully usable in a normal browser either way. The
-//! engine stays the Python package (one source of truth); the CLI remains a
-//! separate, optional interface.
+//! Pure-Rust native front-end over the same Python engine. The full UI lives
+//! in the egui window (`native.rs`): no WebView, no Chromium and no browser
+//! redirect. The Python process is started only as the local REST API server
+//! that powers this window; the CLI stays a separate, optional interface.
 //!
 //! Double-clicking the release exe opens the native window with no console,
 //! no popup and no admin prompt. It looks for our server on ports 8080-8099,
@@ -20,9 +14,8 @@
 // console so `--probe` can print.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod api;
 mod native;
-#[cfg(feature = "webui")]
-mod webui;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -69,7 +62,7 @@ fn probe_version(port: u16) -> Option<String> {
 }
 
 /// Per-user data directory for an installed app (never the exe's folder).
-fn data_home() -> std::path::PathBuf {
+pub(crate) fn data_home() -> std::path::PathBuf {
     use std::path::PathBuf;
 
     #[cfg(windows)]
@@ -125,16 +118,24 @@ fn app_root() -> std::path::PathBuf {
     data_home()
 }
 
-/// Start the web server on `port`; returns the child we own.
+/// Start the local API server on `port`; returns the child we own.
 fn start_server(port: u16) -> Option<Child> {
     let root = app_root();
     let _ = std::fs::create_dir_all(&root);
+    let mut launchers: Vec<String> = Vec::new();
     #[cfg(windows)]
-    let launchers = ["python", "py"];
+    let venv_python = root.join(".venv").join("Scripts").join("python.exe");
     #[cfg(not(windows))]
-    let launchers = ["python3", "python"];
+    let venv_python = root.join(".venv").join("bin").join("python");
+    if venv_python.is_file() {
+        launchers.push(venv_python.to_string_lossy().to_string());
+    }
+    #[cfg(windows)]
+    launchers.extend(["python".to_string(), "py".to_string()]);
+    #[cfg(not(windows))]
+    launchers.extend(["python3".to_string(), "python".to_string()]);
     for launcher in launchers {
-        let mut command = Command::new(launcher);
+        let mut command = Command::new(&launcher);
         command
             .args(["-m", "lm_optimizer.web_main"])
             .env("WEB_UI_PORT", port.to_string())
@@ -203,32 +204,8 @@ fn main() {
         return;
     }
 
-    // The Web UI shell is optional; the native window is the default.
-    let webui = std::env::args().any(|arg| arg == "--webui");
-
+    // There is no WebView/browser shell: every UI page is native egui.
     let (port, child) = resolve_port();
-
-    if webui {
-        #[cfg(feature = "webui")]
-        {
-            webui::run(port, child);
-            return;
-        }
-        #[cfg(not(feature = "webui"))]
-        {
-            let mut child = child;
-            if let Some(server) = child.as_mut() {
-                let _ = server.kill();
-            }
-            eprintln!(
-                "This build has no Web UI shell. Rebuild with --features webui, \
-                 or use the Web UI in your browser: {}",
-                port.map(|p| format!("http://{HOST}:{p}/"))
-                    .unwrap_or_else(|| "start the server first".into())
-            );
-            return;
-        }
-    }
     if let Err(error) = native::run(port, child) {
         eprintln!("native UI failed: {error}");
     }

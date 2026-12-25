@@ -62,6 +62,11 @@ def find_mcp_blender_executable(explicit: str = "") -> str | None:
     candidates: list[str] = []
     if explicit:
         candidates.append(explicit)
+    from lm_optimizer.services.component_paths import configured_path
+
+    saved = configured_path("blender-mcp")
+    if saved:
+        candidates.append(saved)
     for env_name in ("BLENDER_MCP_EXE", "MCP_FOR_BLENDER_EXE"):
         value = os.environ.get(env_name, "").strip()
         if value:

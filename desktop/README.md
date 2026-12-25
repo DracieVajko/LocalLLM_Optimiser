@@ -1,26 +1,66 @@
-# Desktop front-end (Rust)
+# Desktop app (Rust / egui)
 
-Two front-ends for the same engine, in one binary:
+`desktop/` builds the native LLMOptimiser application. The whole workspace UI is
+implemented in Rust with egui — there is no WebView, no embedded browser and no
+"open Web UI" redirect. The Python engine is started as a local REST API server
+and the native window reads/writes it over loopback HTTP.
 
-| Mode | How | What it is |
-|---|---|---|
-| **Native** (default) | `llm-optimiser-desktop.exe` | A pure-Rust [egui](https://github.com/emilk/egui) window (GPU-rendered, no WebView, no Chromium) that talks to the local REST API: overview, loaded models, sandbox runs with details, and a button that opens the Web UI in your browser. |
-| **Web UI shell** (optional) | `llm-optimiser-desktop.exe --webui` | The original [`wry`](https://github.com/tauri-apps/wry) + [`tao`](https://github.com/tauri-apps/tao) window that embeds the Web UI. |
+## What is in the window
 
-Either way the Python engine is the single source of truth: the binary starts
-`python -m lm_optimizer.web_main` when no server is running, scans ports
-8080-8099, reuses an existing instance, never shows a foreign program that owns
-a port, and stops only the server it started. The Web UI stays fully usable in
-a normal browser, and the CLI remains a separate, optional interface.
+All views from the workspace are native pages:
 
-Release builds have no console window (`windows_subsystem`) and the server child
-is spawned with `CREATE_NO_WINDOW` - no popup, no admin prompt.
+| View | Content |
+|---|---|
+| Overview | system snapshot, filters, KPI cards, quality chart, model-usage donut, decode bars, runs by model |
+| Runs | search/filter/sort table, run detail window |
+| Sandbox | pass/fail KPIs, sandbox runs table, task detail |
+| Models | model cards and per-model detail with analytics and run tables |
+| Summaries | model ratings and average score/decode |
+| Compare | run-vs-run metric comparison |
+| Ladder | context-ladder rungs and recall evidence |
+| Image endpoint | live Prism tests and saved outputs |
+| Artifacts | sandbox artifacts and image/audio endpoint outputs |
+| CLI & scripts | command reference and settings snapshot |
+| MTP models | built-in MTP and draft-model candidates |
+| Schedule | scheduled jobs and quiet hours |
+| System info | hardware snapshot, selected endpoint health, installed models, update check |
+| Settings | General, Endpoints, Benchmark defaults, Safety & advanced, Components (install, update, locate programs), Shortcuts & about |
+
+### Endpoint probe toggles
+
+When several inference servers run at once (for example LM Studio and Unsloth),
+only one endpoint should be probed. **Settings → Endpoints** has exclusive
+**Probe target toggles** for LM Studio, Unsloth Desktop, Ollama and llama.cpp;
+the same compact toggles are in the sidebar footer. Selecting one sets
+`provider_override` through `/api/settings`, so `/api/status` and
+`/api/lab/loaded-models` query only that endpoint and the sidebar shows only its
+health. Switching is optimistic and performed on a background thread (with a
+spinner and toast), so slow endpoint probes never block the UI.
+
+### Visual parity, icons, scaling and motion
+
+The native window mirrors the Web UI's `workspace.html` token sheet exactly
+(same light/dark palette, radii, type scale, Lucide-style stroke icons and
+motion timings). Icons are drawn as vectors in Rust, not font glyphs, so they
+stay sharp at any DPI. On Windows the app loads Segoe UI, Georgia (display
+serif) and Consolas from the system fonts, with macOS/Linux fallbacks.
+
+**Interface scale** is in the topbar (percentage menu) and **Settings →
+General → Appearance** (90, 100, 110, 125, 150, 175, 200 %), with `Ctrl +`,
+`Ctrl −` and `Ctrl 0` shortcuts. The choice and the light/dark theme persist in
+`%LOCALAPPDATA%\LLMOptimiser\ui_state.json` (or the platform equivalent).
+
+View changes fade/slide in, sidebar items and buttons animate hover/active
+states, charts animate in, and the topbar refresh/probe spinners plus toast
+notifications animate. All API loading (`refresh`, endpoint switching, settings
+saving, Prism tests) runs off the UI thread with a channel back to the frame
+loop.
 
 ## Requirements
 
 - Rust (the GNU Windows target works with MinGW-w64; Linux and macOS use the default toolchain).
-- The Python package installed and on `PATH` (`python`/`py` on Windows, `python3`/`python` elsewhere).
-- For `--webui` only: the WebView2 runtime on Windows, WebKitGTK on Linux.
+- The Python package installed and on `PATH` (`python`/`py` on Windows, `python3`/`python` elsewhere), or the repository `.venv` Python (preferred automatically).
+- Linux native window packages: `libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libgl1-mesa-dev`.
 
 ## Where runtime files go
 
@@ -42,20 +82,14 @@ Windows:
 ```powershell
 # From this directory. On Windows with the GNU toolchain, put MinGW on PATH:
 #   $env:PATH = "<mingw64>\bin;" + $env:PATH
-powershell -ExecutionPolicy Bypass -File .\build.ps1            # native
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -WebUi     # + --webui
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 Linux / macOS:
 
 ```bash
-./build.sh                 # native window
-./build.sh --features webui  # optional embedded Web UI (needs WebKitGTK on Linux)
+./build.sh
 ```
-
-On Linux the native window needs `libxkbcommon-dev libwayland-dev libx11-dev
-libxi-dev libgl1-mesa-dev`; for `--features webui` also `libwebkit2gtk-4.1-dev
-libgtk-3-dev`.
 
 The CI `desktop` job builds all three platforms and attaches the binaries to
 the run as artifacts (this repository publishes no releases).
@@ -64,7 +98,6 @@ the run as artifacts (this repository publishes no releases).
 
 ```powershell
 .\target\release\llm-optimiser-desktop.exe            # native window
-.\target\release\llm-optimiser-desktop.exe --webui    # embedded Web UI
 $env:WEB_UI_PORT = "8090"; .\target\release\llm-optimiser-desktop.exe
 
 # Headless self-check: which server owns the port?
@@ -72,3 +105,16 @@ $env:WEB_UI_PORT = "8090"; .\target\release\llm-optimiser-desktop.exe
 # port=8080 open=true ours=None   -> another program owns 8080, the app refuses it
 # port=8090 open=true ours=Some("{\"version\":\"1.9.0\"}")
 ```
+
+## Add it to the OS search / launcher
+
+From the repository root, register the app in the current user's launcher:
+
+```bash
+python -m lm_optimizer install-app            # or: llmoptimiser install-app
+```
+
+Windows gets a Start Menu shortcut (`LLMOptimiser`), macOS a
+`~/Applications/LLMOptimiser.app` bundle and Linux an XDG `.desktop` entry.
+Build the native desktop binary first; the launcher opens it directly.
+`uninstall-app` removes the entries.

@@ -178,8 +178,8 @@ class SandboxTask:
     checks: list[SandboxCheck] = field(default_factory=list)
     max_repair_attempts: int = 2
     timeout_s: float = 300.0
-    #: CAD only: "build123d" (default; `cad run model.py`) or "sculta"
-    #: (the pure-Rust engine: `sculta eval ... part.sculta`).
+    #: CAD only: "build123d" (default; harness runs model.py and exports part)
+    #: or "sculta" (optional standalone binary: `sculta eval ... part.sculta`).
     cad_engine: str = ""
     #: CAD only: prompt used by the Sculta engine. Falls back to ``prompt``.
     sculta_prompt: str = ""
@@ -316,15 +316,16 @@ def mcp_task(task: "SandboxTask") -> "SandboxTask":
 def cad_variant(task: "SandboxTask", engine: str = "") -> "SandboxTask":
     """Return the CAD task configured for the requested engine.
 
-    ``sculta`` is the default: the pure-Rust engine evaluates in
-    milliseconds and its declarative language has far fewer API traps than a
-    full Python CAD library. ``build123d`` stays selectable and runs
-    ``model.py`` through the cad CLI. The STL checks are the same for both,
+    ``build123d`` is the default, matching the working LensWright CAD route:
+    the model writes ``model.py`` and the harness runs it (through the local
+    ``cad`` CLI or a build123d runtime) and exports the finished ``part`` to
+    ``part.stl``. ``sculta`` remains selectable only when the standalone
+    ``sculta`` binary is installed. The STL checks are the same for both,
     because both engines only have to produce a real mesh.
     """
     if task.kind.value != "cad":
         return task
-    chosen = (engine or task.cad_engine or "sculta").strip().lower()
+    chosen = (engine or task.cad_engine or "build123d").strip().lower()
     if chosen != "sculta":
         return replace(task, cad_engine="build123d")
     return replace(
@@ -876,8 +877,10 @@ CAD_MOUNTING_PLATE_PROMPT = (
     "# /// script\n"
     '# dependencies = ["cad[build123d]"]\n'
     "# ///\n"
-    "- The harness runs `cad run model.py`. A script that raises or "
-    "writes no part.stl scores zero (part.step alone is not accepted).\n"
+    "- The harness runs `cad run model.py` (standalone; no server needed) and "
+    "exports the finished solid from the `part` variable to part.stl. A "
+    "script that raises or leaves no valid part scores zero (part.step alone "
+    "is not accepted). Calling export_stl(part, \"part.stl\") yourself is fine.\n"
     "- Apply fillets to the part you keep: `part = part.fillet(radius, "
     "edges)` or `fillet(part.edges()..., radius)` on the FINAL part. A "
     "free `fillet(edges_of_a_subpart, r)` returns only that subpart and "
@@ -1000,10 +1003,11 @@ CAD_SHOVEL_HANDLE_PROMPT = (
     "or `fillet(part.edges()..., radius)` on the FINAL part. A free "
     "`fillet(edges_of_a_subpart, r)` returns only that subpart, silently "
     "dropping everything else.\n"
-    "- Export the finished solid at the end: export_stl(part, \"part.stl\") "
-    "(export_step(part, \"part.step\") as well if you like).\n"
-    "- The harness runs `cad run model.py`: a script that raises an exception "
-    "or writes no part.stl scores zero - part.step alone is not accepted.\n"
+    "- Define the finished solid as the variable `part` (a build123d Shape). "
+    "The harness runs `cad run model.py` and exports `part` to part.stl; "
+    "calling export_stl(part, \"part.stl\") yourself is fine too. A script "
+    "that raises or leaves no valid `part` scores zero - part.step alone is "
+    "not accepted.\n"
     "- Keep the mesh reasonable: export_stl defaults are fine, no ultra-fine "
     "tessellation.\n\n"
     "VALIDATION (print it from the script so the run log shows it)\n"
@@ -1130,9 +1134,9 @@ CAD_TEXT_PLATE_PROMPT = (
     "- Place shapes with Pos(...) * shape; primitives are centered.\n"
     "- Build the text with Text(...) or text3d-style extrusion, convert it to a\n"
     "  solid and fuse it onto the plate.\n"
-    "- Export at the end: export_stl(part, \"part.stl\").\n"
-    "- The harness runs `cad run model.py`; a script that raises or writes no\n"
-    "  part.stl scores zero.\n"
+    "- Define the finished solid as `part`. The harness runs `cad run model.py`\n"
+    "  and exports `part` to part.stl; a script that raises or leaves no valid\n"
+    "  `part` scores zero.\n"
 )
 
 CAD_TEXT_PLATE_SCULTA_PROMPT = (

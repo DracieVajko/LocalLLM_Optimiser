@@ -1022,6 +1022,41 @@ body::before {
   background: transparent;
 }
 .backend-line { color: var(--sidebar-ink); font-size: var(--text-tiny); gap: 8px; }
+/* Probe endpoint toggles — mirrored 1:1 with the native desktop sidebar. */
+.probe-box { display: grid; gap: 6px; }
+.probe-label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sidebar-muted);
+  font: 700 10px var(--font-mono);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.probe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.probe-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .10);
+  background: rgba(255, 255, 255, .04);
+  color: var(--sidebar-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.probe-btn:hover { background: rgba(255, 255, 255, .08); color: #eceee9; }
+.probe-btn.is-active { background: var(--lime); border-color: var(--lime); color: var(--lime-ink); }
+.probe-btn .dot { width: 6px; height: 6px; background: currentColor; opacity: .55; box-shadow: none; }
+.probe-btn.is-active .dot { opacity: 1; }
+.probe-btn.is-pending { opacity: .7; cursor: progress; }
+.probe-btn.is-pending .dot { animation: probe-pulse 900ms ease-in-out infinite; }
+@keyframes probe-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .probe-btn.is-pending .dot { animation: none; } }
 .sidebar-note { margin-top: 2px; color: var(--sidebar-muted); font-size: var(--text-xxs); line-height: 1.45; }
 .sidebar .nav-item.sidebar-settings {
   margin-top: 4px;
@@ -1216,6 +1251,14 @@ tbody tr:hover { background: var(--surface-warm); }
 .link-btn { color: var(--accent); }
 .stars .star.is-on, .rating-star.is-on { color: var(--warn); }
 /* Settings view */
+.component-row { display: grid; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.component-row:first-child { padding-top: 0; }
+.component-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.component-row code { font-size: var(--text-xs); overflow-wrap: anywhere; }
+.component-head, .component-actions, .component-path { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.component-head { justify-content: space-between; }
+.component-head small { display: block; color: var(--muted); }
+.component-path .field-input { flex: 1 1 240px; min-width: 0; }
 .settings-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); width: fit-content; max-width: 100%; }
 .settings-tab { border: 0; padding: 6px 13px; border-radius: 8px; background: transparent; color: var(--muted); font-size: var(--text-xs); font-weight: 600; }
 .settings-tab:hover { color: var(--fg); background: var(--surface-warm); }
@@ -1345,6 +1388,15 @@ tbody tr:hover { background: var(--surface-warm); }
         </nav>
 
         <div class="sidebar-foot">
+          <div class="probe-box">
+            <p class="probe-label">Probe endpoint</p>
+            <div class="probe-grid" id="probe-grid" role="group" aria-label="Probe endpoint selection">
+              <button class="probe-btn" type="button" data-action="probe-target" data-provider="lmstudio"><span class="dot"></span>LM Studio</button>
+              <button class="probe-btn" type="button" data-action="probe-target" data-provider="unsloth"><span class="dot"></span>Unsloth</button>
+              <button class="probe-btn" type="button" data-action="probe-target" data-provider="ollama"><span class="dot"></span>Ollama</button>
+              <button class="probe-btn" type="button" data-action="probe-target" data-provider="llamacpp"><span class="dot"></span>llama.cpp</button>
+            </div>
+          </div>
           <div class="backend-line" id="backend-lm"><span class="dot dot-bad" aria-hidden="true"></span><span>LM Studio · checking…</span></div>
           <div class="backend-line" id="backend-image"><span class="dot dot-bad" aria-hidden="true"></span><span>Image endpoint · checking…</span></div>
           <button class="nav-item sidebar-settings" type="button" data-view="settings" aria-label="Open settings">
@@ -1426,7 +1478,7 @@ tbody tr:hover { background: var(--surface-warm); }
         <p class="snapshot-note">Looking for a <strong>benchmark</strong> or <strong>optimization</strong> run? Those start from the CLI - see <button class="link-btn" type="button" data-action="goto-cli">CLI &amp; scripts</button>.</p>
         <label class="field"><span>Model</span><select id="nr-model"></select></label>
         <label class="field"><span>Sandbox task</span><select id="nr-task"></select></label>
-        <label class="field" id="nr-blender-field" hidden><span>Blender backend — MCP drives the live session, script runs the model's Python</span><select id="nr-blender-mode"><option value="mcp">MCP — live Blender session (default)</option><option value="script">Script — Blender CLI runs the model's Python</option></select></label>
+        <p class="snapshot-note" id="nr-blender-note" hidden>Blender tasks drive the live MCP session in Blender — the harness saves <code>scene.blend</code> and renders <code>preview.png</code> through the same connection. There is no script mode.</p>
         <label class="field"><span>Reasoning — on/off, strength, or any server value</span><input type="text" id="nr-reasoning" list="reasoning-levels" value="off" placeholder="off / low / medium / high / xhigh / default" /><datalist id="reasoning-levels"><option value="off"></option><option value="on"></option><option value="low"></option><option value="medium"></option><option value="high"></option><option value="xhigh"></option><option value="default"></option></datalist></label>
       </div>
       <div class="modal-foot">
@@ -2505,12 +2557,64 @@ tbody tr:hover { background: var(--surface-warm); }
     </div>`;
   }
 
+  function renderComponents() {
+    const data = state.components, job = data && data.job, running = !!(job && job.status === 'running');
+    const busy = running || state.componentsBusy;
+    const row = (c) => {
+      const mine = job && job.component === c.id;
+      const status = mine && running ? `<span class="pill pill-warn"><span class="dot"></span>${job.action === 'install' ? 'Installing' : 'Updating'}</span>`
+        : c.update_available ? '<span class="pill pill-warn"><span class="dot"></span>Update available</span>'
+        : c.installed ? '<span class="pill pill-ok"><span class="dot"></span>Installed</span>'
+        : '<span class="pill pill-bad"><span class="dot"></span>Not found</span>';
+      const version = c.version ? (c.update_available ? `${c.version} → ${c.latest}` : c.version) : (!c.installed && c.latest ? `Latest ${c.latest}` : '');
+      const button = c.can_install ? `<button class="btn btn-primary btn-sm" type="button" data-action="component-run" data-id="${esc(c.id)}" data-run="install" ${busy ? 'disabled' : ''}>${icon('download')} Install</button>`
+        : c.can_update ? `<button class="btn ${c.update_available ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-action="component-run" data-id="${esc(c.id)}" data-run="update" ${busy ? 'disabled' : ''}>${icon('refresh')} Update</button>`
+        : c.installed ? '' : `<a class="btn btn-secondary btn-sm" href="${esc(c.url)}" target="_blank" rel="noopener">Open website</a>`;
+      const draft = (state.componentPaths || {})[c.id];
+      const path = c.can_set_path ? `<div class="component-path"><input class="field-input" data-component-path="${esc(c.id)}" aria-label="Path to ${esc(c.name)}" value="${esc(draft ?? c.custom_path)}" placeholder="${esc(c.path || 'Full path to the program')}"/>
+          <button class="btn btn-secondary btn-sm" type="button" data-action="component-path" data-id="${esc(c.id)}" ${busy ? 'disabled' : ''}>Use path</button>
+          ${c.custom_path ? `<button class="btn btn-ghost btn-sm" type="button" data-action="component-auto" data-id="${esc(c.id)}" ${busy ? 'disabled' : ''}>Find automatically</button>` : ''}</div>`
+        : c.path ? `<code>${esc(c.path)}</code>` : '';
+      const note = c.path_error || c.check_error || c.manual;
+      return `<div class="component-row"><div class="component-head"><span><strong>${esc(c.name)}</strong><small>${esc(c.purpose)}${version ? ' · ' + esc(version) : ''}</small></span><span class="component-actions">${status}${button}</span></div>
+        ${path}${note ? `<p class="snapshot-note">${esc(note)}</p>` : ''}
+        ${mine && !running ? `<p class="update-result" ${job.status === 'failed' ? 'style="color:var(--bad-fg)"' : ''}>${esc(job.message)}</p>${job.status === 'failed' && job.log ? `<details><summary>Installer output</summary><pre class="debug-console">${esc(job.log)}</pre></details>` : ''}` : ''}</div>`;
+    };
+    const body = state.componentsError ? `<p class="update-result" style="color:var(--bad-fg)">${esc(state.componentsError)}</p>`
+      : data ? data.components.map(row).join('') : '<p class="snapshot-note">Looking for installed programs…</p>';
+    return `<section class="panel"><div class="panel-head"><div><h2>Components</h2><p>Programs LLMOptimiser can use. Installing one accepts its publisher's licence.</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="component-check" ${busy ? 'disabled' : ''}>${icon('refresh')} ${state.componentsBusy ? 'Checking…' : 'Check for updates'}</button></div><div class="panel-body">${body}</div></section>`;
+  }
+
+  async function componentsCall(path, method, payload) {
+    // Keep half-typed paths across the re-render.
+    state.componentPaths = Object.fromEntries([...document.querySelectorAll('[data-component-path]')].map((el) => [el.dataset.componentPath, el.value]));
+    try {
+      const res = await fetch('/api/components' + path, method ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) } : undefined);
+      const data = await res.json();
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'HTTP ' + res.status);
+      if (data.components) { state.components = data; state.componentsError = ''; }
+      return data;
+    } catch (e) {
+      if (!state.components) state.componentsError = e.message;
+      toast(e.message, true);
+      return null;
+    }
+  }
+
+  async function watchComponentJob() {
+    const data = await componentsCall('/job');
+    if (data && data.job && data.job.status === 'running') { setTimeout(watchComponentJob, 2000); return; }
+    await componentsCall('');
+    if (data && data.job) toast(data.job.message, data.job.status === 'failed');
+    renderView();
+  }
+
   function renderSettings() {
     const s = window.__REF_SETTINGS || {};
     const provider = s.provider_override || '';
     const isProvider = (value) => provider === value || (value === 'lmstudio' && provider === 'lm-studio') || (value === 'llamacpp' && provider === 'llama-cpp');
     const tab = state.settingsTab || 'general';
-    const tabs = [['general', 'General'], ['endpoints', 'Endpoints'], ['defaults', 'Benchmark defaults'], ['safety', 'Safety & advanced'], ['about', 'Shortcuts & about']];
+    const tabs = [['general', 'General'], ['endpoints', 'Endpoints'], ['defaults', 'Benchmark defaults'], ['safety', 'Safety & advanced'], ['components', 'Components'], ['about', 'Shortcuts & about']];
     const pane = (id, body) => `<div class="settings-panel" data-settings-panel="${id}" ${tab === id ? '' : 'hidden'}>${body}</div>`;
     const saveBtn = `<button class="btn btn-primary btn-sm" type="button" data-action="save-settings">${icon('check')} Save settings</button>`;
     const tabBar = `<div class="settings-tabs" role="tablist" aria-label="Settings sections">${tabs.map(([id, label]) => `<button class="settings-tab ${tab === id ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-action="settings-tab" data-tab="${id}">${label}</button>`).join('')}</div>`;
@@ -2586,6 +2690,7 @@ tbody tr:hover { background: var(--surface-warm); }
       ${pane('endpoints', endpoints)}
       ${pane('defaults', defaults)}
       ${pane('safety', safety)}
+      ${pane('components', renderComponents())}
       ${pane('about', about)}
     </div>`;
   }
@@ -2830,7 +2935,7 @@ tbody tr:hover { background: var(--surface-warm); }
       <section class="panel"><div class="panel-head"><div><h2>Backend endpoints</h2><p>Live status — re-probe after starting a service</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="reprobe-endpoints">${icon('refresh')} Re-probe</button></div><div class="panel-body">${(SYSTEM.endpoints || []).map((e) => `<div class="endpoint">${icon('bolt')}<span><strong>${esc(e.name)}</strong><br><code>${esc(e.url)}</code></span><span class="pill ${e.status === 'online' ? 'pill-ok' : 'pill-bad'}"><span class="dot"></span>${esc(e.status)}</span>${e.status !== 'online' ? `<button class="btn btn-ghost btn-sm" type="button" data-action="reprobe-endpoints">Retry</button>` : ''}</div>`).join('')}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Installed models</h2><p>${MODELS.length} models reported by LM Studio</p></div><span class="snapshot-note">${window.__REF_LOADED && window.__REF_LOADED.length ? window.__REF_LOADED.map((x) => x.id + ' (' + x.status + ')').join(', ') : 'No model currently loaded'}</span></div><div class="table-wrap"><table><thead><tr><th>Model</th><th>Params</th><th>Quantisation</th><th>Runs</th><th>State</th><th></th></tr></thead><tbody>${modelRows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Program update</h2><p>Check GitHub releases for a newer build</p></div><button class="btn btn-primary btn-sm" type="button" data-action="check-update">${icon('refresh')} Check for updates</button></div>
-        <div class="panel-body"><div class="endpoint">${icon('download')}<span><strong>Repository</strong><br><code>${state.config.updateRepo ? esc(state.config.updateRepo) : 'Not configured — set updateRepo in CLI & scripts → Configuration'}</code></span></div>
+        <div class="panel-body"><div class="endpoint">${icon('download')}<span><strong>Repository</strong><br><code>${state.config.updateRepo ? esc(state.config.updateRepo) : 'DracieVajko/LocalLLM_Optimiser'}</code></span></div>
           ${u.tag ? `<p class="update-result">Latest release: <strong>${esc(u.tag)}</strong> · <a href="${esc(u.url)}" target="_blank" rel="noopener">Open release notes</a></p>` : ''}
           ${u.error ? `<p class="update-result" style="color:var(--bad-fg)">Update check failed: ${esc(u.error)}</p>` : ''}
           <p class="snapshot-note">Current build: prototype 1.0 · update source is configurable.</p></div></section>
@@ -3081,8 +3186,14 @@ tbody tr:hover { background: var(--surface-warm); }
 
   async function checkUpdate() {
     const repo = String(state.config.updateRepo || '').trim();
-    if (!repo) { toast('Set updateRepo in Configuration first', true); return; }
     try {
+      if (!repo) {
+        const local = await (await fetch('/api/update/check')).json();
+        if (local.error) throw new Error(local.error);
+        state.updateInfo = { tag: local.latest, url: local.url };
+        toast(local.update_available ? 'Update available: ' + local.latest : 'You are up to date');
+        renderView(); return;
+      }
       const parts = String(repo).split('/').map((s) => encodeURIComponent(s.trim())).filter(Boolean);
       const res = await fetch(`https://api.github.com/repos/${parts.join('/')}/releases/latest`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -3110,6 +3221,37 @@ tbody tr:hover { background: var(--surface-warm); }
     switch (action) {
       case 'reprobe-endpoints': {
         window.__REF_REPROBE().then(function(){ toast('Endpoints re-probed'); });
+        break;
+      }
+      case 'probe-target': {
+        const target = el.dataset.provider || '';
+        if (!target || target === currentProvider() || window.__probeBusy) break;
+        const payload = Object.assign({}, window.__REF_SETTINGS || {}, { provider_override: target });
+        const previous = Object.assign({}, window.__REF_SETTINGS || {});
+        window.__probeBusy = target;
+        window.__REF_SETTINGS = payload;
+        updateBackendLines();
+        window.__REF_SAVE_SETTINGS(payload).then(function(r){
+          if (!r) {
+            window.__probeBusy = null;
+            window.__REF_SETTINGS = previous;
+            updateBackendLines();
+            toast('Could not switch probe endpoint', true);
+            return;
+          }
+          return window.__REF_LOAD().then(function(){
+            window.__probeBusy = null;
+            applyRefData();
+            updateBackendLines();
+            renderProbeToggles();
+            toast('Probing only ' + providerLabel(target));
+          });
+        }).catch(function(){
+          window.__probeBusy = null;
+          window.__REF_SETTINGS = previous;
+          updateBackendLines();
+          toast('Could not switch probe endpoint', true);
+        });
         break;
       }
       case 'schedule-toggle': state.scheduleOpen = !state.scheduleOpen; renderView(); break;
@@ -3178,6 +3320,8 @@ tbody tr:hover { background: var(--surface-warm); }
         window.__REF_SAVE_SETTINGS(payload).then(function(r){
           if (r) {
             window.__REF_SETTINGS = payload;
+            renderProbeToggles();
+            updateBackendLines();
             toast('Settings saved');
             if (window.__REF_REPROBE) window.__REF_REPROBE();
           } else {
@@ -3190,6 +3334,25 @@ tbody tr:hover { background: var(--surface-warm); }
       case 'settings-tab': {
         state.settingsTab = el.dataset.tab || 'general';
         renderView();
+        if (state.settingsTab === 'components' && !state.components) { await componentsCall(''); renderView(); }
+        break;
+      }
+      case 'component-check': {
+        state.componentsBusy = true; renderView();
+        await componentsCall('/check', 'POST');
+        state.componentsBusy = false; renderView();
+        break;
+      }
+      case 'component-run': {
+        const data = await componentsCall(`/${encodeURIComponent(id)}/${el.dataset.run === 'install' ? 'install' : 'update'}`, 'POST', { confirm: true });
+        if (data && state.components) { state.components.job = data.job; renderView(); setTimeout(watchComponentJob, 1500); }
+        break;
+      }
+      case 'component-path':
+      case 'component-auto': {
+        const input = document.querySelector(`[data-component-path="${CSS.escape(id)}"]`);
+        const data = await componentsCall(`/${encodeURIComponent(id)}/path`, 'PUT', { path: action === 'component-auto' ? '' : input.value });
+        if (data) { delete state.componentPaths[id]; renderView(); toast(action === 'component-auto' ? 'Finding it automatically' : 'Path saved'); }
         break;
       }
       case 'set-theme': {
@@ -3646,8 +3809,8 @@ tbody tr:hover { background: var(--surface-warm); }
     }
     function syncBlenderMode() {
       const taskInfo = (window.__REF_SANDBOX_TASKS || []).find((t) => t.id === taskSel.value);
-      const field = $('#nr-blender-field');
-      if (field) field.hidden = !(taskInfo && taskInfo.kind === 'blender');
+      const note = $('#nr-blender-note');
+      if (note) note.hidden = !(taskInfo && taskInfo.kind === 'blender');
     }
     modelSel.onchange = () => renderTaskOptions();
     taskSel.onchange = syncBlenderMode;
@@ -3701,12 +3864,9 @@ tbody tr:hover { background: var(--surface-warm); }
       return;
     }
     const reasoning = ($('#nr-reasoning').value || 'off').trim();
-    const blenderMode = taskInfo && taskInfo.kind === 'blender'
-      ? ($('#nr-blender-mode').value || 'mcp')
-      : '';
     const btn = $('#nr-submit');
     btn.disabled = true; btn.textContent = 'Starting…';
-    const started = await window.__REF_START_SANDBOX_RUN(task, model, reasoning, null, blenderMode);
+    const started = await window.__REF_START_SANDBOX_RUN(task, model, reasoning, null);
     btn.disabled = false; btn.textContent = 'Start run';
     if (!started || !started.job_id) { toast('Could not start the run — backend error', true); return; }
     $('#new-run-dialog').close();
@@ -3849,26 +4009,60 @@ tbody tr:hover { background: var(--surface-warm); }
     updateBackendLines();
     if (state.view === 'system') renderView();
   };
+  function currentProvider() {
+    const s = window.__REF_SETTINGS || {};
+    const raw = String(s.provider_override || '').trim().toLowerCase();
+    if (raw === 'llama-cpp') return 'llamacpp';
+    if (raw === 'unsloth-managed') return 'unsloth';
+    if (raw === 'lmstudio' || raw === 'lm-studio') return 'lmstudio';
+    if (raw === 'ollama' || raw === 'llamacpp' || raw === 'unsloth') return raw;
+    const status = window.__REF_SYSTEM && window.__REF_SYSTEM.provider ? String(window.__REF_SYSTEM.provider).toLowerCase() : 'lm-studio';
+    if (status === 'ollama') return 'ollama';
+    if (status === 'llama-cpp' || status === 'llamacpp') return 'llamacpp';
+    if (status === 'unsloth' || status === 'unsloth-managed') return 'unsloth';
+    return 'lmstudio';
+  }
+  function providerLabel(value) {
+    return value === 'ollama' ? 'Ollama' : value === 'llamacpp' ? 'llama.cpp' : value === 'unsloth' ? 'Unsloth' : 'LM Studio';
+  }
+  function renderProbeToggles(pending) {
+    const grid = document.getElementById('probe-grid');
+    if (!grid) return;
+    const active = currentProvider();
+    Array.from(grid.querySelectorAll('.probe-btn')).forEach(function(btn){
+      const value = btn.dataset.provider;
+      btn.classList.toggle('is-active', value === active);
+      btn.classList.toggle('is-pending', pending === value);
+      btn.setAttribute('aria-pressed', value === active ? 'true' : 'false');
+      btn.disabled = Boolean(pending);
+    });
+  }
+  window.__probeBusy = null;
   function updateBackendLines() {
     const endpoints = (SYSTEM && SYSTEM.endpoints) || [];
     const find = (name) => endpoints.find((e) => e && e.name === name) || null;
-    const setLine = (id, name) => {
+    const setLine = (id, findName, displayName) => {
       const el = document.getElementById(id);
       if (!el) return;
       const dot = el.querySelector('.dot');
       const label = el.querySelector('span:last-child');
-      const endpoint = find(name);
+      let endpoint = find(findName);
+      if (!endpoint && id === 'backend-lm') {
+        endpoint = endpoints.find((e) => e && !String(e.name || '').toLowerCase().includes('image')) || null;
+      }
       const online = Boolean(endpoint && endpoint.status === 'online');
       if (dot) dot.className = 'dot ' + (online ? 'dot-ok' : 'dot-bad');
-      if (label) label.textContent = name + ' · ' + (online ? 'online' : 'offline');
+      if (label) label.textContent = displayName + ' · ' + (online ? 'online' : 'offline');
       if (endpoint && endpoint.url) el.title = endpoint.url;
       if (id === 'backend-lm') {
         const banner = document.getElementById('backend-banner');
         if (banner) banner.hidden = online;
       }
     };
-    setLine('backend-lm', 'LM Studio');
-    setLine('backend-image', 'Image endpoint');
+    const provider = currentProvider();
+    setLine('backend-lm', providerLabel(provider), providerLabel(provider));
+    setLine('backend-image', 'Image endpoint', 'Image endpoint');
+    renderProbeToggles(window.__probeBusy);
     const note = document.getElementById('backend-note');
     if (note) {
       note.textContent = 'Status from /api/status and /api/prism/tests. Updated '
@@ -3888,6 +4082,7 @@ tbody tr:hover { background: var(--surface-warm); }
     });
     SYSTEM = window.__REF_SYSTEM || SYSTEM;
     updateBackendLines();
+    renderProbeToggles(window.__probeBusy);
     // A model without vision must not show failed vision tests at all. The
     // history rows stay on disk; only the UI view is filtered.
     state.runs = (window.__REF_RUNS || state.runs).filter(runFitsModel);

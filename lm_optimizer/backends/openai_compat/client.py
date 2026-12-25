@@ -444,6 +444,11 @@ class OpenAICompatClient:
             # A cap alone is the caller's budget for this request (e.g. a slow
             # CPU engine); it only limits an explicitly requested timeout.
             effective_timeout = cap if effective_timeout is None else min(effective_timeout, cap)
+        if effective_timeout is None:
+            # Slow CPU engines: scale the per-request timeout with the
+            # generation budget (1.5 s per allowed token, capped at 1 hour)
+            # instead of the 120 s default, which aborts valid long generations.
+            effective_timeout = max(self.timeout, min(7200.0, float(max_output_tokens) * 1.5))
         content: Any = input_text
         if images:
             content = [{"type": "text", "text": input_text}]

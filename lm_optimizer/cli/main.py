@@ -76,6 +76,9 @@ app.add_typer(_scheduler_app, name="schedule")
 from lm_optimizer.cli import security as _security  # noqa: E402
 
 app.add_typer(_security.app, name="security")
+from lm_optimizer.cli.components import app as _components_app
+
+app.add_typer(_components_app, name="components")
 console = Console()
 logger = get_logger(__name__)
 from lm_optimizer.cli.host_lifecycle import (  # noqa: E402
@@ -5777,5 +5780,77 @@ app.command(name="host-watch")(host_watch)
 app.command(name="blender-mcp")(blender_mcp)
 app.add_typer(skills_app, name="skills")
 app.command(name="update")(update)
+
+@app.command(name="install-app")
+def install_app_command(
+    desktop_shortcut: bool = typer.Option(
+        False,
+        "--desktop-shortcut",
+        help="Also create a Desktop shortcut (Windows)",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Show what would be registered without changing anything",
+    ),
+) -> None:
+    """Add LLMOptimiser to the OS launcher and search.
+
+    Windows: Start Menu shortcut (Windows Search), macOS: ~/Applications app
+    bundle (Spotlight), Linux: XDG application menu entry. Re-run safely to
+    update the entry; remove it with ``uninstall-app``.
+    """
+    from lm_optimizer.services.app_launcher import (
+        APP_NAME,
+        AppIntegrationError,
+        install_app,
+    )
+
+    try:
+        result = install_app(desktop_shortcut=desktop_shortcut, dry_run=dry_run)
+    except AppIntegrationError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    action = "Would register" if dry_run else "Registered"
+    console.print(f"[green]{action} {APP_NAME} ({result.platform}):[/green] {result.method}")
+    if result.target:
+        console.print(f"  target: {result.target}")
+    for path in result.installed_paths:
+        console.print(f"  - {path}")
+    for message in result.messages:
+        console.print(f"  {message}")
+
+
+@app.command(name="uninstall-app")
+def uninstall_app_command(
+    desktop_shortcut: bool = typer.Option(
+        False,
+        "--desktop-shortcut",
+        help="Also remove the Desktop shortcut (Windows)",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Show what would be removed without changing anything",
+    ),
+) -> None:
+    """Remove the per-user launcher entries created by install-app."""
+    from lm_optimizer.services.app_launcher import APP_NAME, AppIntegrationError, uninstall_app
+
+    try:
+        result = uninstall_app(desktop_shortcut=desktop_shortcut, dry_run=dry_run)
+    except AppIntegrationError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    action = "Would remove" if dry_run else "Removed"
+    if result.removed_paths:
+        console.print(f"[green]{action} {APP_NAME} launcher entries ({result.platform}):[/green]")
+        for path in result.removed_paths:
+            console.print(f"  - {path}")
+    else:
+        console.print(f"[yellow]{APP_NAME} launcher entries were not found.[/yellow]")
+    for message in result.messages:
+        console.print(f"  {message}")
+
 if __name__ == "__main__":
     app()

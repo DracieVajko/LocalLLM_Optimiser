@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added - install, update and locate every component from Settings
+- **Settings -> Components** (Web UI and desktop) lists LLMOptimiser, Blender, Blender MCP, CAD, Sculta, the browser, LM Studio, Ollama, llama.cpp, uv and Node with version, location, and Install / Update buttons. The same actions exist as `components list|install|update|path`.
+- Nothing is contacted until "Check for updates" is pressed, and every install or update asks first. Commands are fixed argument lists for uv, npm, winget or Homebrew; where no supported installer exists the publisher's page is linked.
+- A path to an executable can be set per component when it is not found automatically; the file is run once to confirm what it is.
+- The component routes answer only to this computer. Assumption: anyone who can use this account locally may install its programs; put authentication in front before exposing the server.
+
+### Fixed
+- Self-update no longer overwrites a git checkout; it tells you to run `git pull --ff-only`.
+
 ### Added - native reasoning budget for the managed Unsloth server
 - `UNSLOTH_REASONING_BUDGET=<tokens>` adds `--reasoning-budget` to the managed `unsloth run` command, so llama-server enforces the thinking cap itself (-1 unlimited, 0 immediate end). It is opt-in because it is a launch flag for the whole loaded model. Verified against the bundled llama-server's `--help`; unit tests cover the command mapping and the env parsing.
 

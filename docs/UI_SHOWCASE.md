@@ -121,16 +121,26 @@ axe-core pass on the tested views (WCAG 2.2 A/AA tags).
 - Dark theme uses a carbon background with signal-lime accents; mobile collapses
   the sidebar into a drawer and stacks cards/forms without horizontal overflow.
 
-## Desktop shell
+## Desktop app
 
-`desktop/` builds `llm-optimiser-desktop.exe` (Rust):
+`desktop/` builds `llm-optimiser-desktop.exe` (Rust, pure egui — **no WebView
+and no Chromium**). The full workspace UI is implemented natively in Rust and
+talks to the local REST API only: Overview, Runs, Sandbox, Models, Summaries,
+Compare, Ladder, Image endpoint, Artifacts, CLI & scripts, MTP models, Schedule,
+System info and Settings (including endpoint probe toggles for LM Studio,
+Unsloth, Ollama and llama.cpp so only one inference endpoint is probed at a
+time). It preserves the Web UI's visual language (dark ink sidebar, warm paper
+canvas, lime accent, cards, pills, charts) and never opens a browser for its own
+UI.
 
-- **Native mode (default)** — pure egui window (no WebView/Chromium) talking to
-  the local REST API: overview, loaded models, sandbox runs with details, and a
-  button that opens the Web UI in the browser.
-- **`--webui`** — optional wry/tao window embedding the same Web UI.
+Both surfaces use the same design tokens, vector icon set, type scale and motion
+timings; the Web UI sidebar also carries the same probe-endpoint toggles. The
+desktop app adds system-font typography, an interface-scale selector
+(topbar + Settings → General, 90–200 %, persisted), animated view/hover/chart
+transitions and non-blocking background refreshes for endpoint switching. The
+Web UI remains the optional surface for headless/SSH systems.
 
-`desktop/README.md` documents build flags, `--probe`, `WEB_UI_PORT` and the
+`desktop/README.md` documents build steps, `--probe`, `WEB_UI_PORT` and the
 per-user data directory. A prebuilt Windows executable is committed at the
 repository root for convenience.
 

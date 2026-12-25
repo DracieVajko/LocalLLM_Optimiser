@@ -327,6 +327,13 @@ def run_command(
         )
         for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
             env.pop(key, None)
+    if command.startswith("sculta "):
+        # The engine may be installed outside PATH or chosen in Settings.
+        from lm_optimizer.services.components import find_sculta
+
+        sculta = find_sculta()
+        if sculta:
+            env["PATH"] = str(Path(sculta).parent) + os.pathsep + env.get("PATH", "")
     try:
         proc = subprocess.Popen(
             command,
@@ -589,11 +596,16 @@ class SandboxRunner:
             # no Python-script fallback, by design.
             return await self._run_blender_mcp(generate)
         result = SandboxResult(task_id=self.task.id)
-        if self.task.kind.value == "cad" and self.command.startswith("cad "):
-            # The cad CLI needs its engine server. Without it the model is not
-            # what failed - report the backend as unavailable, never 0.0.
-            # (The sculta engine is a standalone binary and needs no server.)
-            cad_error = _cad_server_error()
+        if self.task.kind.value == "cad":
+            # A missing CAD runtime or sculta binary is an environment failure,
+            # never a model quality 0.0. ``cad run`` is standalone and does not
+            # need ``cad server`` (that only serves the interactive viewer).
+            if self.command.startswith("sculta "):
+                cad_error = _sculta_error()
+            elif self.command.startswith("cad "):
+                cad_error = _cad_server_error()
+            else:
+                cad_error = ""
             if cad_error:
                 result.status = "not_measured"
                 result.error = cad_error
@@ -745,7 +757,10 @@ class SandboxRunner:
             execution = ExecutionResult(
                 ok=True, exit_code=0, stdout="", stderr="", duration_s=0.0
             )
-            if self.command:
+            cad_engine = (getattr(self.task, "cad_engine", "") or "build123d").strip().lower()
+            if self.task.kind.value == "cad" and cad_engine != "sculta":
+                execution = self._run_build123d_script(artifact_path)
+            elif self.command:
                 execution = run_command(
                     self.command, self.workdir, self.policy, self.policy.timeout_s
                 )
@@ -986,6 +1001,33 @@ class SandboxRunner:
             except OSError as exc:
                 log_best_effort("best-effort operation failed", exc)
         return result
+
+    def _run_build123d_script(self, model_path: Path) -> ExecutionResult:
+        """Execute one generated build123d ``model.py`` via LensWright's route.
+
+        The script runs in its own process (``cad`` CLI or a local build123d
+        runtime), and the harness exports the finished ``part`` to
+        ``part.stl`` even when the model forgot the explicit export call.
+        """
+        from lm_optimizer.services import cad_tools
+
+        result = cad_tools.run_model_script(
+            model_path,
+            self.workdir,
+            out_name="part.stl",
+            fmt="stl",
+            timeout=int(self.policy.timeout_s),
+        )
+        stdout = (result.stdout or "")[-self.policy.max_output_bytes :]
+        stderr = (result.stderr or "")[-self.policy.max_output_bytes :]
+        return ExecutionResult(
+            ok=result.ok,
+            exit_code=result.exit_code,
+            stdout=stdout,
+            stderr=stderr,
+            duration_s=result.duration_s,
+            error="" if result.ok else (result.error or (stderr or stdout)[-300:]),
+        )
 
     async def _run_blender_mcp(self, generate) -> SandboxResult:
         """Drive a live Blender session through MCP, then validate the scene.
@@ -1465,10 +1507,10 @@ def build_command_for(task: SandboxTask) -> str:
     if task.kind.value == "blender":
         return ""
     if task.kind.value == "cad":
-        # The model writes a parametric script; the harness runs it through
-        # the engine, which provides the library, and the script exports
-        # part.stl itself. Sculta is the default engine.
-        if (getattr(task, "cad_engine", "") or "sculta").strip().lower() == "sculta":
+        # build123d is the default engine (LensWright's working route): the
+        # model writes model.py and the harness runs it + exports part.stl.
+        # sculta stays available when explicitly requested.
+        if (getattr(task, "cad_engine", "") or "build123d").strip().lower() == "sculta":
             primary = task.artifacts[0] if task.artifacts else "part.sculta"
             return f"sculta eval --strict --out part.stl {primary}"
         primary = task.artifacts[0] if task.artifacts else "model.py"
@@ -1479,27 +1521,28 @@ def build_command_for(task: SandboxTask) -> str:
 
 
 def _cad_server_error() -> str:
-    """Return a clear reason when the cad engine server is not running.
+    """Return a reason when the build123d CAD runtime is unavailable.
 
-    ``cad run`` fails with "the cad server is not running" - that is an
-    environment problem, not a model failure, so the caller reports the
-    backend as unavailable instead of scoring the attempt.
+    ``cad run`` is standalone and works without ``cad server``; the server is
+    only for the interactive viewer. The real requirement is the ``cad`` CLI
+    or a local build123d import, checked via :mod:`lm_optimizer.services.cad_tools`.
     """
-    try:
-        proc = subprocess.run(
-            ["cad", "server", "status"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return f"cad CLI unavailable: {exc}"
-    output = ((proc.stdout or "") + (proc.stderr or "")).lower()
-    if proc.returncode != 0 or "not running" in output:
-        return "cad server is not running: run 'cad server start'"
-    return ""
+    from lm_optimizer.services import cad_tools
+
+    return cad_tools.runtime_error() or ""
+
+
+def _sculta_error() -> str:
+    """Return a clear reason when the optional sculta binary is missing."""
+    from lm_optimizer.services.components import find_sculta
+
+    if find_sculta():
+        return ""
+    return (
+        "sculta binary not found; install it in Settings > Components "
+        "(npm install -g sculta-3d) or "
+        "use the default build123d CAD engine"
+    )
 
 
 async def run_manual_prompt(

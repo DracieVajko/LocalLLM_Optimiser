@@ -119,6 +119,14 @@ def apply_update(download_url: str | None = None, target_dir: str | None = None)
             "reason": f"{target} does not look like the project root (no lm_optimizer/)",
             "current": info.current,
         }
+    if (target / ".git").exists():
+        # A source checkout may hold uncommitted work that an unpacked archive
+        # would silently overwrite.
+        return {
+            "success": False,
+            "reason": "This is a git checkout. Update it with: git pull --ff-only",
+            "current": info.current,
+        }
     backup = None
     try:
         with tempfile.TemporaryDirectory() as tmp:

@@ -82,7 +82,7 @@ class AdvancedSettings(dict[str, Any]):
     @property
     def max_tokens_scale(self) -> float:
         try:
-            return min(1.0, max(0.25, float(self.get("max_tokens_scale", 1.0))))
+            return min(4.0, max(0.25, float(self.get("max_tokens_scale", 1.0))))
         except (TypeError, ValueError):
             return 1.0
 

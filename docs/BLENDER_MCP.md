@@ -70,8 +70,8 @@ separately.
 For manufacturable 3D models, use [text-to-cad](https://github.com/earthtojake/text-to-cad):
 ```bash
 uv tool install cad --python 3.13
-cad server start
-cad run model.py          # build
+cad run model.py          # build (standalone; no server needed)
+# cad server start        # only for the interactive viewer
 cad model export <id> model.glb  # export
 cad run render.py         # render (Cycles)
 ```
@@ -97,6 +97,24 @@ harness tools `{"tool": "list_skills"}` and
 `{"tool": "read_skill", "name": "blender/blender-core"}`; people can browse
 them with `lm-optimizer skills list|search|show`. The distilled craft rules in
 `MCP_SYSTEM_SPEC` remain the always-present baseline.
+
+## Blender bridge API (LensWright parity)
+
+The direct bridge from LensWright lives in
+`lm_optimizer/services/blender_bridge.py` and is exposed under `/api`:
+
+- `GET /api/blender/status` — `ping` + `get_addon_info` (never fails when
+  Blender is offline; returns `connected: false` with a reason)
+- `GET /api/blender/scene`, `GET /api/blender/objects`
+- `POST /api/blender/execute` — runs `bpy` code; requires `confirm=true`
+- `POST /api/blender/screenshot` — writes a viewport PNG and returns it
+- `POST /api/blender/import|export` — STEP/STL/OBJ/GLB/PLY/FBX/USD/SVG/3MF,
+  trying the Blender 3.x/4.x/5.x operator locations in order
+- `GET /api/3d/formats` — supported CAD/3D formats and runtimes
+
+Blender validation (`blend_inspect.py`) now resolves Blender through the same
+shared locator as rendering (`find_blender()`), so Program Files installs are
+found even when `blender` is not on `PATH`.
 
 ## Troubleshooting
 - **Blender MCP not detected**: Start Blender with the MCP add-on enabled.

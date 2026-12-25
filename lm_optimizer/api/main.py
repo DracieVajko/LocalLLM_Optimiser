@@ -158,6 +158,12 @@ app.include_router(prism_router, prefix="/api")
 from lm_optimizer.api.security_routes import router as security_router
 
 app.include_router(security_router, prefix="/api")
+from lm_optimizer.api.blender_routes import router as blender_router
+
+app.include_router(blender_router, prefix="/api")
+from lm_optimizer.api.component_routes import router as component_router
+
+app.include_router(component_router, prefix="/api")
 app.include_router(ws_router)
 # Static files
 app.mount("/static", StaticFiles(directory="lm_optimizer/ui/static"), name="static")

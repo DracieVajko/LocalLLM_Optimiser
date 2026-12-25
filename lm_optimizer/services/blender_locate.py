@@ -38,7 +38,7 @@ _INSTALL_ROOTS = (
 def find_blender(explicit: str = "") -> str | None:
     """Return the first usable Blender executable, or ``None``.
 
-    Order: explicit argument > ``BLENDER_PATH``/``BLENDER_EXE`` > PATH >
+    Order: explicit argument > path saved in Settings > ``BLENDER_PATH``/``BLENDER_EXE`` > PATH >
     known install roots > Windows uninstall registry.
     """
     if explicit:
@@ -50,6 +50,12 @@ def find_blender(explicit: str = "") -> str | None:
                 if (candidate / name).is_file():
                     return str(candidate / name)
         return None
+
+    from lm_optimizer.services.component_paths import configured_path
+
+    saved = configured_path("blender")
+    if saved:
+        return saved
 
     env = os.environ.get("BLENDER_PATH") or os.environ.get("BLENDER_EXE")
     if env and Path(env).is_file():
