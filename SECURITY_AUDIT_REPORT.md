@@ -28,7 +28,9 @@ Vygenerovaný kód sa spúšťa ako samostatný proces s časovým limitom a či
 prostredím, nie v skutočnom sandboxe: s právami prihláseného používateľa.
 Program bežiaci pod rovnakým používateľom vie čítať všetko, čo LLMOptimiser.
 
-**Kontroly:** gitleaks (celá história) 0, osv-scanner (`uv.lock`, `Cargo.lock`) 0,
+**Kontroly:** gitleaks (celá história) 0, osv-scanner: `uv.lock` 0; `Cargo.lock` 0 zraniteľností a 3 informačné oznamy
+„unmaintained“ (`zvariant`, `zvariant_derive`, `zbus_names`; RUSTSEC-2026-0370 až 0372; iba Linux,
+cez prístupnosť v eframe, oprava príde až s novou verziou eframe),
 trivy 0, semgrep `p/python` 3 nálezy: známy `shell=True` so zoznamom povolených
 príkazov a dvakrát spustenie balíka v testovacom skripte `packaging/smoke_test.py`.
 

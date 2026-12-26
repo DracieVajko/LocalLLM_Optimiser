@@ -47,8 +47,10 @@ tested best.
 `~/.local/share/llmoptimiser` (Linux); delete that folder too if you do not want
 them any more.
 
-The interface is in English. Everything stays on your computer; the program
-contacts the internet only when you check for updates or install a component.
+The interface is in English. Your models, prompts and results stay on your
+computer. The program contacts the internet for update and component version
+checks, to install a component, to look up models on Hugging Face, and in tasks
+that need web research.
 
 ## What it does
 
