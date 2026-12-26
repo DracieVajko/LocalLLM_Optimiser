@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import httpx
+from websockets.exceptions import WebSocketException
 
 from lm_optimizer.paths import which
 
@@ -160,6 +161,11 @@ def capture(
                     selector=selector,
                 )
             )
+        except (TimeoutError, OSError, httpx.HTTPError, WebSocketException) as exc:
+            # A slow or vanished browser is a failed screenshot. Letting the raw
+            # error out would end the whole sandbox run without a result.
+            reason = str(exc) or "the browser did not answer in time"
+            raise ScreenshotError(f"{type(exc).__name__}: {reason}") from exc
         finally:
             proc.terminate()
             try:

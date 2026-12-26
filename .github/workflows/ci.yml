@@ -139,7 +139,10 @@ jobs:
       - name: Tests
         # Full suite: both test roots (lm_optimizer/tests and tests/).
         # One worker per processor; a test file stays together in one worker.
-        run: python -m pytest -q -n auto --dist loadfile --durations=10
+        # The pages drawn by a real Chrome need the whole processor: next step.
+        run: python -m pytest -q -n auto --dist loadfile --durations=10 --ignore=tests/test_scoring_reference.py
+      - name: Scoring of pages drawn in Chrome
+        run: python -m pytest -q --durations=5 tests/test_scoring_reference.py
       - name: UI syntax check
         run: |
           python -c "import glob, subprocess; [subprocess.check_call(['node', '--check', f]) for f in glob.glob('lm_optimizer/ui/static/js/*.js')]"

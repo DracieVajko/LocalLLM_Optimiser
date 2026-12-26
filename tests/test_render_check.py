@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 
 from lm_optimizer.services import render_check
 from lm_optimizer.services.html_shot import ScreenshotError, SelectorNotFound
@@ -100,3 +101,34 @@ def test_screenshot_crash_is_skipped_not_a_model_failure(
     assert ok is None
     assert "skipped" in detail
     assert "chrome crashed" in detail
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), ConnectionResetError("gone")])
+def test_a_slow_or_lost_browser_is_not_a_crash(monkeypatch, tmp_path: Path, error) -> None:
+    from lm_optimizer.services import html_shot
+
+    html = tmp_path / "index.html"
+    html.write_text("<canvas></canvas>", encoding="utf-8")
+
+    class Browser:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    async def _fail(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(html_shot, "find_browser", lambda: Path("chrome.exe"))
+    monkeypatch.setattr(html_shot.subprocess, "Popen", Browser)
+    monkeypatch.setattr(html_shot, "_wait_for_port", lambda *_args: 1)
+    monkeypatch.setattr(html_shot, "_shoot", _fail)
+
+    ok, detail = render_check.renders_content(html, require="canvas")
+
+    assert ok is None
+    assert "screenshot failed" in detail

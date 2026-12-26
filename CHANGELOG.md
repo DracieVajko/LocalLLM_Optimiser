@@ -13,6 +13,8 @@ All notable changes to this project will be documented in this file.
 - The theme can follow the system.
 
 ### Fixed
+- A browser that is too slow to draw a page no longer ends a sandbox run with an
+  error; the picture check is reported as not verified.
 - Refreshing no longer discards unsaved edits in Settings; only changed fields are saved, and a refused value is explained.
 - Saved profile, quality threshold, repetitions, unloading, time limit, port and hardware values were never used by the engine. Now they are; environment variables still win.
 - The engine only worked when it was started from the project folder.
