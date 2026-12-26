@@ -8,12 +8,13 @@ import pytest
 
 # Both test trees import ``lm_optimizer.config``, which picks its folders at
 # import time. Point them at a throwaway folder first, so no test can write to
-# the owner's real database, reports or logs.
+# the owner's real database, reports or logs. Assigned, not defaulted: parallel
+# workers inherit the environment and would otherwise share one database.
 _STATE = Path(tempfile.mkdtemp(prefix="llmoptimiser-tests-"))
-os.environ.setdefault("STORAGE_DATABASE_PATH", str(_STATE / "optimizer.db"))
-os.environ.setdefault("STORAGE_CONFIG_DIR", str(_STATE))
-os.environ.setdefault("STORAGE_RESULTS_DIR", str(_STATE / "reports"))
-os.environ.setdefault("STORAGE_LOGS_DIR", str(_STATE / "logs"))
+os.environ["STORAGE_DATABASE_PATH"] = str(_STATE / "optimizer.db")
+os.environ["STORAGE_CONFIG_DIR"] = str(_STATE)
+os.environ["STORAGE_RESULTS_DIR"] = str(_STATE / "reports")
+os.environ["STORAGE_LOGS_DIR"] = str(_STATE / "logs")
 
 
 def pytest_collection_modifyitems(config, items):

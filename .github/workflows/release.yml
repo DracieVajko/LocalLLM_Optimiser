@@ -70,7 +70,7 @@ jobs:
       - name: The unpacked archive works without Python
         run: |
           mkdir "$RUNNER_TEMP/check"
-          archive=$(ls "$PWD"/dist/release/llmoptimiser-*.zip "$PWD"/dist/release/llmoptimiser-*.tar.gz 2>/dev/null)
+          archive=$(find "$PWD/dist/release" -maxdepth 1 -name "llmoptimiser-*" ! -name "*.sha256")
           if [ "$RUNNER_OS" = Windows ]; then
             7z x "$archive" "-o$RUNNER_TEMP/check" > /dev/null
           else
