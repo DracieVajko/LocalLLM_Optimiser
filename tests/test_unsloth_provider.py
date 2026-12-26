@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 
 import httpx
@@ -18,6 +19,7 @@ from lm_optimizer.database.repositories import settings_repo
 from lm_optimizer.services import backend_factory
 from lm_optimizer.services.backend_factory import normalize_provider
 from lm_optimizer.services.host.unsloth import UnslothClient
+from lm_optimizer.services.secret_store import reveal
 
 
 @pytest.fixture
@@ -88,7 +90,10 @@ def test_settings_put_keeps_stored_key_on_empty(client):
 
 def test_settings_put_stores_unsloth_key(client, stored_settings):
     client.put("/api/settings", json={"unsloth_api_key": "sk-unsloth-new"})
-    assert stored_settings["unsloth_api_key"] == "sk-unsloth-new"
+    stored = stored_settings["unsloth_api_key"]
+    assert reveal(stored) == "sk-unsloth-new"
+    if sys.platform == "win32":
+        assert "sk-unsloth-new" not in stored
 
 
 def test_settings_expose_unsloth_url_default(client):

@@ -1,4 +1,5 @@
 """Pure scheduler logic (Task 1)."""
+import sys
 from datetime import datetime
 
 from lm_optimizer.services import scheduler
@@ -31,7 +32,7 @@ def test_missed_one_shot_policy():
 def test_job_command_mapping():
     job = {"kind": "mtp", "models": ["m"], "params": {"config": "c.json"}}
     assert scheduler.job_command(job) == [
-        "python", "-m", "lm_optimizer", "lab", "mtp",
+        sys.executable, "-m", "lm_optimizer", "lab", "mtp",
         "--model", "m", "--config", "c.json",
     ]
 

@@ -15,6 +15,7 @@ from lm_optimizer.services.backend_factory import (
     loaded_model_ids,
     normalize_provider,
 )
+from lm_optimizer.services.secret_store import reveal
 
 router = APIRouter()
 
@@ -106,7 +107,7 @@ def _check(url: str, path: str = "", headers: dict | None = None) -> str:
 def reprobe_endpoints() -> dict:
     active = _provider()
     unsloth_url = settings_repo.get("unsloth_url", config.unsloth_base_url)
-    unsloth_key = settings_repo.get("unsloth_api_key", "")
+    unsloth_key = reveal(settings_repo.get("unsloth_api_key", "") or "")
     unsloth_headers = (
         {"Authorization": f"Bearer {unsloth_key}"} if unsloth_key else None
     )

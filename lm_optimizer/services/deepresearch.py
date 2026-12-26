@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+from lm_optimizer.paths import is_frozen, which
 from lm_optimizer.services.best_effort import log_best_effort
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,7 @@ async def ensure_dr_bench_repo(dr_bench_dir: Path) -> bool:
         try:
             result = await asyncio.to_thread(
                 subprocess.run,
-                ["git", "clone", "https://github.com/Ayanami0730/deep_research_bench.git", str(dr_bench_dir)],
+                [which("git") or "git", "clone", "https://github.com/Ayanami0730/deep_research_bench.git", str(dr_bench_dir)],
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -75,7 +76,7 @@ async def ensure_dr_bench_repo(dr_bench_dir: Path) -> bool:
         try:
             result = await asyncio.to_thread(
                 subprocess.run,
-                ["git", "pull"],
+                [which("git") or "git", "pull"],
                 cwd=str(dr_bench_dir),
                 capture_output=True,
                 text=True,
@@ -90,6 +91,12 @@ async def ensure_dr_bench_repo(dr_bench_dir: Path) -> bool:
 
 async def install_requirements(dr_bench_dir: Path) -> bool:
     """Install Python requirements for DeepResearch Bench."""
+    if is_frozen():
+        logger.error(
+            "DeepResearch Bench needs its own Python packages. "
+            "Use the source version of LLMOptimiser for this test."
+        )
+        return False
     req_file = dr_bench_dir / "requirements.txt"
     if not req_file.exists():
         logger.error(f"Requirements file not found at {req_file}")

@@ -13,6 +13,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from lm_optimizer.paths import state_root, which
 from lm_optimizer.services.scheduler import job_command, post_action
 from lm_optimizer.storage.schedule_store import (
     load_jobs,
@@ -21,7 +22,7 @@ from lm_optimizer.storage.schedule_store import (
     save_state,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = state_root()
 JOBS_PATH = ROOT / "data" / "schedule.json"
 STATE_PATH = ROOT / "data" / "schedule_state.json"
 
@@ -249,7 +250,7 @@ def daemon(interval: int = typer.Option(30, "--interval")):
         quiet_now = quiet_active(now, state.get("quiet") or {})
         apply_quiet_transition(
             state, jobs, now=now,
-            terminator=lambda pid: subprocess.run(["taskkill", "/PID", str(pid), "/F"]).returncode == 0,
+            terminator=lambda pid: subprocess.run([which("taskkill") or "taskkill.exe", "/PID", str(pid), "/F"]).returncode == 0,
             pauser=lambda rid: _set_pause_flag(True),
         )
         _set_pause_flag(quiet_now)
@@ -284,10 +285,9 @@ def daemon(interval: int = typer.Option(30, "--interval")):
 def _lms_path() -> str:
     """Locate LM Studio's ``lms`` CLI without hardcoding one machine's path."""
     import os
-    import shutil
     from pathlib import Path
 
-    found = shutil.which("lms")
+    found = which("lms")
     if found:
         return found
     candidates = [

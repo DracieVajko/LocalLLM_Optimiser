@@ -53,6 +53,9 @@ from lm_optimizer.services.model_recommendations import (
     recommend_for_vram,
     threads_advice,
 )
+from lm_optimizer.paths import enter_state_root
+from lm_optimizer.services.saved_settings import apply_saved_settings
+from lm_optimizer.services.secret_store import protect_stored_secrets
 from lm_optimizer.services.reporting import save_best_report, save_failed_report, save_fit_report
 from lm_optimizer.services.unload_guard import UnloadNotClean, assert_unloaded
 from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer
@@ -800,6 +803,9 @@ def callback(
     ),
 ):
     """LLMOptimiser."""
+    enter_state_root()
+    protect_stored_secrets()
+    apply_saved_settings()
     if verbose:
         import logging
 

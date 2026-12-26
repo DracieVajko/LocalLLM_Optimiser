@@ -6,15 +6,16 @@ load. CPU load is still checked but can be overridden by user.
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 
 import psutil
 
+from lm_optimizer.paths import which
+
 
 def _discrete_gpu_load() -> float:
     """Return load of the discrete (RTX) GPU, or 0.0 if unavailable."""
-    nvidia_smi = shutil.which("nvidia-smi")
+    nvidia_smi = which("nvidia-smi")
     if not nvidia_smi:
         return 0.0
     try:

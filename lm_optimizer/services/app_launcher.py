@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Literal
 
 from lm_optimizer import __version__
+from lm_optimizer.paths import which
 
 APP_NAME = "LLMOptimiser"
 APP_BUNDLE_ID = "com.llmoptimiser.app"
@@ -90,11 +91,10 @@ def find_desktop_binary(platform: PlatformName, repo_root: Path | None) -> Path 
                 repo_root / "desktop" / "target" / "debug" / exe_name,
             ]
         )
-    # On Windows ``shutil.which`` also searches the current directory and then
-    # returns a relative path. A shortcut must not depend on (or trust) whatever
-    # folder the command was started from, so only absolute PATH hits count.
-    found = shutil.which(exe_name)
-    if found and Path(found).is_absolute() and Path(found).parent != Path.cwd():
+    # ``which`` ignores the current folder: a shortcut must not depend on (or
+    # trust) whatever folder the command was started from.
+    found = which(exe_name)
+    if found:
         candidates.append(Path(found))
     for candidate in candidates:
         if candidate.is_file():
@@ -160,7 +160,7 @@ def _ps_quote(value: str) -> str:
 
 def _run_optional(command: list[str]) -> bool:
     """Run a best-effort system integration helper."""
-    executable = shutil.which(command[0])
+    executable = which(command[0])
     if executable is None:
         return False
     try:
@@ -186,7 +186,7 @@ def _create_windows_shortcut(  # noqa: PLR0913
     icon_path: Path | None = None,
 ) -> None:
     """Create a .lnk using WScript.Shell through Windows PowerShell."""
-    powershell = shutil.which("powershell") or shutil.which("pwsh")
+    powershell = which("powershell") or which("pwsh")
     if powershell is None:
         raise AppIntegrationError(  # noqa: TRY003
             "Windows PowerShell was not found; cannot create .lnk shortcuts"

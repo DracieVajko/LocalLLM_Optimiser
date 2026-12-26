@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -29,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from lm_optimizer.services.component_paths import configured_path, store_path, stored_path
+from lm_optimizer.paths import which
 
 SELF_ID = "llmoptimiser"
 INSTALL_TIMEOUT_S = 1800
@@ -63,7 +63,7 @@ class Component:
 
 def _which(*names: str) -> str | None:
     for name in names:
-        found = shutil.which(name)
+        found = which(name)
         if found:
             return found
     return None
@@ -542,7 +542,7 @@ def _work(job: dict[str, Any], command: list[str] | None) -> None:
         if command is None:
             from lm_optimizer.services.updater import apply_update
 
-            result = apply_update(target_dir=str(Path(__file__).resolve().parents[2]))
+            result = apply_update()
             ok = bool(result.get("success"))
             message = "Updated. Restart LLMOptimiser." if ok else str(result.get("reason", "Failed"))
         else:

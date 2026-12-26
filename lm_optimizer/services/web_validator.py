@@ -21,12 +21,13 @@ need a real browser engine and are listed as missing in docs/README.md.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
+
+from lm_optimizer.paths import which
 
 # --- HTML parsing -----------------------------------------------------------
 
@@ -213,7 +214,7 @@ def validate_javascript(
         return JsValidation(state=JS_EMPTY, detail="no JavaScript to validate")
 
     if node_path is None:
-        node_path = shutil.which("node")
+        node_path = which("node")
     if not node_path:
         return JsValidation(
             state=JS_UNAVAILABLE,

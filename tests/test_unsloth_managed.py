@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import subprocess
+from pathlib import Path
 
 from lm_optimizer.domain.models import LoadConfiguration, ModelIdentity
 from lm_optimizer.services.backend_factory import normalize_provider
@@ -110,7 +111,8 @@ def test_load_starts_the_server_and_unload_stops_it(tmp_path, monkeypatch):
 
     assert asyncio.run(client.unload_model()) is True
     if os.name == "nt":
-        assert killed and killed[0][:2] == ["taskkill", "/PID"]
+        assert killed and Path(killed[0][0]).stem.lower() == "taskkill"
+        assert killed[0][1] == "/PID"
     else:
         assert proc.terminated is True
     assert asyncio.run(client.unload_model()) is False
@@ -142,7 +144,7 @@ def test_load_fails_when_the_server_never_answers(tmp_path, monkeypatch):
     # Windows stops the tree with taskkill; POSIX terminates the process.
     if os.name == "nt":
         assert killed
-        assert killed[0][:2] == ["taskkill", "/PID"]
+        assert Path(killed[0][0]).stem.lower() == "taskkill" and killed[0][1] == "/PID"
     else:
         assert proc.terminated is True
 

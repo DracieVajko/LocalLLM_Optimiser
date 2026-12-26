@@ -9,13 +9,13 @@ import asyncio
 import inspect
 import json
 import platform
-import shutil
 import subprocess
 import time
 from typing import Any
 
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.paths import which
 
 logger = get_logger(__name__)
 
@@ -42,7 +42,7 @@ def gpu_free_mb() -> list[dict[str, Any]]:
     try:
         out = subprocess.run(
             [
-                shutil.which("nvidia-smi"),
+                which("nvidia-smi"),
                 "--query-gpu=index,name,memory.used,memory.total",
                 "--format=csv,noheader,nounits",
             ],
@@ -110,7 +110,7 @@ def storage_info() -> dict[str, Any]:
     try:
         out = subprocess.run(
             [
-                shutil.which("powershell"),
+                which("powershell"),
                 "-NoProfile",
                 "-Command",
                 "Get-PhysicalDisk | Select-Object DeviceId, FriendlyName, MediaType, Size | ConvertTo-Json",
@@ -158,7 +158,7 @@ def _query_pagefile(_query: str) -> str:
     """One pagefile query; empty string when unavailable (caller tries next)."""
     try:
         out = subprocess.run(
-            [shutil.which("powershell"), "-NoProfile", "-Command", _query],
+            [which("powershell"), "-NoProfile", "-Command", _query],
             capture_output=True,
             text=True,
             encoding="utf-8",

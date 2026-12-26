@@ -906,7 +906,7 @@ class LMStudioClient:
             body["stop"] = stop_sequences
 
         chat_timeout = min(
-            max(CHAT_TIMEOUT_FLOOR_S, float(max_output_tokens)),
+            max(CHAT_TIMEOUT_FLOOR_S, float(max_output_tokens), float(self.timeout)),
             config.lm_studio.chat_timeout_max,
         )
         if timeout_s is not None:

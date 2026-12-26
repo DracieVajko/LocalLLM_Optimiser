@@ -11,9 +11,10 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from lm_optimizer.paths import state_root
 from lm_optimizer.services.host import lms_cli
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = state_root()
 DB_PATH = ROOT / "data" / "optimizer.db"
 OUT_DIR = ROOT / "data" / "mtp-configs"
 BLOCKLIST = frozenset(

@@ -3,6 +3,7 @@
 from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -327,6 +328,42 @@ class SettingsSchema(BaseModel):
     gpu_vram_gb: float | None = None
     system_ram_gb: float | None = None
     gpu_name: str | None = None
+    #: Read-only: a key is stored. The key itself is never returned.
+    unsloth_api_key_set: bool = False
+
+
+class SettingsUpdate(SettingsSchema):
+    """What a client may save. Only the fields it sends are changed.
+
+    The limits live here and not in ``SettingsSchema``, so a value stored by an
+    older version can still be shown and corrected.
+    """
+
+    web_port: int = Field(default=8080, ge=1024, le=65535)
+    default_profile: Literal["speed", "balanced", "context", "quality"] = "balanced"
+    default_quality_threshold: float = Field(default=0.97, ge=0.5, le=1.0)
+    default_benchmark_repetitions: int = Field(default=3, ge=1, le=10)
+    default_validation_repetitions: int = Field(default=5, ge=1, le=10)
+    timeout_seconds: int = Field(default=300, ge=10, le=7200)
+    gpu_vram_gb: float | None = Field(default=None, gt=0, le=4096)
+    system_ram_gb: float | None = Field(default=None, gt=0, le=65536)
+    gpu_name: str | None = Field(default=None, max_length=200)
+    unsloth_api_key: str = Field(default="", max_length=4096)
+    #: Forget the stored key; an empty ``unsloth_api_key`` keeps it.
+    clear_unsloth_api_key: bool = False
+
+    @field_validator(
+        "lm_studio_url", "prism_url", "ollama_url", "llamacpp_url", "unsloth_url"
+    )
+    @classmethod
+    def _http_address(cls, value: str) -> str:
+        address = value.strip().rstrip("/")
+        parts = urlsplit(address)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ValueError("Enter an address that starts with http:// or https://")
+        if parts.username or parts.password:
+            raise ValueError("Do not put a password into the address")
+        return address
 
 
 class ApplyConfigRequest(BaseModel):

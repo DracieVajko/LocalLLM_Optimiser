@@ -34,6 +34,7 @@ from tenacity import (
 )
 
 from lm_optimizer.database.repositories import settings_repo
+from lm_optimizer.services.secret_store import reveal
 from lm_optimizer.domain.models import ModelIdentity
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.host.lm_studio import LoadModelResult
@@ -97,7 +98,7 @@ def _resolve_api_key(api_key: str | None) -> str:
     """Resolve the key: constructor, stored setting, then environment."""
     if api_key:
         return api_key
-    stored = settings_repo.get("unsloth_api_key", "")
+    stored = reveal(settings_repo.get("unsloth_api_key", "") or "")
     if stored:
         return stored
     return os.environ.get("UNSLOTH_API_KEY", "")

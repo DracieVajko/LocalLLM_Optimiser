@@ -36,6 +36,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from lm_optimizer.paths import resource_root
+
 
 class SandboxTaskKind(str, Enum):
     WEB = "web"
@@ -1682,7 +1684,11 @@ VISION_DESCRIBE_TASK = SandboxTask(
     network_allowed=False,
     allowed_executables=(),
     artifacts=("description.txt",),
-    image_path="benchmarks/deepseek_agent/minecraft_world/textures/pixel_perfection/source/default_dirt.png",
+    image_path=str(
+        resource_root()
+        / "benchmarks/deepseek_agent/minecraft_world/textures/pixel_perfection/source"
+        / "default_dirt.png"
+    ),
     experimental=True,
 )
 
@@ -2049,7 +2055,7 @@ def _load_vision_tasks(base: Path | None = None) -> dict[str, SandboxTask]:
     """
     import json
 
-    root = base or Path(__file__).resolve().parents[2] / "benchmarks" / "vision"
+    root = base or resource_root() / "benchmarks" / "vision"
     manifest_path = root / "manifest.json"
     if not manifest_path.exists():
         return {}

@@ -6,12 +6,12 @@ Detects GPU, CPU, and system information for optimization.
 from __future__ import annotations
 
 import platform
-import shutil
 import subprocess
 from dataclasses import dataclass
 
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.paths import which
 
 logger = get_logger(__name__)
 
@@ -66,6 +66,10 @@ class HardwareDetector:
     """Detects hardware information."""
 
     def __init__(self):
+        self._cached_hardware = None
+
+    def forget(self) -> None:
+        """Detect again next time, for example after an override was saved."""
         self._cached_hardware = None
 
     def detect(self) -> HardwareInfo:
@@ -212,7 +216,7 @@ class HardwareDetector:
 
         # Try nvidia-smi for more details
         if platform.system() == "Windows" or platform.system() == "Linux":
-            nvidia_smi = shutil.which("nvidia-smi")
+            nvidia_smi = which("nvidia-smi")
             if nvidia_smi:
                 try:
                     result = subprocess.run(
@@ -253,7 +257,7 @@ class HardwareDetector:
 
         # AMD GPU detection on Linux
         if platform.system() == "Linux":
-            rocm_smi = shutil.which("rocm-smi")
+            rocm_smi = which("rocm-smi")
             if rocm_smi:
                 try:
                     result = subprocess.run(
@@ -283,7 +287,7 @@ class HardwareDetector:
 
     def _get_cuda_version(self) -> str | None:
         """Get CUDA version."""
-        nvcc_path = shutil.which("nvcc")
+        nvcc_path = which("nvcc")
         if not nvcc_path:
             return None
         try:
@@ -305,7 +309,7 @@ class HardwareDetector:
 
     def _check_vulkan(self) -> bool:
         """Check Vulkan availability."""
-        vulkaninfo_path = shutil.which("vulkaninfo")
+        vulkaninfo_path = which("vulkaninfo")
         if not vulkaninfo_path:
             return False
         try:
@@ -324,7 +328,7 @@ class HardwareDetector:
     def get_available_vram(self) -> float:
         """Get available VRAM."""
         # Try nvidia-smi
-        nvidia_smi = shutil.which("nvidia-smi")
+        nvidia_smi = which("nvidia-smi")
         if nvidia_smi:
             try:
                 result = subprocess.run(

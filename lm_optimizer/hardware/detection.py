@@ -1,7 +1,6 @@
 """Hardware detection - authoritative implementation for GPU, CPU, memory."""
 
 import platform
-import shutil
 import subprocess
 from dataclasses import dataclass
 
@@ -9,6 +8,8 @@ import psutil
 
 from ..config import config
 from ..logging_config import get_logger
+
+from lm_optimizer.paths import which
 
 logger = get_logger(__name__)
 
@@ -60,7 +61,7 @@ class HardwareInfo:
 def get_gpu_info() -> GPUInfo | None:
     """Detect the first NVIDIA GPU using nvidia-smi."""
     try:
-        nvidia_smi = shutil.which("nvidia-smi")
+        nvidia_smi = which("nvidia-smi")
         if not nvidia_smi:
             return None
         result = subprocess.run(

@@ -127,7 +127,7 @@ def test_missing_node_is_reported_as_unverified(monkeypatch):
     # as a successful validation.
     import lm_optimizer.services.web_validator as web_validator
 
-    monkeypatch.setattr(web_validator.shutil, "which", lambda exe: None)
+    monkeypatch.setattr(web_validator, "which", lambda exe: None)
     checks = _checks_by_name({"index.html": GOOD_HTML})
     assert checks["inline_js_parses"].passed is False
     assert "not validated" in checks["inline_js_parses"].detail

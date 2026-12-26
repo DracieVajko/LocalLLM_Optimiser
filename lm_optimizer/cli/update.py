@@ -1,4 +1,4 @@
-"""CLI command: check (and optionally apply) GitHub updates."""
+"""CLI command: check GitHub for a newer version."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ console = Console()
 
 
 def update(
-    apply: bool = typer.Option(False, "--apply", help="Download and apply the update."),
-    target: str = typer.Option(".", "--target", help="Project root to update."),
-):
+    apply: bool = typer.Option(False, "--apply", help="Show how to install the update."),
+    target: str | None = typer.Option(None, "--target", help="Project folder of a source copy."),
+) -> None:
     """Check GitHub for a newer version of LLMOptimiser."""
     info = check_update()
     console.print(f"Current version: [bold]{info.current}[/bold]")
@@ -26,15 +26,5 @@ def update(
         return
     console.print(f"[yellow]UPDATE AVAILABLE: {info.current} -> {info.latest}[/yellow]")
     console.print(f"URL: {info.url}")
-    if info.notes:
-        console.print(f"Notes: {info.notes[:400]}")
     if apply:
-        console.print("\n[bold]Applying update...[/bold]")
-        result = apply_update(target_dir=target)
-        if result.get("success"):
-            console.print(f"[green]Updated {result['from']} -> {result['to']}[/green]")
-            console.print(f"Backup: {result.get('backup')}")
-        else:
-            console.print(f"[red]Update failed: {result.get('reason')}[/red]")
-    else:
-        console.print("\nRun with --apply to download and install.")
+        console.print(apply_update(target_dir=target)["reason"])

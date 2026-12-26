@@ -18,12 +18,12 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from lm_optimizer.database.repositories import settings_repo
+from lm_optimizer.paths import resource_root, state_root
 
 router = APIRouter()
 
-ROOT = Path(__file__).resolve().parents[2]
-VISION_DIR = ROOT / "benchmarks" / "vision"
-OUTPUT_DIR = ROOT / "results" / "prism"
+VISION_DIR = resource_root() / "benchmarks" / "vision"
+OUTPUT_DIR = state_root() / "results" / "prism"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 OCR_IMAGE = VISION_DIR / "ocr_handwritten_prescription.jpg"

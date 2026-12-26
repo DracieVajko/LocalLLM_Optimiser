@@ -956,8 +956,11 @@ class BenchmarkService:
             result.error = str(e)
         finally:
             owns_loading = getattr(self.client, "owns_model_loading", False) is True
-            if (keep_loaded and loaded_ok) or owns_loading:
-                # Caller keeps the winner loaded for warm validation, or the
+            keep_between = loaded_ok and not config.safety.auto_unload_between_tests
+            if (keep_loaded and loaded_ok) or owns_loading or keep_between:
+                # The user turned off unloading between tests (the next load
+                # still replaces the model, so results stay comparable), or
+                # the caller keeps the winner loaded for warm validation, or the
                 # backend owns loading (Unsloth): the resident model is
                 # intentional, never unloaded, and never "dirty".
                 self.last_unverified_unload = None

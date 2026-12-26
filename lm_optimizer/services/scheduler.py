@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -106,7 +107,9 @@ def job_command(job: dict[str, Any]) -> list[str]:
         raise ValueError(f"unknown job kind {kind!r}")
     models = list(job.get("models") or [])
     params = job.get("params") or {}
-    base = ["python", "-m", "lm_optimizer"]
+    # The interpreter that runs this program, never whatever "python" the
+    # current folder or PATH offers. The packaged engine accepts ``-m`` too.
+    base = [sys.executable, "-m", "lm_optimizer"]
     if kind == "optimize":
         cmd = base + ["optimize", models[0], "--profile", str(params.get("profile", "balanced"))]
         if params.get("max_context"):

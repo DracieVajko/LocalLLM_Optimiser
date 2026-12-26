@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lm_optimizer.engines import ALL_BACKENDS
+from lm_optimizer.paths import custom_home, data_default, is_frozen, state_root
 
 
 class HardwareConfig(BaseSettings):
@@ -82,6 +83,9 @@ class OptimizationConfig(BaseSettings):
     benchmark_runs: int = Field(
         default=3, ge=1, le=10, description="Number of measured benchmark runs"
     )
+    validation_runs: int = Field(
+        default=5, ge=1, le=10, description="Most repeats used to confirm the winner"
+    )
     warmup_runs: int = Field(
         default=1, ge=0, le=5, description="Number of warmup runs before measurement"
     )
@@ -101,17 +105,17 @@ class StorageConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="STORAGE_", extra="ignore")
 
     results_dir: Path = Field(
-        default=Path("./data/reports"), description="Benchmark results directory"
+        default_factory=lambda: data_default("reports"), description="Benchmark results directory"
     )
     profiles_dir: Path = Field(
-        default=Path("./data/presets"), description="Optimized profiles directory"
+        default_factory=lambda: data_default("presets"), description="Optimized profiles directory"
     )
-    logs_dir: Path = Field(default=Path("./data/logs"), description="Log files directory")
+    logs_dir: Path = Field(default_factory=lambda: data_default("logs"), description="Log files directory")
     config_dir: Path = Field(
-        default=Path("./data"), description="Configuration and database directory"
+        default_factory=lambda: data_default(), description="Configuration and database directory"
     )
     database_path: Path = Field(
-        default=Path("./data/optimizer.db"), description="SQLite database path"
+        default_factory=lambda: data_default("optimizer.db"), description="SQLite database path"
     )
 
     @field_validator(
@@ -224,7 +228,7 @@ class Config(BaseSettings):
     """Main application configuration."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(state_root() / ".env") if custom_home() or is_frozen() else ".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

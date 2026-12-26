@@ -11,9 +11,10 @@ runner records an honest "blender executable not found" instead of exit 1
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
+
+from lm_optimizer.paths import which
 
 _INSTALL_ROOTS = (
     Path("C:/Program Files/Blender Foundation"),
@@ -67,7 +68,7 @@ def find_blender(explicit: str = "") -> str | None:
         "blender-launcher",
         "blender-launcher.exe",
     ):
-        found = shutil.which(name)
+        found = which(name)
         if found:
             return found
 

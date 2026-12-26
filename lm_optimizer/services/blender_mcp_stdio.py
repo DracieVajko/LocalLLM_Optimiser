@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -31,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from lm_optimizer.services.blender_mcp_client import MCPProbe, MCPReply
+from lm_optimizer.paths import which
 
 #: MCP protocol revision the plugin worker and mcp-for-blender negotiate.
 MCP_PROTOCOL_VERSION = "2025-03-26"
@@ -72,7 +72,7 @@ def find_mcp_blender_executable(explicit: str = "") -> str | None:
         if value:
             candidates.append(value)
     for name in ("mcp-for-blender", "mcp-for-blender.exe"):
-        found = shutil.which(name)
+        found = which(name)
         if found:
             candidates.append(found)
 
@@ -101,7 +101,7 @@ def find_mcp_blender_executable(explicit: str = "") -> str | None:
         candidate = Path(raw).expanduser()
         if candidate.is_file():
             return str(candidate)
-        resolved = shutil.which(raw)
+        resolved = which(raw)
         if resolved:
             return resolved
     return None

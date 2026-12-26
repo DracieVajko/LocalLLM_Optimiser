@@ -84,9 +84,32 @@ def test_cross_origin_mutation_is_refused():
 
         local = client.post(
             "/api/connect?url=http://127.0.0.1:1234",
-            headers={"Origin": "http://127.0.0.1:9999"},
+            headers={"Origin": "http://127.0.0.1:8080", "Host": "127.0.0.1:8080"},
         )
         assert local.status_code != 403
+
+        # Another program on this computer is a different origin.
+        neighbour = client.post(
+            "/api/connect?url=http://127.0.0.1:1234",
+            headers={"Origin": "http://127.0.0.1:9999", "Host": "127.0.0.1:8080"},
+        )
+        assert neighbour.status_code == 403
+
+
+def test_cross_site_reads_of_the_api_are_refused():
+    with TestClient(app, raise_server_exceptions=False) as client:
+        evil = client.get("/api/version", headers={"Sec-Fetch-Site": "cross-site"})
+        assert evil.status_code == 403
+        own = client.get("/api/version", headers={"Sec-Fetch-Site": "same-origin"})
+        assert own.status_code == 200
+
+
+def test_remote_reads_need_the_token(monkeypatch):
+    monkeypatch.setenv("LM_OPTIMIZER_API_TOKEN", "secret")
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.get("/api/version").status_code == 401
+        allowed = client.get("/api/version", headers={"X-API-Token": "secret"})
+        assert allowed.status_code == 200
 
 
 def test_duel_delete_rejects_a_traversing_id(monkeypatch, tmp_path):

@@ -22,6 +22,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from lm_optimizer.paths import resource_root
+
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
 _KEY_RE = re.compile(r"^([A-Za-z_][\w-]*)\s*:\s*(.*)$")
 
@@ -64,7 +66,7 @@ def default_skills_dir() -> Path:
     env = os.environ.get("LM_OPTIMIZER_SKILLS_DIR")
     if env:
         return Path(env).expanduser()
-    repo_root = Path(__file__).resolve().parents[2]
+    repo_root = resource_root()
     candidate = repo_root / "skills"
     if candidate.is_dir():
         return candidate

@@ -25,6 +25,7 @@ def _socket(host: str, *, header_token: str = "", query_token: str = "", origin:
         headers["x-api-token"] = header_token
     if origin:
         headers["origin"] = origin
+        headers["host"] = "127.0.0.1:8080"
     return SimpleNamespace(
         client=SimpleNamespace(host=host),
         headers=headers,
@@ -37,7 +38,8 @@ def test_non_loopback_origin_is_denied_even_from_loopback(monkeypatch):
     monkeypatch.delenv("LM_OPTIMIZER_API_TOKEN", raising=False)
     assert _remote_client_denied(_socket("127.0.0.1", origin="https://evil.example.com")) is True
     assert _remote_client_denied(_socket("127.0.0.1", origin="http://127.0.0.1:8080")) is False
-    assert _remote_client_denied(_socket("127.0.0.1", origin="http://localhost:8080")) is False
+    # A page served by another local program is not this program's page.
+    assert _remote_client_denied(_socket("127.0.0.1", origin="http://127.0.0.1:9999")) is True
 
 
 def test_no_token_configured_means_no_restriction(monkeypatch):

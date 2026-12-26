@@ -65,7 +65,7 @@ class TestQuickConnect:
 
         # Patch executable discovery so the fake subprocess.run actually runs
         # even on CI hosts that have no real lms CLI installed.
-        monkeypatch.setattr(lms_cli.shutil, "which", fake_which)
+        monkeypatch.setattr(lms_cli, "which", fake_which)
         monkeypatch.setattr(_sp, "run", fake_run)
         code, _ = lms_cli.run_lms("load", "--help")
         assert code == 0
@@ -92,7 +92,7 @@ class TestQuickConnect:
             return out
 
         # Missing lms CLI must short-circuit before subprocess.run is invoked.
-        monkeypatch.setattr(lms_cli.shutil, "which", fake_which)
+        monkeypatch.setattr(lms_cli, "which", fake_which)
         monkeypatch.setattr(_sp, "run", fake_run)
         code, text = lms_cli.run_lms("load", "--help")
         assert code == 127

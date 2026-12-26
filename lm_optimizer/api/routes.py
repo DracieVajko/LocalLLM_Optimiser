@@ -35,6 +35,7 @@ from lm_optimizer.api.schemas import (
     SaveDefaultResponse,
     ProfileWeightsSchema,
     SettingsSchema,
+    SettingsUpdate,
     StatsResponse,
     StatusResponse,
     JudgeRequest,
@@ -60,11 +61,18 @@ from lm_optimizer.domain.models import (
     ProfileWeights,
     RunStatus,
 )
+from lm_optimizer.services.secret_store import protect
 from lm_optimizer.services.advanced_settings import AdvancedSettings
+from lm_optimizer.services.saved_settings import (
+    apply_saved_settings,
+    host_allowed,
+    repetition_defaults,
+)
 from lm_optimizer.services.orchestration.optimization_workflow import build_optimizer
 from lm_optimizer.services.host.hardware import hardware_detector
 from lm_optimizer.services.joblock import JobBusyError, acquire_lock, release_lock
 from lm_optimizer.config import config
+from lm_optimizer.paths import is_frozen, resource_root
 from lm_optimizer.services.backend_factory import (
     PROVIDER_PROBE_TIMEOUT_S,
     create_backend_client,
@@ -434,11 +442,15 @@ async def get_version() -> dict:
     """Report the running LLMOptimiser version."""
     from lm_optimizer import __version__
 
-    return {"version": __version__}
+    return {
+        "app": "llmoptimiser",
+        "version": __version__,
+        "engine": "bundled" if is_frozen() else "source",
+    }
 
 
 @router.get("/update/check")
-async def check_update() -> dict:
+def check_update() -> dict:
     """Check GitHub for a newer release (best-effort, never raises)."""
     from lm_optimizer.services.updater import check_update as _check
 
@@ -447,9 +459,9 @@ async def check_update() -> dict:
 
 @router.post("/update/apply")
 async def apply_update_endpoint(request: Request) -> dict:
-    """Download and apply the latest update (best-effort, never raises).
+    """Say how to install the latest update (no file is changed here).
 
-    Mutating a local checkout is high-impact, so this endpoint requires an
+    Kept for older clients. It still requires an
     explicit confirmation header (``X-Confirm-Update: yes``) and a same-origin
     request header (``X-Requested-With: fetch``). Browsers cannot send a
     custom header cross-origin without a CORS preflight, which prevents a
@@ -459,11 +471,9 @@ async def apply_update_endpoint(request: Request) -> dict:
         raise HTTPException(status_code=400, detail="X-Confirm-Update: yes is required")
     if request.headers.get("x-requested-with", "").lower() != "fetch":
         raise HTTPException(status_code=400, detail="X-Requested-With: fetch is required")
-    from pathlib import Path
     from lm_optimizer.services.updater import apply_update as _apply
 
-    target = str(Path(__file__).resolve().parents[2])
-    return _apply(target_dir=target)
+    return await asyncio.to_thread(_apply)
 
 
 @router.post("/connect")
@@ -646,7 +656,20 @@ async def start_optimization(
         # Merge top-level workload into advanced settings (canonical source).
         from lm_optimizer.services.workload import normalize_workload
 
+        # Fields the caller left out take the values saved in Settings.
+        chosen = request.model_fields_set
+        if "profile" not in chosen:
+            request.profile = OptimizationProfileSchema(config.optimization.default_profile)
+        if "quality_threshold" not in chosen:
+            # Below 0.9 the winner is not trustworthy; the API has the same limit.
+            request.quality_threshold = max(0.9, config.optimization.minimum_quality_score)
         adv = request.advanced_settings.dict() if request.advanced_settings else {}
+        adv_chosen = (
+            request.advanced_settings.model_fields_set if request.advanced_settings else set()
+        )
+        for key, value in repetition_defaults(str(request.run_preset)).items():
+            if key not in adv_chosen:
+                adv[key] = value
         adv.setdefault("workload_type", normalize_workload(request.workload_type))
         adv["workload_type"] = normalize_workload(adv.get("workload_type"))
         adv.setdefault("style", "balanced")
@@ -1330,28 +1353,44 @@ def get_settings() -> dict[str, Any]:
     except (TypeError, ValueError):
         pass
     values["api_token"] = ""
+    values["unsloth_api_key_set"] = bool(values.get("unsloth_api_key"))
     values["unsloth_api_key"] = ""
     return SettingsSchema(**values)
 
 
 @router.put("/settings")
-def update_settings(settings: SettingsSchema) -> dict[str, Any]:
-    """Update settings. Empty secrets leave the stored values unchanged."""
+def update_settings(settings: SettingsUpdate) -> dict[str, Any]:
+    """Save the fields that were sent; the others keep their stored value.
+
+    An empty secret leaves the stored one unchanged.
+    """
     global _STATUS_OFFLINE_UNTIL
+    if not host_allowed(settings.web_host):
+        raise HTTPException(
+            status_code=422,
+            detail="The program may only listen on this computer (127.0.0.1).",
+        )
     previous = settings_repo.get("provider_override", "") or ""
-    for key, value in settings.model_dump().items():
+    if settings.clear_unsloth_api_key:
+        settings_repo.set("unsloth_api_key", "")
+    for key, value in settings.model_dump(exclude_unset=True).items():
         # ``api_token`` is a legacy field: the API authenticates remote
         # clients with the LM_OPTIMIZER_API_TOKEN environment variable, never
         # with a token stored in the settings table. Ignoring it prevents the
         # UI from storing a credential that is never enforced.
-        if key == "api_token":
+        if key in {"api_token", "unsloth_api_key_set", "clear_unsloth_api_key"}:
             continue
-        if key == "unsloth_api_key" and not value:
-            continue
+        if key == "unsloth_api_key":
+            if not value:
+                continue
+            value = protect(value)
         settings_repo.set(key, "" if value is None else str(value))
-    if previous != (settings.provider_override or ""):
+    if "provider_override" in settings.model_fields_set and previous != (
+        settings.provider_override or ""
+    ):
         # Do not carry the old provider's offline TTL into the new one.
         _STATUS_OFFLINE_UNTIL = 0.0
+    apply_saved_settings()
     return {"success": True}
 
 
@@ -2026,7 +2065,7 @@ def get_sandbox_image(file_path: str) -> Response:
     """
     from pathlib import Path
 
-    bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
+    bases = [Path("results/sandbox"), Path("results/bakeoff"), resource_root() / "benchmarks"]
     normalized = file_path.replace("\\", "/")
     allowed = {
         ".png": "image/png",
@@ -2081,7 +2120,7 @@ def get_sandbox_file(file_path: str, raw: bool = False) -> Response:
     """
     from pathlib import Path
 
-    bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
+    bases = [Path("results/sandbox"), Path("results/bakeoff"), resource_root() / "benchmarks"]
     # Normalize backslashes (Windows) to forward slashes before joining.
     normalized = file_path.replace("\\", "/")
     target = None
@@ -2161,7 +2200,7 @@ def save_sandbox_artifact(payload: dict) -> dict[str, Any]:
 
     file_path = str(payload.get("file_path") or "")
     target_dir = str(payload.get("target_dir") or "").strip().strip('"')
-    bases = [Path("results/sandbox"), Path("results/bakeoff"), Path("benchmarks")]
+    bases = [Path("results/sandbox"), Path("results/bakeoff"), resource_root() / "benchmarks"]
     normalized = file_path.replace("\\", "/")
     source = None
     for base in bases:
@@ -2182,7 +2221,12 @@ def save_sandbox_artifact(payload: dict) -> dict[str, Any]:
             status_code=400,
             detail="target_dir must be an existing absolute folder",
         )
+    # The name comes from model output: never replace a file that is there.
     destination = target / source.name
+    counter = 1
+    while destination.exists():
+        destination = target / f"{source.stem} ({counter}){source.suffix}"
+        counter += 1
     try:
         shutil.copy2(source, destination)
     except OSError as exc:

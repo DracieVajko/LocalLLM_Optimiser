@@ -21,6 +21,8 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from lm_optimizer.paths import which
+
 
 @dataclass
 class GpuMetrics:
@@ -85,9 +87,12 @@ class MetricsProvider(Protocol):
 
 def _run(cmd: list[str], timeout: float = 8.0) -> str | None:
     """Run a probe command; None when unavailable (never raises)."""
+    program = which(cmd[0])
+    if program is None:
+        return None
     try:
         proc = subprocess.run(
-            cmd,
+            [program, *cmd[1:]],
             capture_output=True,
             text=True,
             timeout=timeout,

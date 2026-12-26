@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lm_optimizer.domain.models import LoadConfiguration
+from lm_optimizer.paths import resource_root
 from lm_optimizer.services.sandbox_history import (
     dedupe_written_rows,
     fingerprint,
@@ -648,7 +649,7 @@ async def run_bakeoff(
     try:
         import importlib.util
 
-        sb_path = Path(__file__).resolve().parents[2] / "tools" / "generate_scoreboard.py"
+        sb_path = resource_root() / "tools" / "generate_scoreboard.py"
         if sb_path.exists():
             spec = importlib.util.spec_from_file_location("generate_scoreboard", sb_path)
             if spec and spec.loader:

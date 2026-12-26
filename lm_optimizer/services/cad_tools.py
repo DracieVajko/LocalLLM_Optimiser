@@ -20,13 +20,14 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from lm_optimizer.paths import which
 
 # build123d exporters we can write, mapped to file extensions.
 FORMATS = {
@@ -59,7 +60,7 @@ def find_cad_cli() -> str | None:
     if explicit:
         candidates.append(explicit)
     for name in ("cad", "cad.exe"):
-        found = shutil.which(name)
+        found = which(name)
         if found:
             candidates.append(found)
     home = Path.home()

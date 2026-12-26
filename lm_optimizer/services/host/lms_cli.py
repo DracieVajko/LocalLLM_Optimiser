@@ -10,11 +10,11 @@ Findings (verified live, lms 1.3.3.0):
 """
 
 import re
-import shutil
 import subprocess
 
 from lm_optimizer.domain.configuration import LoadConfiguration
 from lm_optimizer.logging_config import get_logger
+from lm_optimizer.paths import which
 
 logger = get_logger(__name__)
 
@@ -23,7 +23,7 @@ LMS_TIMEOUT_S = 600
 
 def lms_available() -> bool:
     """Is the lms CLI on PATH?"""
-    return shutil.which("lms") is not None
+    return which("lms") is not None
 
 
 def lms_version() -> str:
@@ -93,7 +93,7 @@ def run_lms(*args: str, timeout: int = LMS_TIMEOUT_S) -> tuple[int, str]:
     cp1252, which used to kill the reader thread with UnicodeDecodeError.
     """
     try:
-        lms_path = shutil.which("lms")
+        lms_path = which("lms")
         if not lms_path:
             return 127, "lms not found"
         proc = subprocess.run(

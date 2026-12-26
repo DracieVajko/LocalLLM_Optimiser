@@ -21,6 +21,8 @@ from pathlib import Path
 
 import httpx
 
+from lm_optimizer.paths import which
+
 logger = logging.getLogger(__name__)
 
 CHROME_CANDIDATES = (
@@ -65,7 +67,6 @@ HOST_RESOLVER_RULES = (
 
 def find_browser() -> Path | None:
     import os
-    import shutil
 
     from lm_optimizer.services.component_paths import configured_path
 
@@ -81,7 +82,7 @@ def find_browser() -> Path | None:
         logger.warning("CHROME_PATH/BROWSER_PATH does not exist: %s", env_path)
 
     for name in BROWSER_BINARY_NAMES:
-        resolved = shutil.which(name)
+        resolved = which(name)
         if resolved:
             return Path(resolved)
 

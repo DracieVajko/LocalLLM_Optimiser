@@ -1,5 +1,6 @@
 """Database configuration and connection management."""
 
+import os
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -37,6 +38,12 @@ class DatabaseManager:
         """Initialize database with schema and migrations."""
         with self.get_connection() as conn:
             self._run_migrations(conn)
+        if os.name == "posix":
+            # Prompts, results and a saved API key: readable by the owner only.
+            try:
+                self.db_path.chmod(0o600)
+            except OSError as exc:
+                log_best_effort("restrict database permissions", exc)
 
     @contextmanager
     def get_connection(self) -> Generator[sqlite3.Connection, None, None]:

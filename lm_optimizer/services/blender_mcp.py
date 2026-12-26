@@ -16,6 +16,8 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from lm_optimizer.paths import which
+
 BLENDER_HOST = "127.0.0.1"
 BLENDER_PORT = 9876
 TIMEOUT = 30.0
@@ -179,8 +181,7 @@ def _addon_installed() -> bool:
 
 def _auto_install_addon() -> dict:
     """Attempt to auto-install the blender-mcp addon via uvx."""
-    import shutil
-    uvx = shutil.which("uvx")
+    uvx = which("uvx")
     if not uvx:
         return {"success": False, "error": "uvx not found (install uv first)"}
     try:

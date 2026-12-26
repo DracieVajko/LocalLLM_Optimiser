@@ -1,11 +1,11 @@
 """FastAPI application for LLMOptimiser."""
 
+import hmac
 import os
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -15,12 +15,15 @@ from lm_optimizer.api.websocket import ws_router
 from lm_optimizer import __version__
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger, setup_logging
+from lm_optimizer.paths import package_dir
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.saved_settings import apply_saved_settings
+from lm_optimizer.services.secret_store import protect_stored_secrets
 
 logger = get_logger(__name__)
 # Setup logging
 setup_logging()
-templates = Jinja2Templates(directory="lm_optimizer/ui/templates")
+templates = Jinja2Templates(directory=str(package_dir() / "ui" / "templates"))
 
 
 @asynccontextmanager
@@ -28,6 +31,8 @@ async def lifespan(app: FastAPI) -> dict[str, Any]:
     """Application lifespan handler (shutdown writes checkpoint first)."""
     logger.info("Starting LLMOptimiser")
     registry.clear()
+    protect_stored_secrets()
+    apply_saved_settings()
     try:
         from lm_optimizer.api import routes as _routes
 
@@ -54,14 +59,9 @@ app = FastAPI(
     version=__version__,
     lifespan=lifespan,
 )
-# CORS for local development
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://127.0.0.1:8080", "http://localhost:8080"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# There is deliberately no CORS middleware: the page is served by this same
+# server, so no other origin needs access. Allowing a fixed port would trust
+# whichever program happens to use it (llama.cpp also defaults to 8080).
 _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _LOOPBACK_CLIENTS = {"127.0.0.1", "::1", "localhost"}
 
@@ -94,44 +94,63 @@ def _host_header_allowed(host_header: str, bound_host: str) -> bool:
     return False
 
 
-@app.middleware("http")
-async def _require_token_for_remote_clients(request: Request, call_next):
-    """Require ``X-API-Token`` on mutations from non-loopback clients.
+def _same_origin(origin: str, host_header: str) -> bool:
+    """True when the page that sent the request was served by this server.
 
-
-
-    Local UI/CLI traffic is unchanged. Remote mode is refused at startup
-
-    without ``LM_OPTIMIZER_API_TOKEN``; this middleware is the matching
-
-    request-time check.
-
+    Comparing host *and* port matters: another program on this computer has a
+    loopback origin too, and its pages may show untrusted content.
     """
+    return urlsplit(origin).netloc.lower() == (host_header or "").strip().lower()
+
+
+#: The page uses inline scripts and styles, so those stay allowed; everything
+#: else comes from this server only.
+_PAGE_CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; "
+    "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+)
+
+
+@app.middleware("http")
+async def _guard_requests(request: Request, call_next):
+    """Refuse requests that did not come from this computer's own user.
+
+    1. A foreign ``Host`` header means DNS rebinding.
+    2. A foreign ``Origin`` means a web page is trying to change something: a
+       simple POST reaches 127.0.0.1 without any CORS preflight.
+    3. ``Sec-Fetch-Site: cross-site`` catches cross-site reads of the API, which
+       send no ``Origin`` (images, scripts, links).
+    4. A client from the network needs ``X-API-Token`` for every API call.
+       Remote mode is refused at start-up without ``LM_OPTIMIZER_API_TOKEN``.
+    """
+    host_header = request.headers.get("host", "")
+    if not _host_header_allowed(host_header, config.web_ui.host):
+        return JSONResponse({"detail": "invalid Host header"}, status_code=400)
+    mutating = request.method.upper() in _MUTATING_METHODS
+    is_api = request.url.path.startswith("/api/")
+    origin = request.headers.get("origin")
+    if origin and mutating and not _same_origin(origin, host_header):
+        return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
+    if is_api and request.headers.get("sec-fetch-site") == "cross-site":
+        return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
     token = os.environ.get("LM_OPTIMIZER_API_TOKEN")
     client_host = request.client.host if request.client else ""
-    if not _host_header_allowed(request.headers.get("host", ""), config.web_ui.host):
-        return JSONResponse({"detail": "invalid Host header"}, status_code=400)
-    # Cross-origin mutations are refused even from loopback: a web page the
-    # user visits can send simple POSTs to 127.0.0.1 without a CORS preflight,
-    # and CORS alone only hides the response, it does not stop the side effect.
-    origin = request.headers.get("origin")
-    if origin and request.method.upper() in _MUTATING_METHODS:
-        origin_host = (urlparse(origin).hostname or "").lower()
-        if origin_host not in _LOOPBACK_CLIENTS:
-            return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
-    if (
-        token
-        and client_host not in _LOOPBACK_CLIENTS
-        and request.method.upper() in _MUTATING_METHODS
-        and request.headers.get("x-api-token") != token
-    ):
-        return JSONResponse({"detail": "invalid API token"}, status_code=401)
+    if token and client_host not in _LOOPBACK_CLIENTS and (is_api or mutating):
+        given = request.headers.get("x-api-token", "")
+        if not hmac.compare_digest(given.encode(), token.encode()):
+            return JSONResponse({"detail": "invalid API token"}, status_code=401)
     response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
     # The workspace HTML is generated from live hardware/API state; a cached
     # copy can show stale values after an update. Static JS keeps its own
     # versioned URLs, so only HTML needs to be revalidated every load.
     if response.headers.get("content-type", "").startswith("text/html"):
         response.headers["Cache-Control"] = "no-store"
+        # Generated artifacts already carry a stricter sandbox policy.
+        response.headers.setdefault("Content-Security-Policy", _PAGE_CSP)
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     return response
 
 
@@ -166,7 +185,7 @@ from lm_optimizer.api.component_routes import router as component_router
 app.include_router(component_router, prefix="/api")
 app.include_router(ws_router)
 # Static files
-app.mount("/static", StaticFiles(directory="lm_optimizer/ui/static"), name="static")
+app.mount("/static", StaticFiles(directory=str(package_dir() / "ui" / "static")), name="static")
 _FAVICON_SVG = (
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>"
     "<rect width='16' height='16' rx='3' fill='#111827'/>"
@@ -319,4 +338,3 @@ async def sandbox_file(job_id: str, side: str) -> dict[str, Any]:
     return Response(content=html, media_type="text/html", headers=_artifact_headers())
 
 
-# Import at end

@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException
 
+from lm_optimizer.paths import state_root
 from lm_optimizer.services.scheduler import post_action
 from lm_optimizer.storage.schedule_store import (
     load_jobs,
@@ -16,7 +17,7 @@ from lm_optimizer.storage.schedule_store import (
     save_state,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = state_root()
 JOBS_PATH = ROOT / "data" / "schedule.json"
 STATE_PATH = ROOT / "data" / "schedule_state.json"
 

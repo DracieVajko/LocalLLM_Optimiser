@@ -64,7 +64,7 @@ def test_empty_source_is_reported_as_nothing_to_validate():
 
 
 def test_missing_runtime_is_not_a_success(monkeypatch):
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(wv, "which", lambda name: None)
     result = wv.validate_javascript(["const a = 1;"])
     assert result.state == wv.JS_UNAVAILABLE
     assert not result.passed
@@ -123,7 +123,7 @@ def test_sandbox_js_check_fails_when_the_validator_is_unavailable(monkeypatch):
     """An unvalidated script must not pass the critical js_parses check."""
     from lm_optimizer.services import sandbox_lab
 
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(wv, "which", lambda name: None)
     task = sandbox_lab.SANDBOX_TASKS["company_website"]
     score, failing, critical = sandbox_lab.score_attempt(
         task, {"index.html": "<html><body><script>" + VALID_MODULE + "</script></body></html>"}
@@ -137,7 +137,7 @@ def test_sandbox_js_check_fails_when_the_validator_is_unavailable(monkeypatch):
 def test_sandbox_js_check_reports_the_syntax_error(monkeypatch):
     from lm_optimizer.services import sandbox_lab
 
-    monkeypatch.setattr(shutil, "which", lambda name: "node")
+    monkeypatch.setattr(wv, "which", lambda name: "node")
     task = sandbox_lab.SANDBOX_TASKS["company_website"]
     score, failing, critical = sandbox_lab.score_attempt(
         task, {"index.html": "<html><body><script>" + BROKEN_MODULE + "</script></body></html>"}
