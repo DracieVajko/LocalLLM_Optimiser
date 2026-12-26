@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.10.0]
+
+### Added - a program that needs no Python
+- Ready-to-use packages for Windows, Linux and macOS (`release.yml`): the window plus its own engine, with SHA-256 checksums. Every archive is unpacked and started without Python before it can be published.
+- The window opens at once and shows that the engine is starting. When it fails, it shows the reason, where the log is, and a "Try again" button.
+- Settings > Shortcuts & about > Check for updates: downloads the new version from GitHub, compares its checksum and swaps the program files. Results and settings stay.
+- The theme can follow the system.
+
+### Fixed
+- Refreshing no longer discards unsaved edits in Settings; only changed fields are saved, and a refused value is explained.
+- Saved profile, quality threshold, repetitions, unloading, time limit, port and hardware values were never used by the engine. Now they are; environment variables still win.
+- The engine only worked when it was started from the project folder.
+- Buttons in the desktop window that did nothing were removed.
+
+### Security
+- The Unsloth key is hidden while typing, never returned by the API and encrypted for the Windows account (DPAPI). On macOS and Linux the database is readable by its owner only.
+- The API accepts changes only from its own page (address *and* port), refuses cross-site reads and needs the token for every remote call.
+- Programs are never started from the current folder.
+- The engine no longer overwrites itself from an archive without a checksum. The program listens on this computer only, whatever was saved.
+
 ### Added - install, update and locate every component from Settings
 - **Settings -> Components** (Web UI and desktop) lists LLMOptimiser, Blender, Blender MCP, CAD, Sculta, the browser, LM Studio, Ollama, llama.cpp, uv and Node with version, location, and Install / Update buttons. The same actions exist as `components list|install|update|path`.
 - Nothing is contacted until "Check for updates" is pressed, and every install or update asks first. Commands are fixed argument lists for uv, npm, winget or Homebrew; where no supported installer exists the publisher's page is linked.

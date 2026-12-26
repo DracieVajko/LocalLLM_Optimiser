@@ -107,7 +107,8 @@ def _same_origin(origin: str, host_header: str) -> bool:
 #: else comes from this server only.
 _PAGE_CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; "
+    "img-src 'self' data: blob:; media-src 'self' blob:; "
+    "connect-src 'self' ws: wss: https://api.github.com; "
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 )
 

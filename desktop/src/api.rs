@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-pub const HOST: &str = "127.0.0.1";
+pub use crate::engine::HOST;
 
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()

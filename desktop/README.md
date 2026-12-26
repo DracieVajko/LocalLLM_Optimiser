@@ -3,7 +3,11 @@
 `desktop/` builds the native LLMOptimiser application. The whole workspace UI is
 implemented in Rust with egui — there is no WebView, no embedded browser and no
 "open Web UI" redirect. The Python engine is started as a local REST API server
-and the native window reads/writes it over loopback HTTP.
+and the native window reads/writes it over loopback HTTP. The window opens first;
+`src/engine.rs` then uses, in this order: a running engine of the same version, the
+packaged engine in `engine/` next to the program, the repository `.venv`, a Python
+on `PATH` that has the package. The engine log is `logs/engine.log` in the
+per-user folder below.
 
 ## What is in the window
 
@@ -59,7 +63,7 @@ loop.
 ## Requirements
 
 - Rust (the GNU Windows target works with MinGW-w64; Linux and macOS use the default toolchain).
-- The Python package installed and on `PATH` (`python`/`py` on Windows, `python3`/`python` elsewhere), or the repository `.venv` Python (preferred automatically).
+- An engine: the repository `.venv`, or a Python on `PATH` with the package installed. Release packages bring their own (see `packaging/`).
 - Linux native window packages: `libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libgl1-mesa-dev`.
 
 ## Where runtime files go
@@ -92,7 +96,8 @@ Linux / macOS:
 ```
 
 The CI `desktop` job builds all three platforms and attaches the binaries to
-the run as artifacts (this repository publishes no releases).
+the run as artifacts. Complete packages come from `.github/workflows/release.yml`;
+a tag `v<version>` publishes them.
 
 ## Run
 
@@ -103,7 +108,7 @@ $env:WEB_UI_PORT = "8090"; .\target\release\llm-optimiser-desktop.exe
 # Headless self-check: which server owns the port?
 .\target\release\llm-optimiser-desktop.exe --probe
 # port=8080 open=true ours=None   -> another program owns 8080, the app refuses it
-# port=8090 open=true ours=Some("{\"version\":\"1.9.0\"}")
+# port=8090 open=true ours=Some("1.10.0")
 ```
 
 ## Add it to the OS search / launcher

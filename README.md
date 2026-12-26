@@ -5,8 +5,52 @@
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![sponsor](https://img.shields.io/badge/sponsor-GitHub-ea4aaa?logo=github)](https://github.com/sponsors/DracieVajko)
 
-**Benchmark, optimize and stress-test local LLMs on your own hardware - then
-compare models on real sandbox tasks with evidence, not vibes.**
+**Finds the settings with which an AI model runs best on your own computer,
+and lets you compare models on real tasks.**
+
+![The overview page of LLMOptimiser](docs/media/screenshots/app-overview.png)
+
+## Download and use
+
+You do not need Python or any other tool to run LLMOptimiser. You do need a
+program that runs the models; [LM Studio](https://lmstudio.ai) is the one that is
+tested best.
+
+1. **Download** the package for your system from
+   **[Releases](https://github.com/DracieVajko/LocalLLM_Optimiser/releases/latest)**:
+
+   | System | File |
+   |---|---|
+   | Windows 10/11 | `llmoptimiser-windows-x86_64.zip` |
+   | Mac with Apple Silicon | `llmoptimiser-macos-aarch64.tar.gz` |
+   | Mac with Intel | `llmoptimiser-macos-x86_64.tar.gz` |
+   | Linux (Ubuntu 22.04 or newer) | `llmoptimiser-linux-x86_64.tar.gz`, on ARM `llmoptimiser-linux-aarch64.tar.gz` |
+
+2. **Unpack the whole archive** and keep its files together.
+3. **Start** `LLMOptimiser.exe` (Windows), `LLMOptimiser.app` (Mac) or
+   `./llmoptimiser` (Linux). The program is not signed with a paid certificate, so
+   the first start needs one extra step:
+   * Windows: *More info* > *Run anyway*.
+   * Mac: `xattr -dr com.apple.quarantine LLMOptimiser.app` in Terminal.
+4. In LM Studio, **download a model** and turn on the local server (Developer >
+   Start server). LLMOptimiser then shows the model on the **Models** page.
+5. Press **New run**, choose the model and a task. Searching for the best settings
+   is started from the browser page, whose address is in *Settings > Shortcuts &
+   about*, or from the [command line](#6-quick-start).
+
+**Start menu / application list:** run `Add to Start menu.cmd` (Windows) or
+`./install.sh` (Linux); on a Mac, move the app to Applications.
+**Update:** *Settings > Shortcuts & about > Check for updates*.
+**Remove:** delete the program folder. Your results are kept separately in
+`%LOCALAPPDATA%\LLMOptimiser` (Windows),
+`~/Library/Application Support/LLMOptimiser` (Mac) or
+`~/.local/share/llmoptimiser` (Linux); delete that folder too if you do not want
+them any more.
+
+The interface is in English. Everything stays on your computer; the program
+contacts the internet only when you check for updates or install a component.
+
+## What it does
 
 LLMOptimiser measures instead of guessing. It talks to your local
 inference server ([LM Studio](https://lmstudio.ai), Unsloth Desktop, Ollama,
@@ -46,7 +90,7 @@ Real `company_website` and `minecraft_world` captures from the committed
 artifacts - same prompt, same checks. More in
 [`docs/benchmarks/previews/`](docs/benchmarks/previews/README.md).
 
-Quick start:
+From source (needs Python 3.11+):
 
 ```bash
 git clone https://github.com/DracieVajko/LocalLLM_Optimiser.git
@@ -88,7 +132,7 @@ machine.
 
 | I want to... | Read |
 |---|---|
-| install and run the first command | [Prerequisites](#4-prerequisites) · [Installation](#5-installation) · [Quick start](#6-quick-start) |
+| install and run the first command | [Prerequisites](#4-prerequisites) · [Installation](#5-installation-from-source) · [Quick start](#6-quick-start) |
 | see what the tool can do | [Main capabilities](#2-main-capabilities) · [Sandbox tasks](#13-sandbox) |
 | use the browser UI | [Web UI](#14-web-ui) |
 | understand a score or a failure | [Reading the numbers](#16-reading-the-numbers) · [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md) |
@@ -143,8 +187,8 @@ verified there.
 |---|---|---|
 | Windows 10/11 + NVIDIA (CUDA) | **Verified live** | Live runs exist; no machine-specific numbers are part of the repository |
 | Windows + CPU only | Coded and unit-tested | No physical CPU-only run was recorded |
-| Linux | CI (Ubuntu runner) | Launchers exist (`start.sh`); no live LM Studio run recorded here |
-| macOS | CI (macOS runner) | Same as Linux; Apple Silicon memory is reported as unified memory |
+| Linux x64 / ARM64 | Tests in CI (x64); the package is started on a build server without Python | No live LM Studio run recorded here |
+| macOS Apple Silicon / Intel | Tests in CI (Intel); the packaged engine is started on both | No live LM Studio run and no check of the window on a real Mac recorded here |
 | AMD GPU | **Not verified** | No ROCm/Vulkan run was recorded; treat every number as unverified |
 | LM Studio (Developer server) | **Verified live** | The only fully supported inference backend |
 | Ollama | **Beta** | Client implemented against the documented API, mock-tested only - see [§8](#8-ollama-support-and-its-actual-status) |
@@ -156,7 +200,7 @@ machine-specific records.
 
 ## 4. Prerequisites
 
-* **Python 3.11+** (3.12 recommended).
+* **Python 3.11+** - only for running from source; the packages contain everything.
 * **LM Studio** with the Developer server enabled (default port `1234`).
 * A downloaded model in LM Studio (GGUF).
 * **Unsloth Desktop** (optional alternative backend): create a key in
@@ -173,7 +217,7 @@ machine-specific records.
 
 Everything else (SQLite, the web UI, the reports) ships with the repository.
 
-## 5. Installation
+## 5. Installation from source
 
 ```bash
 git clone https://github.com/DracieVajko/LocalLLM_Optimiser.git
@@ -201,8 +245,8 @@ uv run llmoptimiser status
 ```
 
 Optional launchers for Windows (`.bat`) and Linux/macOS (`.sh`) are in the
-repository root (`start.bat`, `start.sh`). A prebuilt Windows desktop shell is
-`llm-optimiser-desktop.exe` (source and build steps in [`desktop/`](desktop/)).
+repository root (`start.bat`, `start.sh`). The desktop window is
+built from [`desktop/`](desktop/); ready-made packages are in Releases.
 
 ### Add LLMOptimiser to the OS launcher and search
 

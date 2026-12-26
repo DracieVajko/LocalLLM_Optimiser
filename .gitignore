@@ -85,3 +85,6 @@ desktop/target/
 
 # Local agent notes and machine-specific comparison runs (never shipped)
 NIGHT_NOTES.md
+
+# Local build of the desktop window (packages come from the release workflow)
+/llm-optimiser-desktop.exe

@@ -1,10 +1,36 @@
 # Security Audit Report — LLMOptimiser
 
-- **Dátum auditu:** 2026-12-22 (doplnené 2026-12-23: ďalšie hardening commity)
+- **Dátum auditu:** 2026-12-22 (doplnené 2026-12-23 a 2026-12-26)
 - **Workspace:** `D:\AI\Projekty\LLMOptimiser`
 - **Branch:** `main` (revízia `3847300` + necommitnuté zmeny tohto auditu; `PUSH = no` → iba lokálne commity)
 - **Auditor:** automatizovaný agent (AppSec / DevSecOps)
 - **Predchádzajúci audit:** 2026-12-15 (`SECURITY_AUDIT_REPORT.md` pôvodná verzia, zachované zistenia sú nižšie aktualizované)
+
+## Doplnok 2026-12-26 (verzia 1.10.0)
+
+Tento oddiel je novší ako zvyšok správy. Kde sa líšia, platí tento.
+
+| Závažnosť | Zistenie | Stav |
+|---|---|---|
+| High | Aktualizátor v engine prepisoval program archívom bez kontrolného súčtu | Opravené: engine sám seba nemení. Aktualizuje okno, len z GitHub Releases tohto projektu, cez HTTPS a po overení SHA-256; archív s odkazmi alebo cestou mimo priečinka sa odmietne. |
+| Medium | Zmeny cez API prijímali každý `Origin` z tohto počítača bez ohľadu na port, CORS natrvalo dôveroval portu 8080 | Opravené: adresa aj port musia sedieť, rovnako pri WebSockete; CORS je preč. |
+| Medium | V režime vzdialeného prístupu sa token nežiadal pri čítaní | Opravené: token treba na každé volanie API, porovnáva sa v konštantnom čase. |
+| Medium | Kľúč Unsloth bol v databáze ako obyčajný text a v okne viditeľný pri písaní | Opravené: vo Windows šifrovaný cez DPAPI, API ho nikdy nevráti, pole je skryté. Na macOS a Linuxe je databáza čitateľná len pre vlastníka (0600), kľúč v nej ostáva nezašifrovaný. |
+| Medium | Windows hľadal pomocné programy (`git`, `nvidia-smi`, `taskkill`, Python) aj v aktuálnom priečinku | Opravené: používajú sa len absolútne cesty z `PATH`. |
+| Low | Nastavenia prijímali neplatné hodnoty, aj inú adresu než tento počítač | Opravené: rozsahy, len `http`/`https`, bez hesla v adrese, počúva sa len lokálne. |
+| Low | Uloženie výstupu modelu mohlo prepísať existujúci súbor | Opravené: vytvorí sa nový názov. |
+| Low | Stránka nemala CSP | Opravené, ale `script-src` ostáva `'unsafe-inline'`, lebo stránka je jeden veľký vložený skript. |
+
+**Ostáva:** súbory na stiahnutie nie sú podpísané plateným certifikátom, preto
+Windows a macOS pri prvom spustení varujú. Kontrolný súčet leží vedľa archívu na
+GitHube, takže chráni pred poškodeným súborom, nie pred ukradnutým účtom GitHub.
+Vygenerovaný kód sa spúšťa ako samostatný proces s časovým limitom a čistým
+prostredím, nie v skutočnom sandboxe: s právami prihláseného používateľa.
+Program bežiaci pod rovnakým používateľom vie čítať všetko, čo LLMOptimiser.
+
+**Kontroly:** gitleaks (celá história) 0, osv-scanner (`uv.lock`, `Cargo.lock`) 0,
+trivy 0, semgrep `p/python` 3 nálezy: známy `shell=True` so zoznamom povolených
+príkazov a dvakrát spustenie balíka v testovacom skripte `packaging/smoke_test.py`.
 
 ## A. Executive summary
 

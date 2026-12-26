@@ -18,14 +18,14 @@ jobs:
         os: [ubuntu-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20"
+          node-version: "24"
       - name: Lock file is current
         run: uv lock --check
       - name: Install
@@ -138,7 +138,8 @@ jobs:
         run: python -m ruff check lm_optimizer tests --select F821
       - name: Tests
         # Full suite: both test roots (lm_optimizer/tests and tests/).
-        run: python -m pytest -q
+        # One worker per processor; a test file stays together in one worker.
+        run: python -m pytest -q -n auto --dist loadfile --durations=10
       - name: UI syntax check
         run: |
           python -c "import glob, subprocess; [subprocess.check_call(['node', '--check', f]) for f in glob.glob('lm_optimizer/ui/static/js/*.js')]"
@@ -161,7 +162,7 @@ jobs:
             --rule 'no-undef:error' "$RUNNER_TEMP/workspace_inline.js"
 
   # The desktop front-end is Rust and must build on every OS we claim to
-  # support. The binaries are attached to the run as artifacts (no releases).
+  # support. Ready-to-use packages come from release.yml.
   desktop:
     strategy:
       fail-fast: false
@@ -171,7 +172,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
@@ -183,7 +184,9 @@ jobs:
             libxi-dev libgl1-mesa-dev
       - name: Build native front-end
         working-directory: desktop
-        run: cargo build --release
+        run: |
+          cargo test --locked
+          cargo build --locked --release
       - name: Package binary
         shell: bash
         run: |
@@ -194,7 +197,7 @@ jobs:
             cp desktop/target/release/llm-optimiser-desktop dist/
           fi
           ls -la dist
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: llm-optimiser-desktop-${{ matrix.os }}
           path: dist/*

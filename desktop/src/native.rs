@@ -12,7 +12,6 @@
 //! native window and the optional browser UI stay visually identical.
 
 use std::collections::{HashMap, HashSet};
-use std::process::Child;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -22,6 +21,8 @@ use eframe::egui::{self, Align, Align2, Color32, FontFamily, FontId, Layout, Pos
 use serde_json::{json, Value};
 
 use crate::api::{self, HOST};
+use crate::engine::{self, SharedChild};
+use crate::update::{self, InstallKind, Release};
 
 /// Display family (Georgia / Palatino on Windows, system serif elsewhere).
 fn serif_family() -> FontFamily {
@@ -515,7 +516,7 @@ fn model_short(id: &str) -> String {
     truncate(id, 26)
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 struct SettingsForm {
     lm_studio_url: String,
     prism_url: String,
@@ -524,7 +525,6 @@ struct SettingsForm {
     unsloth_url: String,
     unsloth_api_key: String,
     provider_override: String,
-    web_host: String,
     web_port: String,
     default_profile: String,
     default_quality_threshold: String,
@@ -565,7 +565,6 @@ impl SettingsForm {
             unsloth_url: s("unsloth_url"),
             unsloth_api_key: String::new(),
             provider_override: s("provider_override"),
-            web_host: s("web_host"),
             web_port: num("web_port"),
             default_profile: {
                 let profile = s("default_profile");
@@ -645,18 +644,39 @@ struct RunRow {
     raw: Value,
 }
 
+/// What the window knows about its engine.
+enum EngineState {
+    Starting(Instant),
+    Ready,
+    Failed(String),
+}
+
+enum UpdateState {
+    Idle,
+    Checking,
+    Current,
+    Available(Box<Release>),
+    Installing,
+    Installed,
+    Failed(String),
+}
+
 pub struct NativeApp {
     agent: ureq::Agent,
     tx: Sender<WorkerMsg>,
     rx: Receiver<WorkerMsg>,
     port: Option<u16>,
-    child: Option<Child>,
+    child: SharedChild,
+    engine: EngineState,
+    exe: Option<std::path::PathBuf>,
     view: View,
     last_view: View,
     view_started: Instant,
+    /// None follows the system.
+    theme: Option<bool>,
     dark: bool,
     ui_scale: f32,
-    saved_dark: bool,
+    saved_theme: Option<bool>,
     saved_scale: f32,
     version: String,
     refreshing: bool,
@@ -676,6 +696,9 @@ pub struct NativeApp {
     loaded: Value,
     settings: Value,
     form: SettingsForm,
+    /// The values as saved in the engine. A difference means unsaved edits.
+    saved_form: SettingsForm,
+    settings_error: String,
     prism: Value,
     prism_outputs: Vec<Value>,
     prism_results: HashMap<String, Value>,
@@ -685,7 +708,7 @@ pub struct NativeApp {
     schedule_quiet: Value,
     ladder: Vec<Value>,
     tasks: Vec<Value>,
-    update_result: Option<Value>,
+    update: UpdateState,
     components: Value,
     components_busy: bool,
     component_paths: std::collections::HashMap<String, String>,
@@ -731,10 +754,16 @@ struct RefreshData {
 }
 
 enum WorkerMsg {
+    Engine(Result<u16, String>),
+    SettingsSaved {
+        sent: Box<SettingsForm>,
+        result: Result<Value, String>,
+    },
+    UpdateChecked(Result<Release, String>),
+    UpdateInstalled(Result<(), String>),
     Refresh(Box<RefreshData>),
     ProbeDone {
         target: String,
-        payload: Option<Value>,
         status: Value,
         models: Value,
         loaded: Value,
@@ -815,40 +844,80 @@ fn fetch_all(port: u16) -> RefreshData {
 }
 
 fn ui_prefs_path() -> std::path::PathBuf {
-    crate::data_home().join("ui_state.json")
+    engine::data_home().join("ui_state.json")
 }
 
-fn load_ui_prefs() -> (f32, bool) {
+/// Interface scale and theme (None = like the system).
+fn load_ui_prefs() -> (f32, Option<bool>) {
     let raw = std::fs::read_to_string(ui_prefs_path()).unwrap_or_default();
-    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-        return (1.0, false);
-    };
+    let value: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
     let scale = value
         .get("scale")
         .and_then(Value::as_f64)
         .map(|v| v as f32)
         .filter(|v| (0.6..=2.5).contains(v))
         .unwrap_or(1.0);
-    let dark = value.get("dark").and_then(Value::as_bool).unwrap_or(false);
-    (scale, dark)
+    (scale, value.get("dark").and_then(Value::as_bool))
+}
+
+/// The time `days` ago as an ISO text, comparable with the times of the runs.
+fn iso_day(days: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() as i64);
+    iso_time(now - days * 86_400)
+}
+
+fn iso_time(seconds: i64) -> String {
+    // Civil date from a day count (Howard Hinnant's algorithm).
+    let (days, rest) = (seconds.div_euclid(86_400) + 719_468, seconds.rem_euclid(86_400));
+    let era = days.div_euclid(146_097);
+    let doe = days.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", rest / 3_600, rest / 60 % 60, rest % 60)
+}
+
+/// Server errors as one readable sentence (FastAPI returns a list for 422).
+fn refusal(value: &Value) -> Option<String> {
+    let detail = value.get("detail")?;
+    if let Some(text) = detail.as_str() {
+        return Some(text.to_string());
+    }
+    let parts: Vec<String> = detail
+        .as_array()?
+        .iter()
+        .map(|item| {
+            let name = item.get("loc").and_then(Value::as_array).and_then(|loc| loc.last()).and_then(Value::as_str);
+            format!("{}: {}", name.unwrap_or("value").replace('_', " "), jstr(item, "msg"))
+        })
+        .collect();
+    Some(parts.join("; "))
 }
 
 impl NativeApp {
-    pub fn new(port: Option<u16>, child: Option<Child>) -> Self {
+    pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
-        let (ui_scale, dark) = load_ui_prefs();
-        let mut app = Self {
+        let (ui_scale, theme) = load_ui_prefs();
+        Self {
             agent: api::agent(),
             tx,
             rx,
-            port,
-            child,
+            port: None,
+            child: SharedChild::default(),
+            engine: EngineState::Starting(Instant::now()),
+            exe: std::env::current_exe().ok(),
             view: View::Overview,
             last_view: View::Overview,
             view_started: Instant::now(),
-            dark,
+            theme,
+            dark: theme.unwrap_or(false),
             ui_scale,
-            saved_dark: dark,
+            saved_theme: theme,
             saved_scale: ui_scale,
             version: String::new(),
             refreshing: false,
@@ -868,6 +937,8 @@ impl NativeApp {
             loaded: Value::Null,
             settings: Value::Null,
             form: SettingsForm::default(),
+            saved_form: SettingsForm::default(),
+            settings_error: String::new(),
             prism: Value::Null,
             prism_outputs: Vec::new(),
             prism_results: HashMap::new(),
@@ -877,7 +948,7 @@ impl NativeApp {
             schedule_quiet: Value::Null,
             ladder: Vec::new(),
             tasks: Vec::new(),
-            update_result: None,
+            update: UpdateState::Idle,
             components: Value::Null,
             components_busy: false,
             component_paths: std::collections::HashMap::new(),
@@ -901,21 +972,67 @@ impl NativeApp {
             new_run_reasoning: "off".into(),
             new_run_message: String::new(),
             expanded_models: HashSet::new(),
-        };
-        app.refresh();
-        app
+        }
+    }
+
+    /// Start (or retry) the engine without blocking the window.
+    fn start_engine(&mut self) {
+        self.engine = EngineState::Starting(Instant::now());
+        self.port = None;
+        let tx = self.tx.clone();
+        let child = self.child.clone();
+        thread::spawn(move || {
+            let _ = tx.send(WorkerMsg::Engine(engine::launch(&child)));
+        });
+    }
+
+    fn engine_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        ui.add_space((ui.available_height() * 0.28).max(24.0));
+        ui.vertical_centered(|ui| match &self.engine {
+            EngineState::Failed(reason) => {
+                let reason = reason.clone();
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                paint_icon(ui.painter(), rect, Icon::Alert, pal.error, 2.0);
+                ui.add_space(8.0);
+                ui.label(display_text("The engine did not start", 26.0).color(pal.text));
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(&reason).size(14.0).color(pal.text));
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(format!("Details: {}", engine::log_path().display())).size(13.0).color(pal.muted));
+                ui.add_space(14.0);
+                if primary_button(ui, pal, None, "Try again") {
+                    self.start_engine();
+                }
+            }
+            EngineState::Starting(since) => {
+                let waited = since.elapsed();
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                paint_spinner(ui.painter(), rect.center(), 15.0, pal.accent, ui.input(|i| i.time) as f32);
+                ui.add_space(8.0);
+                ui.label(display_text("Starting the engine…", 26.0).color(pal.text));
+                ui.add_space(6.0);
+                let hint = if waited.as_secs() < 10 {
+                    "This usually takes a few seconds."
+                } else {
+                    "The first start takes longer while the system checks the new files."
+                };
+                ui.label(egui::RichText::new(hint).size(14.0).color(pal.muted));
+                ui.ctx().request_repaint_after(Duration::from_millis(33));
+            }
+            EngineState::Ready => {}
+        });
     }
 
     fn save_ui_prefs(&mut self) {
-        if self.dark == self.saved_dark && (self.ui_scale - self.saved_scale).abs() < 0.001 {
+        if self.theme == self.saved_theme && (self.ui_scale - self.saved_scale).abs() < 0.001 {
             return;
         }
-        let payload = json!({ "scale": self.ui_scale, "dark": self.dark });
+        let payload = json!({ "scale": self.ui_scale, "dark": self.theme });
         if let Some(parent) = ui_prefs_path().parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         let _ = std::fs::write(ui_prefs_path(), payload.to_string());
-        self.saved_dark = self.dark;
+        self.saved_theme = self.theme;
         self.saved_scale = self.ui_scale;
     }
 
@@ -923,17 +1040,8 @@ impl NativeApp {
         self.toast = Some((message.into(), Instant::now()));
     }
 
-    fn fetch(&mut self, path: &str) -> Value {
-        let Some(port) = self.port else { return Value::Null };
-        match api::get_json(&self.agent, port, path) {
-            Ok(value) => value,
-            Err(error) => {
-                if self.errors.len() < 6 {
-                    self.errors.push(format!("{path}: {error}"));
-                }
-                Value::Null
-            }
-        }
+    fn unsaved(&self) -> bool {
+        self.form != self.saved_form
     }
 
     fn apply_refresh(&mut self, data: RefreshData) {
@@ -950,7 +1058,12 @@ impl NativeApp {
         self.loaded = data.loaded;
         if data.settings.is_object() {
             self.settings = data.settings;
-            self.form = SettingsForm::from_value(&self.settings);
+            let fresh = SettingsForm::from_value(&self.settings);
+            // A refresh must never throw away what the user is typing.
+            if !self.unsaved() {
+                self.form = fresh.clone();
+            }
+            self.saved_form = fresh;
         }
         self.prism = data.prism;
         self.prism_outputs = data.prism_outputs;
@@ -978,7 +1091,6 @@ impl NativeApp {
     /// stays responsive even while an endpoint probe is slow.
     fn refresh(&mut self) {
         let Some(port) = self.port else {
-            self.errors = vec!["No server: no free port in 8080-8099.".into()];
             return;
         };
         if self.refreshing {
@@ -1017,7 +1129,6 @@ impl NativeApp {
             let toast = format!("Refreshed {}", provider_label(&toast_name));
             let _ = tx.send(WorkerMsg::ProbeDone {
                 target,
-                payload: None,
                 status,
                 models,
                 loaded,
@@ -1034,11 +1145,12 @@ impl NativeApp {
             return;
         }
         self.form.provider_override = target.to_string();
+        self.saved_form.provider_override = target.to_string();
         self.probe_pending = Some(target.to_string());
         self.probe_started = Some(Instant::now());
         self.info = format!("Switching probe target to {}…", provider_label(target));
         self.errors.clear();
-        let payload = self.form_payload();
+        let payload = json!({ "provider_override": target });
         let target = target.to_string();
         let tx = self.tx.clone();
         thread::spawn(move || {
@@ -1046,13 +1158,12 @@ impl NativeApp {
             let mut errors = Vec::new();
             let error = api::send_json(&agent, port, "PUT", "/api/settings", Some(&payload))
                 .err()
-                .map(|e| format!("/api/settings: {e}"));
+                .map(|e| format!("The connection could not be changed: {e}"));
             let status = get_or_err(&agent, port, "/api/status", &mut errors);
             let models = get_or_err(&agent, port, "/api/models", &mut errors);
             let loaded = get_or_err(&agent, port, "/api/lab/loaded-models", &mut errors);
             let _ = tx.send(WorkerMsg::ProbeDone {
                 target: target.clone(),
-                payload: Some(payload),
                 status,
                 models,
                 loaded,
@@ -1062,105 +1173,242 @@ impl NativeApp {
         });
     }
 
-    fn form_payload(&self) -> Value {
-        let mut payload = self
-            .settings
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
-        let mut put_str = |key: &str, value: &str| {
-            payload.insert(key.to_string(), Value::String(value.to_string()));
-        };
-        put_str("lm_studio_url", &self.form.lm_studio_url);
-        put_str("prism_url", &self.form.prism_url);
-        put_str("ollama_url", &self.form.ollama_url);
-        put_str("llamacpp_url", &self.form.llamacpp_url);
-        put_str("unsloth_url", &self.form.unsloth_url);
-        if !self.form.unsloth_api_key.is_empty() {
-            put_str("unsloth_api_key", &self.form.unsloth_api_key);
-        }
-        put_str("provider_override", &self.form.provider_override);
-        put_str("web_host", &self.form.web_host);
-        put_str("default_profile", &self.form.default_profile);
-        put_str("vision_model", &self.form.vision_model);
-        put_str("gpu_name", &self.form.gpu_name);
-        let num = |key: &str, raw: &str| -> Option<(String, Value)> {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return None;
-            }
-            trimmed
-                .parse::<f64>()
-                .ok()
-                .map(|v| (key.to_string(), serde_json::Number::from_f64(v).map(Value::Number).unwrap_or(Value::Null)))
-        };
-        for (key, raw) in [
-            ("web_port", &self.form.web_port),
-            ("default_quality_threshold", &self.form.default_quality_threshold),
-            ("default_benchmark_repetitions", &self.form.default_benchmark_repetitions),
-            ("default_validation_repetitions", &self.form.default_validation_repetitions),
-            ("ram_watchdog_threshold_pct", &self.form.ram_watchdog_threshold_pct),
-            ("min_speed_tok_s", &self.form.min_speed_tok_s),
-            ("sandbox_max_output_tokens", &self.form.sandbox_max_output_tokens),
-            ("timeout_seconds", &self.form.timeout_seconds),
-            ("gpu_vram_gb", &self.form.gpu_vram_gb),
-            ("system_ram_gb", &self.form.system_ram_gb),
+    /// The changed fields, or what is wrong with them. Only these are sent, so
+    /// saving never overwrites a value changed elsewhere in the meantime.
+    fn changed_settings(&self) -> Result<Value, String> {
+        let (form, saved) = (&self.form, &self.saved_form);
+        let mut changes = serde_json::Map::new();
+        for (key, now, before) in [
+            ("lm_studio_url", &form.lm_studio_url, &saved.lm_studio_url),
+            ("prism_url", &form.prism_url, &saved.prism_url),
+            ("ollama_url", &form.ollama_url, &saved.ollama_url),
+            ("llamacpp_url", &form.llamacpp_url, &saved.llamacpp_url),
+            ("unsloth_url", &form.unsloth_url, &saved.unsloth_url),
+            ("unsloth_api_key", &form.unsloth_api_key, &saved.unsloth_api_key),
+            ("provider_override", &form.provider_override, &saved.provider_override),
+            ("default_profile", &form.default_profile, &saved.default_profile),
+            ("vision_model", &form.vision_model, &saved.vision_model),
+            ("gpu_name", &form.gpu_name, &saved.gpu_name),
         ] {
-            if let Some((name, value)) = num(key, raw) {
-                payload.insert(name, value);
+            if now != before {
+                changes.insert(key.into(), Value::String(now.trim().to_string()));
             }
         }
-        payload.insert(
-            "auto_unload_after_tests".into(),
-            Value::Bool(self.form.auto_unload_after_tests),
-        );
-        payload.insert(
-            "ram_watchdog_enabled".into(),
-            Value::Bool(self.form.ram_watchdog_enabled),
-        );
-        Value::Object(payload)
+        // (key, label, new text, saved text, whole number, may be empty)
+        for (key, label, now, before, whole, optional) in [
+            ("web_port", "Port", &form.web_port, &saved.web_port, true, false),
+            ("default_quality_threshold", "Quality threshold", &form.default_quality_threshold, &saved.default_quality_threshold, false, false),
+            ("default_benchmark_repetitions", "Benchmark repetitions", &form.default_benchmark_repetitions, &saved.default_benchmark_repetitions, true, false),
+            ("default_validation_repetitions", "Validation repetitions", &form.default_validation_repetitions, &saved.default_validation_repetitions, true, false),
+            ("ram_watchdog_threshold_pct", "Memory limit", &form.ram_watchdog_threshold_pct, &saved.ram_watchdog_threshold_pct, false, false),
+            ("min_speed_tok_s", "Minimum speed", &form.min_speed_tok_s, &saved.min_speed_tok_s, false, false),
+            ("sandbox_max_output_tokens", "Output limit", &form.sandbox_max_output_tokens, &saved.sandbox_max_output_tokens, true, false),
+            ("timeout_seconds", "Time limit", &form.timeout_seconds, &saved.timeout_seconds, true, false),
+            ("gpu_vram_gb", "Graphics memory", &form.gpu_vram_gb, &saved.gpu_vram_gb, false, true),
+            ("system_ram_gb", "System memory", &form.system_ram_gb, &saved.system_ram_gb, false, true),
+        ] {
+            if now == before {
+                continue;
+            }
+            let text = now.trim().replace(',', ".");
+            let value = if text.is_empty() && optional {
+                Value::Null
+            } else if whole {
+                json!(text.parse::<i64>().map_err(|_| format!("{label}: enter a whole number."))?)
+            } else {
+                let number = text.parse::<f64>().ok().filter(|n| n.is_finite());
+                json!(number.ok_or_else(|| format!("{label}: enter a number."))?)
+            };
+            changes.insert(key.into(), value);
+        }
+        for (key, now, before) in [
+            ("auto_unload_after_tests", form.auto_unload_after_tests, saved.auto_unload_after_tests),
+            ("ram_watchdog_enabled", form.ram_watchdog_enabled, saved.ram_watchdog_enabled),
+        ] {
+            if now != before {
+                changes.insert(key.into(), Value::Bool(now));
+            }
+        }
+        Ok(Value::Object(changes))
     }
 
     fn save_settings(&mut self) {
+        match self.changed_settings() {
+            Ok(changes) => self.send_settings(changes, self.form.clone()),
+            Err(problem) => self.settings_error = problem,
+        }
+    }
+
+    /// `sent` is the form that counts as saved when the engine accepts it.
+    fn send_settings(&mut self, changes: Value, sent: SettingsForm) {
         let Some(port) = self.port else { return };
         if self.settings_saving {
             return;
         }
-        let payload = self.form_payload();
+        self.settings_error.clear();
         self.settings_saving = true;
+        let sent = Box::new(sent);
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let agent = api::agent();
-            let mut errors = Vec::new();
-            let error = api::send_json(&agent, port, "PUT", "/api/settings", Some(&payload))
-                .err()
-                .map(|e| format!("/api/settings: {e}"));
-            let status = get_or_err(&agent, port, "/api/status", &mut errors);
-            let models = get_or_err(&agent, port, "/api/models", &mut errors);
-            let loaded = get_or_err(&agent, port, "/api/lab/loaded-models", &mut errors);
-            let target = payload
-                .get("provider_override")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let _ = tx.send(WorkerMsg::ProbeDone {
-                target,
-                payload: Some(payload),
-                status,
-                models,
-                loaded,
-                error,
-                toast: "Settings saved".into(),
-            });
+            let result = api::send_json(&api::component_agent(), port, "PUT", "/api/settings", Some(&changes))
+                .and_then(|value| refusal(&value).map_or(Ok(value), Err));
+            let _ = tx.send(WorkerMsg::SettingsSaved { sent, result });
+        });
+    }
+
+    fn settings_saved(&mut self, sent: SettingsForm, result: Result<Value, String>) {
+        self.settings_saving = false;
+        if let Err(problem) = result {
+            self.settings_error = problem;
+            return;
+        }
+        // Edits made while saving stay unsaved; the key is never kept here.
+        self.saved_form = sent.clone();
+        self.saved_form.unsloth_api_key.clear();
+        if self.form.unsloth_api_key == sent.unsloth_api_key {
+            self.form.unsloth_api_key.clear();
+        }
+        self.push_toast("Settings saved");
+        self.refresh();
+    }
+
+    fn save_bar(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        let unsaved = self.unsaved();
+        ui.horizontal(|ui| {
+            let label = if self.settings_saving { "Saving…" } else { "Save settings" };
+            if ui.add_enabled(unsaved && !self.settings_saving, egui::Button::new(label)).clicked() {
+                self.save_settings();
+            }
+            if ui.add_enabled(unsaved && !self.settings_saving, egui::Button::new("Discard changes")).clicked() {
+                self.form = self.saved_form.clone();
+                self.settings_error.clear();
+            }
+            if !self.settings_error.is_empty() {
+                ui.label(egui::RichText::new(&self.settings_error).size(13.0).color(pal.error));
+            } else if unsaved {
+                ui.label(egui::RichText::new("You have unsaved changes.").size(13.0).color(pal.muted));
+            }
+        });
+        ui.add_space(8.0);
+    }
+
+    fn check_update(&mut self) {
+        self.update = UpdateState::Checking;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(WorkerMsg::UpdateChecked(update::check()));
+        });
+    }
+
+    fn install_update(&mut self, release: Release) {
+        let Some(root) = update::install_root() else { return };
+        self.update = UpdateState::Installing;
+        let tx = self.tx.clone();
+        let child = self.child.clone();
+        thread::spawn(move || {
+            let result = if update::install_kind(&root) == InstallKind::Git {
+                update::git_pull(&root).map(|_| ())
+            } else {
+                update::install(&release, &root, || engine::stop(&child))
+            };
+            let _ = tx.send(WorkerMsg::UpdateInstalled(result));
+        });
+    }
+
+    fn restart(&mut self, ctx: &egui::Context) {
+        engine::stop(&self.child);
+        let started = self.exe.as_ref().is_some_and(|exe| engine::quiet(exe).spawn().is_ok());
+        if started {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else {
+            self.push_toast("Close the window and open LLMOptimiser again.");
+        }
+    }
+
+    fn update_panel(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        panel(ui, pal, "Program update", "Updates come from the project's page on GitHub", |ui| {
+            about_row(ui, pal, "Installed version", env!("CARGO_PKG_VERSION"));
+            ui.add_space(4.0);
+            let kind = update::install_root().map_or(InstallKind::Other, |root| update::install_kind(&root));
+            let text = |text: &str, color| egui::RichText::new(text.to_string()).size(13.0).color(color);
+            match &self.update {
+                UpdateState::Checking => {
+                    ui.label(text("Checking…", pal.muted));
+                }
+                UpdateState::Installing => {
+                    ui.label(text("Downloading and installing. Keep the window open…", pal.muted));
+                }
+                UpdateState::Installed => {
+                    ui.label(text("The update is installed.", pal.success));
+                    if ui.button("Restart now").clicked() {
+                        let ctx = ui.ctx().clone();
+                        self.restart(&ctx);
+                    }
+                    return;
+                }
+                UpdateState::Current => {
+                    ui.label(text("You have the newest version.", pal.success));
+                }
+                UpdateState::Failed(reason) => {
+                    ui.label(text(reason, pal.error));
+                }
+                UpdateState::Available(release) => {
+                    let release = release.clone();
+                    ui.label(text(&format!("Version {} is available.", release.version), pal.text).strong());
+                    if !release.notes.trim().is_empty() {
+                        ui.label(text(&truncate(release.notes.trim(), 600), pal.muted));
+                    }
+                    ui.hyperlink_to("What is new", &release.page);
+                    if kind == InstallKind::Other {
+                        ui.label(text("Download the new package from that page and unpack it over this folder.", pal.muted));
+                    } else {
+                        ui.label(text("Installing stops the engine and any measurement that is running.", pal.muted));
+                        if ui.button("Install update").clicked() {
+                            self.install_update(*release);
+                        }
+                    }
+                }
+                UpdateState::Idle => {}
+            }
+            let busy = matches!(self.update, UpdateState::Checking | UpdateState::Installing);
+            if ui.add_enabled(!busy, egui::Button::new("Check for updates")).clicked() {
+                self.check_update();
+            }
         });
     }
 
     fn handle_worker(&mut self, message: WorkerMsg) {
         match message {
             WorkerMsg::Refresh(data) => self.apply_refresh(*data),
+            WorkerMsg::Engine(Ok(port)) => {
+                self.port = Some(port);
+                self.engine = EngineState::Ready;
+                self.refresh();
+            }
+            WorkerMsg::Engine(Err(reason)) => self.engine = EngineState::Failed(reason),
+            WorkerMsg::SettingsSaved { sent, result } => self.settings_saved(*sent, result),
+            WorkerMsg::UpdateChecked(result) => {
+                self.update = match result {
+                    Ok(release) if update::is_newer(&release.version, env!("CARGO_PKG_VERSION")) => {
+                        UpdateState::Available(Box::new(release))
+                    }
+                    Ok(_) => UpdateState::Current,
+                    Err(reason) => UpdateState::Failed(reason),
+                }
+            }
+            WorkerMsg::UpdateInstalled(result) => {
+                self.update = match result {
+                    Ok(()) => UpdateState::Installed,
+                    Err(reason) => UpdateState::Failed(reason),
+                };
+                // The update stopped the engine; bring it back when it failed.
+                let gone = self.child.lock().is_ok_and(|child| child.is_none());
+                if matches!(self.update, UpdateState::Failed(_)) && gone {
+                    self.start_engine();
+                }
+            }
             WorkerMsg::ProbeDone {
                 target,
-                payload,
                 status,
                 models,
                 loaded,
@@ -1169,11 +1417,6 @@ impl NativeApp {
             } => {
                 self.probe_pending = None;
                 self.probe_refreshing = false;
-                self.settings_saving = false;
-                if let Some(payload) = payload {
-                    self.settings = payload;
-                    self.form.unsloth_api_key.clear();
-                }
                 if status.is_object() {
                     self.status = status;
                 }
@@ -1344,10 +1587,19 @@ impl NativeApp {
 
     fn filtered_rows(&self) -> Vec<RunRow> {
         let query = self.search.trim().to_ascii_lowercase();
+        let oldest = match self.range_filter.as_str() {
+            "24h" => Some(iso_day(1)),
+            "7d" => Some(iso_day(7)),
+            "30d" => Some(iso_day(30)),
+            _ => None,
+        };
         let mut rows: Vec<RunRow> = self
             .all_runs()
             .into_iter()
             .filter(|row| {
+                if oldest.as_ref().is_some_and(|day| row.created_at < *day) {
+                    return false;
+                }
                 if self.model_filter != "all" && row.model_id != self.model_filter {
                     return false;
                 }
@@ -1405,7 +1657,7 @@ impl NativeApp {
                 ui.label(display_text("LLMOptimiser", 19.0).strong().color(Color32::from_rgb(0xf4, 0xf4, 0xf0)));
                 ui.label(
                     egui::RichText::new("LOCAL MODEL WORKBENCH")
-                        .size(10.0)
+                        .size(13.0)
                         .color(pal.sidebar_muted),
                 );
             });
@@ -1432,7 +1684,7 @@ impl NativeApp {
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new(section)
-                                .size(10.0)
+                                .size(13.0)
                                 .strong()
                                 .color(pal.sidebar_muted),
                         );
@@ -1462,7 +1714,7 @@ impl NativeApp {
         ui.separator();
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("PROBE ENDPOINT").size(11.5).strong().color(pal.sidebar_muted));
+            ui.label(egui::RichText::new("PROBE ENDPOINT").size(13.0).strong().color(pal.sidebar_muted));
             let busy = self.probe_pending.is_some() || self.probe_refreshing;
             if busy {
                 let elapsed = self
@@ -1503,11 +1755,6 @@ impl NativeApp {
         if sidebar_settings_button(ui, pal, self.view == View::Settings) {
             open_settings = true;
         }
-        ui.label(
-            egui::RichText::new("Status comes from /api/status for the selected endpoint and /api/prism/tests for images. No simulated results.")
-                .size(11.5)
-                .color(pal.sidebar_muted),
-        );
         if open_settings {
             self.view = View::Settings;
             self.model_detail = None;
@@ -1541,12 +1788,12 @@ impl NativeApp {
                 }
                 let theme_icon = if self.dark { Icon::Sun } else { Icon::Moon };
                 if icon_button(ui, pal, theme_icon, "Toggle light / dark theme") {
-                    self.dark = !self.dark;
+                    self.theme = Some(!self.dark);
                 }
                 if icon_button(ui, pal, Icon::Refresh, "Refresh all data") {
                     self.refresh();
                 }
-                egui::ComboBox::from_id_salt("ui-scale-quick")
+                let picker = egui::ComboBox::from_id_salt("ui-scale-quick")
                     .width(68.0)
                     .selected_text(egui::RichText::new(format!("{:.0}%", self.ui_scale * 100.0)).size(13.0))
                     .show_ui(ui, |ui| {
@@ -1561,7 +1808,8 @@ impl NativeApp {
                                 self.ui_scale = preset;
                             }
                         }
-                    });
+                    }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Interface size"));
                 ui.add_space(2.0);
                 egui::Frame::NONE
                     .fill(pal.card)
@@ -1603,10 +1851,10 @@ impl NativeApp {
     // Pages
     // ------------------------------------------------------------------
 
-    fn page_header(&mut self, ui: &mut egui::Ui, pal: &Palette, subtitle: &str, right: Option<&str>) {
+    fn page_header(&mut self, ui: &mut egui::Ui, pal: &Palette, subtitle: &str) {
         ui.label(
             egui::RichText::new(self.view.eyebrow())
-                .size(11.0)
+                .size(13.0)
                 .strong()
                 .color(pal.accent),
         );
@@ -1617,17 +1865,6 @@ impl NativeApp {
                     .strong()
                     .color(pal.text),
             );
-            if let Some(action) = right {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let button = egui::Button::new(egui::RichText::new(action).size(12.5).color(pal.text))
-                        .fill(pal.card)
-                        .stroke(Stroke::new(1.0, pal.border))
-                        .corner_radius(egui::CornerRadius::same(7));
-                    if ui.add(button).clicked() {
-                        self.info = "Use the local API/CLI for this export; browser downloads are disabled in the native app.".into();
-                    }
-                });
-            }
         });
         ui.label(egui::RichText::new(subtitle).size(13.0).color(pal.muted));
         ui.add_space(10.0);
@@ -1637,8 +1874,7 @@ impl NativeApp {
         self.page_header(
             ui,
             pal,
-            "Decode and prefill are shown separately — they are different measurements on different parts of the request.",
-            Some("Metrics note"),
+            "Decode and prefill are shown separately — they are different measurements on different parts of the request."
         );
         notice(ui, pal, "Metric note: prefill = prompt processing tokens/s; decode = generated tokens/s");
         ui.add_space(10.0);
@@ -1647,7 +1883,7 @@ impl NativeApp {
 
         let rows = self.filtered_rows();
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("range")
+            let picker = egui::ComboBox::from_id_salt("range")
                 .selected_text(match self.range_filter.as_str() {
                     "24h" => "Last 24 hours",
                     "7d" => "Last 7 days",
@@ -1663,8 +1899,9 @@ impl NativeApp {
                     ] {
                         ui.selectable_value(&mut self.range_filter, value.to_string(), label);
                     }
-                });
-            egui::ComboBox::from_id_salt("overview-model")
+                }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Time range"));
+            let picker = egui::ComboBox::from_id_salt("overview-model")
                 .selected_text(if self.model_filter == "all" {
                     "All models".into()
                 } else {
@@ -1680,9 +1917,10 @@ impl NativeApp {
                     for (id, label) in models {
                         ui.selectable_value(&mut self.model_filter, id, label);
                     }
-                });
+                }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Model"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(egui::RichText::new(format!("{} runs in selection", rows.len())).size(11.5).color(pal.muted));
+                ui.label(egui::RichText::new(format!("{} runs in selection", rows.len())).size(13.0).color(pal.muted));
             });
         });
         ui.add_space(8.0);
@@ -1701,9 +1939,9 @@ impl NativeApp {
         let avg_pre = if pre.is_empty() { None } else { Some(pre.iter().sum::<f64>() / pre.len() as f64) };
 
         ui.columns(5, |cols| {
-            kpi_card(&mut cols[0], pal, "TOTAL RUNS", &format!("{}", rows.len()), "", "No prior period");
-            kpi_card(&mut cols[1], pal, "AVG QUALITY SCORE", &fmt_num(avg_score, 1), "/100", "No prior period");
-            kpi_card(&mut cols[2], pal, "AVG LATENCY", &fmt_num(avg_lat, 2), "s", "No prior period");
+            kpi_card(&mut cols[0], pal, "TOTAL RUNS", &format!("{}", rows.len()), "", "in this selection");
+            kpi_card(&mut cols[1], pal, "AVG QUALITY SCORE", &fmt_num(avg_score, 1), "/100", "in this selection");
+            kpi_card(&mut cols[2], pal, "AVG LATENCY", &fmt_num(avg_lat, 2), "s", "in this selection");
             kpi_card(&mut cols[3], pal, "DECODE SPEED", &fmt_num(avg_dec, 1), "tok/s", "generated tokens");
             kpi_card(&mut cols[4], pal, "PREFILL SPEED", &fmt_num(avg_pre, 1), "tok/s", "prompt processing");
         });
@@ -1738,29 +1976,33 @@ impl NativeApp {
         });
         ui.add_space(10.0);
         panel(ui, pal, "Decode speed by model", "Generated tokens per second — not prompt processing", |ui| {
-            let mut values: Vec<(String, f64)> = Vec::new();
+            let mut sums: Vec<(String, f64, f64)> = Vec::new();
             for row in &rows {
                 if let Some(tps) = row.decode_tps {
-                    if let Some(entry) = values.iter_mut().find(|(label, _)| label == &row.model_label) {
-                        entry.1 = (entry.1 + tps) / 2.0;
+                    if let Some(entry) = sums.iter_mut().find(|entry| entry.0 == row.model_label) {
+                        entry.1 += tps;
+                        entry.2 += 1.0;
                     } else {
-                        values.push((row.model_label.clone(), tps));
+                        sums.push((row.model_label.clone(), tps, 1.0));
                     }
                 }
             }
+            let mut values: Vec<(String, f64)> =
+                sums.into_iter().map(|(label, sum, count)| (label, sum / count)).collect();
             values.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
             if values.is_empty() {
                 empty_state(ui, pal, "No measured decode speeds yet.");
             }
+            let fastest = values.first().map_or(1.0, |entry| entry.1.max(0.1));
             for (label, value) in values.iter().take(8) {
                 ui.horizontal(|ui| {
-                    ui.add_sized([170.0, 20.0], egui::Label::new(egui::RichText::new(truncate(label, 26)).size(12.5)));
+                    ui.add_sized([170.0, 20.0], egui::Label::new(egui::RichText::new(truncate(label, 26)).size(13.0)));
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 70.0, 18.0), Sense::hover());
-                    let width = ((*value / 30.0).clamp(0.02, 1.0) as f32) * rect.width();
+                    let width = ((*value / fastest).clamp(0.02, 1.0) as f32) * rect.width();
                     ui.painter().rect_filled(rect, egui::CornerRadius::same(4), pal.card_alt);
                     let fill = Rect::from_min_size(rect.min, Vec2::new(width.max(4.0), rect.height()));
                     ui.painter().rect_filled(fill, egui::CornerRadius::same(4), pal.accent);
-                    ui.label(egui::RichText::new(format!("{value:.1} t/s")).size(12.5).color(pal.text));
+                    ui.label(egui::RichText::new(format!("{value:.1} t/s")).size(13.0).color(pal.text));
                 });
             }
         });
@@ -1780,7 +2022,7 @@ impl NativeApp {
             for (label, runs) in grouped {
                 let expanded = self.expanded_models.contains(&label);
                 let head = ui.horizontal(|ui| {
-                    let chevron = if expanded { "▾" } else { "▸" };
+                    let chevron = if expanded { "–" } else { "+" };
                     if ui.add(egui::Button::new(egui::RichText::new(format!("{chevron} {label}")).strong()).frame(false)).clicked() {
                         if expanded {
                             self.expanded_models.remove(&label);
@@ -1788,17 +2030,17 @@ impl NativeApp {
                             self.expanded_models.insert(label.clone());
                         }
                     }
-                    ui.label(egui::RichText::new(format!("{} runs", runs.len())).size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(format!("{} runs", runs.len())).size(13.0).color(pal.muted));
                 });
                 let _ = head;
                 if self.expanded_models.contains(&label) {
                     ui.add_space(2.0);
                     for run in runs.iter().take(8) {
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(truncate(&run.name, 36)).size(12.5));
+                            ui.label(egui::RichText::new(truncate(&run.name, 36)).size(13.0));
                             status_pill(ui, pal, &run.status);
                             score_pill(ui, pal, run.score);
-                            ui.label(egui::RichText::new(format!("{} t/s", fmt_num(run.decode_tps, 1))).size(11.5).color(pal.muted));
+                            ui.label(egui::RichText::new(format!("{} t/s", fmt_num(run.decode_tps, 1))).size(13.0).color(pal.muted));
                         });
                     }
                 }
@@ -1840,7 +2082,7 @@ impl NativeApp {
             ("VRAM", if vram == "—" { "—".into() } else { format!("{vram} GB") }, "reported by GPU".into()),
             ("LOADED", loaded_text, loaded_sub),
             ("MEMORY", format!("{} GB", fmt_num(mem_total, 1)), format!("{} GB free", fmt_num(mem_free, 1))),
-            ("DISK C:", format!("{} GB", fmt_num(disk_total, 0)), format!("{} GB free", fmt_num(disk_free, 0))),
+            ("DISK", format!("{} GB", fmt_num(disk_total, 0)), format!("{} GB free", fmt_num(disk_free, 0))),
         ];
         egui::Frame::NONE
             .fill(pal.card)
@@ -1852,9 +2094,9 @@ impl NativeApp {
                 ui.columns(6, |cols| {
                     for (index, (label, value, sub)) in items.iter().enumerate() {
                         let ui = &mut cols[index];
-                        ui.label(egui::RichText::new(*label).size(11.0).strong().color(pal.muted));
+                        ui.label(egui::RichText::new(*label).size(13.0).strong().color(pal.muted));
                         ui.label(egui::RichText::new(truncate(value, 22)).strong().size(13.0).color(pal.text));
-                        ui.label(egui::RichText::new(truncate(sub, 26)).size(11.5).color(pal.muted));
+                        ui.label(egui::RichText::new(truncate(sub, 26)).size(13.0).color(pal.muted));
                     }
                 });
             });
@@ -1864,14 +2106,13 @@ impl NativeApp {
         self.page_header(
             ui,
             pal,
-            "Search, filter and tidy runs. Decode is generation speed; prefill is prompt processing — never mixed.",
-            Some("Export CSV"),
+            "Search, filter and tidy runs. Decode is generation speed; prefill is prompt processing — never mixed."
         );
         let rows = self.filtered_rows();
         panel(ui, pal, "Run history", &format!("Showing {} of {} runs", rows.len(), self.runs.len() + self.sandbox_runs.len()), |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search runs...").desired_width(180.0));
-                egui::ComboBox::from_id_salt("runs-model")
+                let picker = egui::ComboBox::from_id_salt("runs-model")
                     .selected_text(if self.model_filter == "all" { "All models".into() } else { self.model_label(&self.model_filter) })
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut self.model_filter, "all".into(), "All models");
@@ -1879,8 +2120,9 @@ impl NativeApp {
                         for (id, label) in models {
                             ui.selectable_value(&mut self.model_filter, id, label);
                         }
-                    });
-                egui::ComboBox::from_id_salt("runs-status")
+                    }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Model"));
+                let picker = egui::ComboBox::from_id_salt("runs-status")
                     .selected_text(match self.status_filter.as_str() {
                         "success" => "Success",
                         "completed" => "Completed",
@@ -1900,8 +2142,9 @@ impl NativeApp {
                         ] {
                             ui.selectable_value(&mut self.status_filter, value.into(), label);
                         }
-                    });
-                egui::ComboBox::from_id_salt("runs-sort")
+                    }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Status"));
+                let picker = egui::ComboBox::from_id_salt("runs-sort")
                     .selected_text(match self.sort_filter.as_str() {
                         "score" => "Highest score",
                         "decode" => "Fastest decode",
@@ -1917,7 +2160,8 @@ impl NativeApp {
                         ] {
                             ui.selectable_value(&mut self.sort_filter, value.into(), label);
                         }
-                    });
+                    }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Order"));
                 if ui.button("Clear filters").clicked() {
                     self.search.clear();
                     self.model_filter = "all".into();
@@ -1932,21 +2176,21 @@ impl NativeApp {
             egui::ScrollArea::vertical().max_height(500.0).id_salt("runs_scroll").show(ui, |ui| {
                 egui::Grid::new("runs_table").num_columns(7).striped(true).spacing([14.0, 6.0]).show(ui, |ui| {
                     for header in ["Run", "Model", "Status", "Score", "Decode", "Prefill", "Latency"] {
-                        ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                        ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                     }
                     ui.end_row();
                     let mut selected_id: Option<String> = None;
                     for row in &rows {
                         let clicked = ui
-                            .add(egui::Button::new(egui::RichText::new(truncate(&row.name, 34)).size(12.5)).frame(false))
+                            .add(egui::Button::new(egui::RichText::new(truncate(&row.name, 34)).size(13.0)).frame(false))
                             .on_hover_text(&row.created_at)
                             .clicked();
-                        ui.label(egui::RichText::new(truncate(&row.model_label, 24)).size(12.5));
+                        ui.label(egui::RichText::new(truncate(&row.model_label, 24)).size(13.0));
                         status_pill(ui, pal, &row.status);
                         score_pill(ui, pal, row.score);
-                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(row.decode_tps, 1))).size(12.5));
-                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(row.prefill_tps, 1))).size(12.5));
-                        ui.label(egui::RichText::new(fmt_ms(row.latency_s.map(|v| v * 1000.0))).size(12.5));
+                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(row.decode_tps, 1))).size(13.0));
+                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(row.prefill_tps, 1))).size(13.0));
+                        ui.label(egui::RichText::new(fmt_ms(row.latency_s.map(|v| v * 1000.0))).size(13.0));
                         ui.end_row();
                         if clicked {
                             selected_id = Some(row.id.clone());
@@ -1967,8 +2211,7 @@ impl NativeApp {
         self.page_header(
             ui,
             pal,
-            "Runs grouped by task and model. Failed and not-measured runs stay visible.",
-            None,
+            "Runs grouped by task and model. Failed and not-measured runs stay visible."
         );
         let total = self.sandbox_runs.len();
         let passed = self.sandbox_runs.iter().filter(|r| jbool(r, "final_success")).count();
@@ -1982,7 +2225,7 @@ impl NativeApp {
         panel(ui, pal, "Sandbox runs", "Newest first", |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search task or model...").desired_width(180.0));
-                egui::ComboBox::from_id_salt("sb-model")
+                let picker = egui::ComboBox::from_id_salt("sb-model")
                     .selected_text(if self.sandbox_model_filter == "all" { "All models".into() } else { self.model_label(&self.sandbox_model_filter) })
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut self.sandbox_model_filter, "all".into(), "All models");
@@ -1990,7 +2233,8 @@ impl NativeApp {
                         for (id, label) in models {
                             ui.selectable_value(&mut self.sandbox_model_filter, id, label);
                         }
-                    });
+                    }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Model"));
                 if ui.selectable_label(!self.sandbox_by_test, "By model").clicked() {
                     self.sandbox_by_test = false;
                 }
@@ -2028,22 +2272,22 @@ impl NativeApp {
             egui::ScrollArea::vertical().max_height(430.0).id_salt("sandbox_scroll").show(ui, |ui| {
                 egui::Grid::new("sandbox_table").num_columns(7).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
                     for header in ["Task", "Model", "Status", "Score", "Decode", "Context", "Generate"] {
-                        ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                        ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                     }
                     ui.end_row();
                     let mut selected: Option<Value> = None;
                     for run in &rows {
                         let status = normalize_sandbox_status(jstr(run, "status"), run);
                         let task = jstr(run, "task");
-                        if ui.add(egui::Button::new(egui::RichText::new(task).size(12.5)).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(egui::RichText::new(task).size(13.0)).frame(false)).clicked() {
                             selected = Some(run.clone());
                         }
-                        ui.label(egui::RichText::new(model_short(jstr(run, "model"))).size(12.5));
+                        ui.label(egui::RichText::new(model_short(jstr(run, "model"))).size(13.0));
                         status_pill(ui, pal, &status);
                         score_pill(ui, pal, jf(run, "final_score").map(|v| v * 100.0));
-                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(jf(run, "generation_tok_s"), 1))).size(12.5));
-                        ui.label(egui::RichText::new(fmt_context(run.get("settings").and_then(|s| ji(s, "context_length")))).size(12.5));
-                        ui.label(egui::RichText::new(fmt_ms(jf(run, "generate_s").map(|v| v * 1000.0))).size(12.5));
+                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(jf(run, "generation_tok_s"), 1))).size(13.0));
+                        ui.label(egui::RichText::new(fmt_context(run.get("settings").and_then(|s| ji(s, "context_length")))).size(13.0));
+                        ui.label(egui::RichText::new(fmt_ms(jf(run, "generate_s").map(|v| v * 1000.0))).size(13.0));
                         ui.end_row();
                     }
                     if let Some(run) = selected {
@@ -2059,7 +2303,7 @@ impl NativeApp {
             self.model_detail(ui, pal, &model_id);
             return;
         }
-        self.page_header(ui, pal, "Models installed locally, with their measured runs and best configuration.", None);
+        self.page_header(ui, pal, "Models installed locally, with their measured runs and best configuration.");
         let loaded = self.loaded_ids();
         let runs = self.all_runs();
         if self.models.is_empty() {
@@ -2106,14 +2350,14 @@ impl NativeApp {
                                     if q.is_empty() { "unknown quant".to_string() } else { q.to_string() }
                                 },
                                 fmt_context(ji(model, "context_limit"))
-                            )).size(11.5).color(pal.muted));
+                            )).size(13.0).color(pal.muted));
                             ui.label(egui::RichText::new(format!(
                                 "{} runs · best score {} · {}",
                                 model_runs.len(),
                                 fmt_num(best, 1),
                                 fmt_bytes(jf(model, "size_bytes"))
-                            )).size(11.5).color(pal.muted));
-                            ui.add(egui::Button::new(egui::RichText::new("Open model").size(12.5)).frame(false)).clicked()
+                            )).size(13.0).color(pal.muted));
+                            ui.add(egui::Button::new(egui::RichText::new("Open model").size(13.0)).frame(false)).clicked()
                         });
                         if clicked {
                             open_model = Some(id.to_string());
@@ -2134,7 +2378,7 @@ impl NativeApp {
 
     fn model_detail(&mut self, ui: &mut egui::Ui, pal: &Palette, model_id: &str) {
         ui.horizontal(|ui| {
-            let back = egui::Button::new(egui::RichText::new("← All models").size(12.5).color(pal.text))
+            let back = egui::Button::new(egui::RichText::new("← All models").size(13.0).color(pal.text))
                 .fill(pal.card)
                 .stroke(Stroke::new(1.0, pal.border));
             if ui.add(back).clicked() {
@@ -2154,7 +2398,7 @@ impl NativeApp {
             let name = jstr(&model, "name");
             if name.is_empty() { model_id.to_string() } else { name.to_string() }
         };
-        ui.label(egui::RichText::new("MODEL DETAIL").size(11.0).strong().color(pal.accent));
+        ui.label(egui::RichText::new("MODEL DETAIL").size(13.0).strong().color(pal.accent));
         ui.label(egui::RichText::new(label).size(32.0).strong().color(pal.text));
         ui.label(egui::RichText::new(format!(
             "{} · {} · {} · context {}",
@@ -2165,7 +2409,7 @@ impl NativeApp {
                 if q.is_empty() { "unknown quant".into() } else { q.to_string() }
             },
             fmt_context(ji(&model, "context_limit"))
-        )).size(12.5).color(pal.muted));
+        )).size(13.0).color(pal.muted));
         ui.add_space(10.0);
         let runs: Vec<RunRow> = self.all_runs().into_iter().filter(|r| r.model_id == model_id).collect();
         let optimize_runs: Vec<&RunRow> = runs.iter().filter(|r| !r.sandbox).collect();
@@ -2183,14 +2427,14 @@ impl NativeApp {
         panel(ui, pal, "Best configuration", "From the highest-scoring run", |ui| {
             if let Some(best) = runs.iter().filter(|r| r.score.is_some()).max_by(|a, b| a.score.partial_cmp(&b.score).unwrap_or(std::cmp::Ordering::Equal)) {
                 ui.label(egui::RichText::new(format!("{} · score {}", best.name, fmt_num(best.score, 1))).strong());
-                ui.label(egui::RichText::new(format!("decode {} t/s · context {}", fmt_num(best.decode_tps, 1), fmt_context(best.context))).size(12.5).color(pal.muted));
+                ui.label(egui::RichText::new(format!("decode {} t/s · context {}", fmt_num(best.decode_tps, 1), fmt_context(best.context))).size(13.0).color(pal.muted));
                 if let Some(config) = best.raw.get("config").or_else(|| best.raw.get("config").and_then(|c| c.get("context_size"))) {
                     let _ = config;
                 }
                 let pretty = serde_json::to_string_pretty(&best.raw).unwrap_or_default();
                 ui.collapsing("Raw run record", |ui| {
                     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                        ui.add(egui::Label::new(egui::RichText::new(pretty).monospace().size(11.5)));
+                        ui.add(egui::Label::new(egui::RichText::new(pretty).monospace().size(13.0)));
                     });
                 });
             } else {
@@ -2205,11 +2449,11 @@ impl NativeApp {
             }
             egui::Grid::new("model_runs").num_columns(5).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
                 for header in ["Run", "Kind", "Status", "Score", "Decode"] {
-                    ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                    ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                 }
                 ui.end_row();
                 for run in runs.iter().take(40) {
-                    ui.label(egui::RichText::new(truncate(&run.name, 34)).size(12.5));
+                    ui.label(egui::RichText::new(truncate(&run.name, 34)).size(13.0));
                     ui.label(if run.sandbox { "sandbox" } else { "optimize" });
                     status_pill(ui, pal, &run.status);
                     score_pill(ui, pal, run.score);
@@ -2221,7 +2465,7 @@ impl NativeApp {
     }
 
     fn summaries_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Best-category and model ratings computed from the locally recorded runs.", None);
+        self.page_header(ui, pal, "Best-category and model ratings computed from the locally recorded runs.");
         let runs = self.all_runs();
         let mut models: Vec<(String, String, usize, Vec<f64>, Vec<f64>)> = Vec::new();
         for row in &runs {
@@ -2246,7 +2490,7 @@ impl NativeApp {
             }
             egui::Grid::new("summary_models").num_columns(4).striped(true).spacing([16.0, 6.0]).show(ui, |ui| {
                 for header in ["Model", "Runs", "Avg score", "Avg decode"] {
-                    ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                    ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                 }
                 ui.end_row();
                 models.sort_by(|a, b| b.2.cmp(&a.2));
@@ -2262,7 +2506,7 @@ impl NativeApp {
     }
 
     fn compare_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Compare two recorded runs on score, decode speed, prefill, latency and context.", None);
+        self.page_header(ui, pal, "Compare two recorded runs on score, decode speed, prefill, latency and context.");
         let rows = self.all_runs();
         if rows.len() < 2 {
             empty_state(ui, pal, "At least two runs are needed for a comparison.");
@@ -2279,17 +2523,19 @@ impl NativeApp {
         panel(ui, pal, "Run-vs-run comparison", "Pick two runs", |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("A").strong());
-                egui::ComboBox::from_id_salt("compare-a").selected_text(options.iter().find(|(id, _)| id == &self.compare_a.clone().unwrap_or_default()).map(|(_, l)| l.clone()).unwrap_or_else(|| "Run A".into())).show_ui(ui, |ui| {
+                let picker = egui::ComboBox::from_id_salt("compare-a").selected_text(options.iter().find(|(id, _)| id == &self.compare_a.clone().unwrap_or_default()).map(|(_, l)| l.clone()).unwrap_or_else(|| "Run A".into())).show_ui(ui, |ui| {
                     for (id, label) in &options {
                         ui.selectable_value(&mut self.compare_a, Some(id.clone()), label);
                     }
-                });
+                }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Run A"));
                 ui.label(egui::RichText::new("B").strong());
-                egui::ComboBox::from_id_salt("compare-b").selected_text(options.iter().find(|(id, _)| id == &self.compare_b.clone().unwrap_or_default()).map(|(_, l)| l.clone()).unwrap_or_else(|| "Run B".into())).show_ui(ui, |ui| {
+                let picker = egui::ComboBox::from_id_salt("compare-b").selected_text(options.iter().find(|(id, _)| id == &self.compare_b.clone().unwrap_or_default()).map(|(_, l)| l.clone()).unwrap_or_else(|| "Run B".into())).show_ui(ui, |ui| {
                     for (id, label) in &options {
                         ui.selectable_value(&mut self.compare_b, Some(id.clone()), label);
                     }
-                });
+                }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Run B"));
             });
             let a = rows.iter().find(|r| r.id == self.compare_a.clone().unwrap_or_default());
             let b = rows.iter().find(|r| r.id == self.compare_b.clone().unwrap_or_default());
@@ -2297,7 +2543,7 @@ impl NativeApp {
                 ui.add_space(8.0);
                 egui::Grid::new("compare_table").num_columns(4).striped(true).spacing([18.0, 6.0]).show(ui, |ui| {
                     for header in ["Metric", "A", "B", "Delta"] {
-                        ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                        ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                     }
                     ui.end_row();
                     let metric = |ui: &mut egui::Ui, label: &str, va: Option<f64>, vb: Option<f64>, suffix: &str| {
@@ -2320,14 +2566,14 @@ impl NativeApp {
                     ui.end_row();
                 });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(format!("A: {} · {}", a.name, a.status)).size(12.5).color(pal.muted));
-                ui.label(egui::RichText::new(format!("B: {} · {}", b.name, b.status)).size(12.5).color(pal.muted));
+                ui.label(egui::RichText::new(format!("A: {} · {}", a.name, a.status)).size(13.0).color(pal.muted));
+                ui.label(egui::RichText::new(format!("B: {} · {}", b.name, b.status)).size(13.0).color(pal.muted));
             }
         });
     }
 
     fn ladder_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Read-only context-ladder evidence: rung speeds, chosen context and recall verdicts.", None);
+        self.page_header(ui, pal, "Read-only context-ladder evidence: rung speeds, chosen context and recall verdicts.");
         if self.ladder.is_empty() {
             empty_state(ui, pal, "No ladder evidence recorded yet.");
             return;
@@ -2353,7 +2599,7 @@ impl NativeApp {
                     ui.add_space(4.0);
                     egui::Grid::new(format!("ladder_{model}")).num_columns(3).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
                         for header in ["Context", "tok/s", "Recall"] {
-                            ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                            ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                         }
                         ui.end_row();
                         for rung in rungs {
@@ -2370,7 +2616,7 @@ impl NativeApp {
     }
 
     fn prism_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Live image, audio and vision tests against the local image endpoint.", None);
+        self.page_header(ui, pal, "Live image, audio and vision tests against the local image endpoint.");
         panel(ui, pal, "Image endpoint", &jstr(&self.prism, "url").to_string(), |ui| {
             ui.horizontal(|ui| {
                 let reachable = self.prism_online();
@@ -2390,7 +2636,7 @@ impl NativeApp {
             }
             egui::Grid::new("prism_tests").num_columns(5).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
                 for header in ["Test", "Input", "Output", "Note", "Result"] {
-                    ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                    ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                 }
                 ui.end_row();
                 let mut run_test: Option<String> = None;
@@ -2399,7 +2645,7 @@ impl NativeApp {
                     ui.label(egui::RichText::new(jstr(test, "name")).strong());
                     ui.label(jstr(test, "input"));
                     ui.label(jstr(test, "output"));
-                    ui.label(egui::RichText::new(truncate(jstr(test, "note"), 38)).size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(truncate(jstr(test, "note"), 38)).size(13.0).color(pal.muted));
                     let label = if self.prism_results.contains_key(id) { "Run again" } else { "Run" };
                     if ui.button(label).clicked() {
                         run_test = Some(id.to_string());
@@ -2417,7 +2663,7 @@ impl NativeApp {
                         ui.label("");
                         ui.label("");
                         ui.label("");
-                        ui.label(egui::RichText::new(text).color(if ok { pal.success } else { pal.error }).size(11.5));
+                        ui.label(egui::RichText::new(text).color(if ok { pal.success } else { pal.error }).size(13.0));
                         ui.end_row();
                     }
                 }
@@ -2429,7 +2675,7 @@ impl NativeApp {
         ui.add_space(8.0);
         if !self.prism_last.is_empty() {
             panel(ui, pal, "Last test output", "", |ui| {
-                ui.label(egui::RichText::new(&self.prism_last).size(12.5));
+                ui.label(egui::RichText::new(&self.prism_last).size(13.0));
             });
             ui.add_space(8.0);
         }
@@ -2441,7 +2687,7 @@ impl NativeApp {
                 ui.horizontal(|ui| {
                     badge(ui, pal, jstr(output, "type"), pal.accent, pal.card_alt);
                     ui.label(egui::RichText::new(jstr(output, "name")).strong());
-                    ui.label(egui::RichText::new(fmt_bytes(jf(output, "size"))).size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(fmt_bytes(jf(output, "size"))).size(13.0).color(pal.muted));
                 });
             }
         });
@@ -2473,7 +2719,7 @@ impl NativeApp {
     }
 
     fn artifacts_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Every generated file attached to sandbox and image-endpoint runs.", None);
+        self.page_header(ui, pal, "Every generated file attached to sandbox and image-endpoint runs.");
         panel(ui, pal, "Sandbox outputs", "Runs with artifacts", |ui| {
             let runs: Vec<&Value> = self
                 .sandbox_runs
@@ -2486,13 +2732,13 @@ impl NativeApp {
             for run in runs.into_iter().take(40) {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(jstr(run, "task")).strong());
-                    ui.label(egui::RichText::new(model_short(jstr(run, "model"))).size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(model_short(jstr(run, "model"))).size(13.0).color(pal.muted));
                     let names: Vec<String> = arr(run, "artifacts")
                         .iter()
                         .filter_map(Value::as_str)
                         .map(str::to_string)
                         .collect();
-                    ui.label(egui::RichText::new(names.join(", ")).size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(names.join(", ")).size(13.0).color(pal.muted));
                 });
             }
         });
@@ -2505,14 +2751,14 @@ impl NativeApp {
                 ui.horizontal(|ui| {
                     badge(ui, pal, jstr(output, "type"), pal.accent, pal.card_alt);
                     ui.label(jstr(output, "name"));
-                    ui.label(egui::RichText::new(fmt_bytes(jf(output, "size"))).size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(fmt_bytes(jf(output, "size"))).size(13.0).color(pal.muted));
                 });
             }
         });
     }
 
     fn cli_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Copyable command reference and the current effective settings.", None);
+        self.page_header(ui, pal, "Copyable command reference and the current effective settings.");
         let commands = [
             ("Connection status", "llmoptimiser status --quick"),
             ("List models", "llmoptimiser models --full-ids"),
@@ -2526,23 +2772,23 @@ impl NativeApp {
         panel(ui, pal, "CLI commands", "Run these in a terminal from the project root", |ui| {
             egui::Grid::new("cli_commands").num_columns(2).striped(true).spacing([16.0, 6.0]).show(ui, |ui| {
                 for (label, command) in commands {
-                    ui.label(egui::RichText::new(label).strong().size(12.5));
-                    ui.label(egui::RichText::new(command).monospace().size(11.5).color(pal.accent));
+                    ui.label(egui::RichText::new(label).strong().size(13.0));
+                    ui.label(egui::RichText::new(command).monospace().size(13.0).color(pal.accent));
                     ui.end_row();
                 }
             });
         });
         ui.add_space(8.0);
-        panel(ui, pal, "Configuration", "Current /api/settings snapshot", |ui| {
+        panel(ui, pal, "Configuration", "The settings in use", |ui| {
             let pretty = serde_json::to_string_pretty(&self.settings).unwrap_or_default();
             egui::ScrollArea::vertical().max_height(360.0).id_salt("settings_json").show(ui, |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(pretty).monospace().size(11.5)));
+                ui.add(egui::Label::new(egui::RichText::new(pretty).monospace().size(13.0)));
             });
         });
     }
 
     fn mtp_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Models with MTP built into the model versus models that need a separate draft model.", None);
+        self.page_header(ui, pal, "Models with MTP built into the model versus models that need a separate draft model.");
         let builtin: Vec<&Value> = self.mtp_models.iter().filter(|m| jstr(m, "mtp") == "yes").collect();
         let draft: Vec<&Value> = self.mtp_models.iter().filter(|m| jstr(m, "mtp") != "yes").collect();
         panel(ui, pal, "Built-in MTP", &format!("{} model(s) with MTP inside the model file", builtin.len()), |ui| {
@@ -2561,7 +2807,7 @@ impl NativeApp {
     }
 
     fn schedule_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Planned model tests, quiet hours and post-job actions.", None);
+        self.page_header(ui, pal, "Planned model tests, quiet hours and post-job actions.");
         panel(ui, pal, "Scheduled jobs", &format!("{} job(s)", self.schedule_jobs.len()), |ui| {
             if self.schedule_jobs.is_empty() {
                 empty_state(ui, pal, "No scheduled jobs yet.");
@@ -2569,7 +2815,7 @@ impl NativeApp {
             }
             egui::Grid::new("schedule_jobs").num_columns(6).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
                 for header in ["ID", "Kind", "Models", "Trigger", "Status", "Next run"] {
-                    ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                    ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                 }
                 ui.end_row();
                 for job in &self.schedule_jobs {
@@ -2596,7 +2842,7 @@ impl NativeApp {
     }
 
     fn system_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, "Hardware snapshot, selected backend endpoint health, installed models and update check.", None);
+        self.page_header(ui, pal, "Hardware snapshot, selected backend endpoint health, installed models and update check.");
         self.system_snapshot(ui, pal);
         ui.add_space(8.0);
         let provider = self.probe_provider();
@@ -2604,7 +2850,7 @@ impl NativeApp {
         panel(ui, pal, "Selected backend endpoint", "Only the endpoint selected in the probe toggles is queried", |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(provider_label(provider)).strong());
-                ui.label(egui::RichText::new(url).monospace().size(11.5).color(pal.muted));
+                ui.label(egui::RichText::new(url).monospace().size(13.0).color(pal.muted));
                 badge(ui, pal, if online { "ONLINE" } else { "OFFLINE" }, if online { pal.success } else { pal.error }, if online { pal.success_bg } else { pal.error_bg });
             });
             ui.add_space(4.0);
@@ -2612,7 +2858,7 @@ impl NativeApp {
             let image_online = self.prism_online();
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Image endpoint").strong());
-                ui.label(egui::RichText::new(image_url).monospace().size(11.5).color(pal.muted));
+                ui.label(egui::RichText::new(image_url).monospace().size(13.0).color(pal.muted));
                 badge(ui, pal, if image_online { "ONLINE" } else { "OFFLINE" }, if image_online { pal.success } else { pal.error }, if image_online { pal.success_bg } else { pal.error_bg });
             });
             ui.add_space(4.0);
@@ -2628,14 +2874,14 @@ impl NativeApp {
             }
             egui::Grid::new("system_models").num_columns(5).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
                 for header in ["Model", "Params", "Quantisation", "Runs", "State"] {
-                    ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+                    ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
                 }
                 ui.end_row();
                 let loaded = self.loaded_ids();
                 let all = self.all_runs();
                 for model in self.models.iter().take(40) {
                     let id = jstr(model, "id");
-                    ui.label(egui::RichText::new(truncate(id, 44)).monospace().size(11.5));
+                    ui.label(egui::RichText::new(truncate(id, 44)).monospace().size(13.0));
                     ui.label(ji(model, "parameter_count").map_or("—".into(), |n| n.to_string()));
                     let q = jstr(model, "quantization");
                     ui.label(if q.is_empty() { "—" } else { q });
@@ -2646,40 +2892,21 @@ impl NativeApp {
             });
         });
         ui.add_space(8.0);
-        panel(ui, pal, "Program update", "Check GitHub releases for a newer build", |ui| {
-            if ui.button("Check for updates").clicked() {
-                self.update_result = self.port.and_then(|port| api::get_json(&self.agent, port, "/api/update/check").ok());
-            }
-            if let Some(result) = &self.update_result {
-                let latest = jstr(result, "latest");
-                if !latest.is_empty() {
-                    let newer = result.get("update_available").and_then(Value::as_bool).unwrap_or(false);
-                    let text = if newer { format!("Update available: {latest}") } else { "You are up to date.".to_string() };
-                    ui.label(egui::RichText::new(text).strong());
-                }
-                let error = jstr(result, "error");
-                if !error.is_empty() {
-                    ui.label(egui::RichText::new(format!("Update check failed: {error}")).color(pal.error));
-                }
-            } else {
-                ui.label(egui::RichText::new("No update check run yet.").size(11.5).color(pal.muted));
-            }
-        });
+        self.update_panel(ui, pal);
     }
 
     fn settings_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         self.page_header(
             ui,
             pal,
-            "Everything saved here is written to the local settings file and read by the CLI, API and workspace.",
-            Some("Save settings"),
+            "Saved on this computer and used by this window, the browser page and the command line."
         );
         let tabs = ["General", "Endpoints", "Benchmark defaults", "Safety & advanced", "Components", "Shortcuts & about"];
         ui.horizontal_wrapped(|ui| {
             for (index, label) in tabs.iter().enumerate() {
                 let active = self.settings_tab == index;
                 let button = egui::Button::new(
-                    egui::RichText::new(*label).strong().size(12.5).color(if active { pal.accent_text } else { pal.text }),
+                    egui::RichText::new(*label).strong().size(13.0).color(if active { pal.accent_text } else { pal.text }),
                 )
                 .fill(if active { pal.accent } else { pal.card })
                 .stroke(Stroke::new(1.0, if active { pal.accent } else { pal.border }))
@@ -2690,6 +2917,9 @@ impl NativeApp {
             }
         });
         ui.add_space(8.0);
+        if (1..=3).contains(&self.settings_tab) || self.unsaved() {
+            self.save_bar(ui, pal);
+        }
         match self.settings_tab {
             0 => self.settings_general(ui, pal),
             1 => self.settings_endpoints(ui, pal),
@@ -2702,23 +2932,23 @@ impl NativeApp {
 
     fn settings_general(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         ui.columns(2, |cols| {
-            panel(&mut cols[0], pal, "Appearance", "Theme, interface scale and motion — mirrors the Web UI tokens", |ui| {
-                ui.label(egui::RichText::new("Theme").size(12.5).color(pal.muted));
+            panel(&mut cols[0], pal, "Appearance", "Theme and size of the interface", |ui| {
+                ui.label(egui::RichText::new("Theme").size(13.0).color(pal.muted));
                 ui.horizontal(|ui| {
-                    for (dark, label) in [(false, "Light"), (true, "Dark")] {
-                        let active = self.dark == dark;
+                    for (theme, label) in [(None, "Like the system"), (Some(false), "Light"), (Some(true), "Dark")] {
+                        let active = self.theme == theme;
                         let button = egui::Button::new(
                             egui::RichText::new(label).strong().size(13.0).color(if active { pal.accent_text } else { pal.text }),
                         )
                         .fill(if active { pal.accent } else { pal.card })
                         .stroke(Stroke::new(1.0, if active { pal.accent } else { pal.border }));
                         if ui.add(button).clicked() {
-                            self.dark = dark;
+                            self.theme = theme;
                         }
                     }
                 });
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new(format!("Interface scale — {:.0}% (Ctrl + / Ctrl − / Ctrl 0)", self.ui_scale * 100.0)).size(12.5).color(pal.muted));
+                ui.label(egui::RichText::new(format!("Interface scale — {:.0}% (Ctrl + / Ctrl − / Ctrl 0)", self.ui_scale * 100.0)).size(13.0).color(pal.muted));
                 ui.add_space(2.0);
                 ui.horizontal_wrapped(|ui| {
                     for preset in [0.9_f32, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0] {
@@ -2727,7 +2957,7 @@ impl NativeApp {
                         let button = egui::Button::new(
                             egui::RichText::new(label)
                                 .strong()
-                                .size(12.5)
+                                .size(13.0)
                                 .color(if active { pal.accent_text } else { pal.text }),
                         )
                         .fill(if active { pal.accent } else { pal.card })
@@ -2738,7 +2968,7 @@ impl NativeApp {
                     }
                 });
                 ui.add_space(6.0);
-                notice(ui, pal, "Local-first. Prompts, outputs and hardware data stay on this machine unless you explicitly configure a remote endpoint.");
+                notice(ui, pal, "Prompts, answers and hardware data stay on this computer unless you enter the address of another one.");
             });
             panel(&mut cols[1], pal, "Workspace", "What this workspace is looking at right now", |ui| {
                 let loaded = self.loaded_ids();
@@ -2746,7 +2976,6 @@ impl NativeApp {
                 about_row(ui, pal, "Runs loaded", &(self.runs.len() + self.sandbox_runs.len()).to_string());
                 about_row(ui, pal, "Loaded in memory", &if loaded.is_empty() { "None".into() } else { loaded.iter().map(|id| model_short(id)).collect::<Vec<_>>().join(", ") });
                 about_row(ui, pal, "Probe endpoint", provider_label(self.probe_provider()));
-                about_row(ui, pal, "Saved settings", "Through /api/settings");
                 ui.add_space(6.0);
                 if ui.button("Refresh selected connection").clicked() {
                     self.refresh_probe_data();
@@ -2759,8 +2988,9 @@ impl NativeApp {
     fn settings_endpoints(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         let current = self.probe_provider().to_string();
         let mut chosen: Option<&'static str> = None;
-        panel(ui, pal, "Inference endpoints", "Select exactly one endpoint to probe. Other running inference servers are ignored.", |ui| {
-            notice(ui, pal, "Probe target toggles: only the selected endpoint is queried by /api/status and /api/lab/loaded-models. This avoids mixing results when several inference servers run at once.");
+        let key_saved = jbool(&self.settings, "unsloth_api_key_set");
+        panel(ui, pal, "Inference endpoints", "The program that runs your models. Choose exactly one.", |ui| {
+            notice(ui, pal, "Only the selected program is asked for models and speed, so results of several programs never mix.");
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 for (value, label) in [
@@ -2770,9 +3000,9 @@ impl NativeApp {
                     ("llamacpp", "llama.cpp"),
                 ] {
                     let active = current == value;
-                    let text = if active { format!("● {label}") } else { format!("○ {label}") };
+                    let text = if active { format!("{label} (in use)") } else { label.to_string() };
                     let button = egui::Button::new(
-                        egui::RichText::new(text).strong().size(12.5).color(if active { pal.lime_ink } else { pal.text }),
+                        egui::RichText::new(text).strong().size(13.0).color(if active { pal.lime_ink } else { pal.text }),
                     )
                     .fill(if active { pal.lime } else { pal.card })
                     .stroke(Stroke::new(1.0, if active { pal.lime } else { pal.border }))
@@ -2789,12 +3019,10 @@ impl NativeApp {
                 field(ui, "Ollama URL", &mut self.form.ollama_url);
                 field(ui, "llama.cpp URL", &mut self.form.llamacpp_url);
                 field(ui, "Unsloth URL", &mut self.form.unsloth_url);
-                field(ui, "Unsloth API key", &mut self.form.unsloth_api_key);
+                secret_field(ui, "Unsloth API key", &mut self.form.unsloth_api_key, key_saved);
             });
-            ui.label(egui::RichText::new("Saved through /api/settings. The probe toggle sets provider_override; empty means the config default (LM Studio).").size(11.5).color(pal.muted));
-            ui.add_space(6.0);
-            if ui.button("Save settings").clicked() {
-                self.save_settings();
+            if key_saved && ui.add_enabled(!self.settings_saving, egui::Button::new("Remove the saved key")).clicked() {
+                self.send_settings(json!({ "clear_unsloth_api_key": true }), self.saved_form.clone());
             }
         });
         if let Some(target) = chosen {
@@ -2814,10 +3042,6 @@ impl NativeApp {
                 field(ui, "Sandbox output cap (tokens, 0 = default)", &mut self.form.sandbox_max_output_tokens);
                 field(ui, "Vision model for HTML verification", &mut self.form.vision_model);
             });
-            ui.add_space(6.0);
-            if ui.button("Save settings").clicked() {
-                self.save_settings();
-            }
         });
     }
 
@@ -2827,18 +3051,13 @@ impl NativeApp {
             ui.checkbox(&mut self.form.ram_watchdog_enabled, "RAM watchdog (unload model on high memory)");
             form_grid(ui, 2, |ui| {
                 field(ui, "RAM watchdog threshold (0.5–0.99)", &mut self.form.ram_watchdog_threshold_pct);
-                field(ui, "Web host", &mut self.form.web_host);
-                field(ui, "Web port", &mut self.form.web_port);
+                field(ui, "Port when the engine is started without this window", &mut self.form.web_port);
                 field(ui, "GPU VRAM (GB, empty = auto)", &mut self.form.gpu_vram_gb);
                 field(ui, "System RAM (GB, empty = auto)", &mut self.form.system_ram_gb);
                 field(ui, "GPU name (empty = auto)", &mut self.form.gpu_name);
             });
             ui.add_space(6.0);
             notice(ui, pal, "The watchdog only acts on models loaded by the optimiser. It never kills an unrelated process.");
-            ui.add_space(6.0);
-            if ui.button("Save settings").clicked() {
-                self.save_settings();
-            }
         });
     }
 
@@ -2888,7 +3107,7 @@ impl NativeApp {
                 request = Some(("POST", "/check".into(), None, Some("Update check finished".into())));
             }
             if items.is_empty() {
-                ui.label(egui::RichText::new("Looking for installed programs…").size(12.5).color(pal.muted));
+                ui.label(egui::RichText::new("Looking for installed programs…").size(13.0).color(pal.muted));
             }
             for item in &items {
                 let id = jstr(item, "id").to_string();
@@ -2925,11 +3144,11 @@ impl NativeApp {
                 let version = jstr(item, "version");
                 let mut detail = jstr(item, "purpose").to_string();
                 if newer {
-                    detail += &format!(" · {version} → {}", jstr(item, "latest"));
+                    detail += &format!(" · {version}, new {}", jstr(item, "latest"));
                 } else if !version.is_empty() {
                     detail += &format!(" · {version}");
                 }
-                ui.label(egui::RichText::new(detail).size(12.0).color(pal.muted));
+                ui.label(egui::RichText::new(detail).size(13.0).color(pal.muted));
                 if flag(item, "can_set_path") {
                     let custom = jstr(item, "custom_path");
                     let draft = self.component_paths.entry(id.clone()).or_insert_with(|| custom.to_string());
@@ -2946,20 +3165,20 @@ impl NativeApp {
                         }
                     });
                 } else if !jstr(item, "path").is_empty() {
-                    ui.label(egui::RichText::new(jstr(item, "path")).monospace().size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(jstr(item, "path")).monospace().size(13.0).color(pal.muted));
                 }
                 for key in ["path_error", "check_error", "manual"] {
                     let text = jstr(item, key);
                     if !text.is_empty() {
-                        ui.label(egui::RichText::new(text).size(12.0).color(if key == "manual" { pal.muted } else { pal.error }));
+                        ui.label(egui::RichText::new(text).size(13.0).color(if key == "manual" { pal.muted } else { pal.error }));
                     }
                 }
                 if mine && !running {
                     let failed = jstr(&job, "status") == "failed";
-                    ui.label(egui::RichText::new(jstr(&job, "message")).size(12.5).color(if failed { pal.error } else { pal.success }));
+                    ui.label(egui::RichText::new(jstr(&job, "message")).size(13.0).color(if failed { pal.error } else { pal.success }));
                     if failed && !jstr(&job, "log").is_empty() {
                         ui.collapsing("Installer output", |ui| {
-                            ui.label(egui::RichText::new(jstr(&job, "log")).monospace().size(11.0));
+                            ui.label(egui::RichText::new(jstr(&job, "log")).monospace().size(13.0));
                         });
                     }
                 }
@@ -2975,14 +3194,13 @@ impl NativeApp {
             panel(&mut cols[0], pal, "Keyboard shortcuts", "Move without reaching for the mouse", |ui| {
                 for (label, key) in [
                     ("Search runs / navigate", "Enter"),
-                    ("Close window", "Esc"),
                     ("Toggle light / dark theme", "Shift D"),
                     ("Zoom in / out", "Ctrl + / −"),
                     ("Reset zoom to 100%", "Ctrl 0"),
                     ("Refresh data", "Topbar refresh"),
                 ] {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(label).size(12.5));
+                        ui.label(egui::RichText::new(label).size(13.0));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             badge(ui, pal, key, pal.muted, pal.card_alt);
                         });
@@ -2991,8 +3209,9 @@ impl NativeApp {
             });
             panel(&mut cols[1], pal, "About LLMOptimiser", "Local model benchmarking workspace", |ui| {
                 about_row(ui, pal, "Version", &self.version);
-                about_row(ui, pal, "Front-end", "Pure Rust / egui (no WebView, no browser UI)");
-                about_row(ui, pal, "Engine API", &format!("{HOST}:{}", self.port.unwrap_or(0)));
+                about_row(ui, pal, "Front-end", "Native window, no browser needed");
+                about_row(ui, pal, "Browser address", &self.port.map_or("—".into(), |port| format!("http://{HOST}:{port}")));
+                about_row(ui, pal, "Engine log", &engine::log_path().display().to_string());
                 about_row(ui, pal, "Network", "Loopback only by default");
                 about_row(ui, pal, "Data", "Local SQLite history and artifacts");
             });
@@ -3037,7 +3256,7 @@ impl NativeApp {
                     ui.collapsing("Full JSON", |ui| {
                         let pretty = serde_json::to_string_pretty(&detail).unwrap_or_default();
                         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                            ui.add(egui::Label::new(egui::RichText::new(pretty).monospace().size(11.5)));
+                            ui.add(egui::Label::new(egui::RichText::new(pretty).monospace().size(13.0)));
                         });
                     });
                     ui.add_space(6.0);
@@ -3104,25 +3323,27 @@ impl NativeApp {
                 .default_width(520.0)
                 .open(&mut open)
                 .show(ui.ctx(), |ui| {
-                    ui.label(egui::RichText::new("This starts a real sandbox task through /api/lab/sandbox-run. Progress and the final score come from the backend; nothing is simulated.").size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new("This starts a real task. Progress and the final score come from the backend; nothing is simulated.").size(13.0).color(pal.muted));
                     ui.add_space(6.0);
                     let model_ids: Vec<String> = self.models.iter().map(|m| jstr(m, "id").to_string()).collect();
                     ui.horizontal(|ui| {
                         ui.label("Model");
-                        egui::ComboBox::from_id_salt("new-run-model").selected_text(truncate(&self.new_run_model, 42)).show_ui(ui, |ui| {
+                        let picker = egui::ComboBox::from_id_salt("new-run-model").selected_text(truncate(&self.new_run_model, 42)).show_ui(ui, |ui| {
                             for id in &model_ids {
                                 ui.selectable_value(&mut self.new_run_model, id.clone(), id);
                             }
-                        });
+                        }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Model"));
                     });
                     let task_ids: Vec<String> = self.tasks.iter().map(|t| jstr(t, "id").to_string()).collect();
                     ui.horizontal(|ui| {
                         ui.label("Task");
-                        egui::ComboBox::from_id_salt("new-run-task").selected_text(truncate(&self.new_run_task, 42)).show_ui(ui, |ui| {
+                        let picker = egui::ComboBox::from_id_salt("new-run-task").selected_text(truncate(&self.new_run_task, 42)).show_ui(ui, |ui| {
                             for id in &task_ids {
                                 ui.selectable_value(&mut self.new_run_task, id.clone(), id);
                             }
-                        });
+                        }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Task"));
                     });
                     ui.horizontal(|ui| {
                         ui.label("Reasoning");
@@ -3147,7 +3368,7 @@ impl NativeApp {
                         }
                     }
                     if !self.new_run_message.is_empty() {
-                        ui.label(egui::RichText::new(&self.new_run_message).size(11.5).color(pal.muted));
+                        ui.label(egui::RichText::new(&self.new_run_message).size(13.0).color(pal.muted));
                     }
                 });
             self.new_run_open = open;
@@ -3158,9 +3379,7 @@ impl NativeApp {
 impl Drop for NativeApp {
     fn drop(&mut self) {
         // Stop only the server this window started.
-        if let Some(server) = self.child.as_mut() {
-            let _ = server.kill();
-        }
+        engine::stop(&self.child);
     }
 }
 
@@ -3179,9 +3398,10 @@ impl eframe::App for NativeApp {
         if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Num0)) {
             self.ui_scale = 1.0;
         }
-        if ctx.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::D)) {
-            self.dark = !self.dark;
+        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::D)) {
+            self.theme = Some(!self.dark);
         }
+        self.dark = self.theme.unwrap_or(ctx.system_theme() == Some(egui::Theme::Dark));
         self.save_ui_prefs();
         ctx.set_zoom_factor(self.ui_scale);
 
@@ -3199,6 +3419,7 @@ impl eframe::App for NativeApp {
             || self.probe_pending.is_some()
             || self.probe_refreshing
             || self.settings_saving
+            || matches!(self.update, UpdateState::Checking | UpdateState::Installing)
             || self.components_busy
             || self.prism_running.is_some();
         if busy {
@@ -3207,7 +3428,7 @@ impl eframe::App for NativeApp {
 
         let pal = Palette::new(self.dark);
         apply_theme(&ctx, &pal);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("refreshing"), self.refreshing));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("refreshing"), self.refreshing));
 
         egui::Panel::left("nav")
             .resizable(false)
@@ -3265,6 +3486,10 @@ impl eframe::App for NativeApp {
                     .show(ui, |ui| {
                         ui.add_space((1.0 - eased) * 8.0);
                         ui.multiply_opacity(0.05 + 0.95 * eased);
+                        if self.port.is_none() {
+                            self.engine_view(ui, &pal);
+                            return;
+                        }
                         match self.view {
                             View::Overview => self.overview(ui, &pal),
                             View::Runs => self.runs_view(ui, &pal),
@@ -3294,7 +3519,7 @@ impl eframe::App for NativeApp {
                     (age / 0.18).clamp(0.0, 1.0)
                 };
                 let slide = (1.0 - (age / 0.2).clamp(0.0, 1.0).powi(2)) * 12.0;
-                egui::Area::new(egui::Id::new("toast"))
+                egui::Area::new(egui::Id::unique("toast"))
                     .anchor(Align2::CENTER_BOTTOM, [0.0, -24.0 + slide])
                     .order(egui::Order::Foreground)
                     .interactable(false)
@@ -3617,6 +3842,7 @@ fn paint_spinner(painter: &egui::Painter, center: Pos2, radius: f32, color: Colo
 
 fn icon_button(ui: &mut egui::Ui, pal: &Palette, icon: Icon, tooltip: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tooltip));
     let id = ui.make_persistent_id((
         "icon-btn",
         tooltip,
@@ -3637,7 +3863,7 @@ fn icon_button(ui: &mut egui::Ui, pal: &Palette, icon: Icon, tooltip: &str) -> b
         Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
-    if tooltip == "Refresh all data" && ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("refreshing")).unwrap_or(false)) {
+    if tooltip == "Refresh all data" && ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::unique("refreshing")).unwrap_or(false)) {
         let t = ui.input(|i| i.time) as f32;
         paint_spinner(ui.painter(), rect.center(), 8.0, fg, t);
     } else {
@@ -3649,6 +3875,7 @@ fn icon_button(ui: &mut egui::Ui, pal: &Palette, icon: Icon, tooltip: &str) -> b
 fn primary_button(ui: &mut egui::Ui, pal: &Palette, icon: Option<Icon>, label: &str) -> bool {
     let width = 104.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let id = ui.make_persistent_id(("primary-btn", label, rect.min.x.round() as i32, rect.min.y.round() as i32));
     let hover = ui.ctx().animate_bool_with_time(id, response.hovered(), 0.14);
     if hover > 0.0 && hover < 1.0 {
@@ -3674,6 +3901,7 @@ fn primary_button(ui: &mut egui::Ui, pal: &Palette, icon: Option<Icon>, label: &
 
 fn probe_chip(ui: &mut egui::Ui, pal: &Palette, value: &str, label: &str, active: bool, pending: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let id = ui.make_persistent_id(("probe-chip", value));
     let hover = ui.ctx().animate_bool_with_time(id, response.hovered(), 0.14);
     let activate = ui.ctx().animate_bool_with_time(id.with("active"), active, 0.18);
@@ -3705,7 +3933,7 @@ fn probe_chip(ui: &mut egui::Ui, pal: &Palette, value: &str, label: &str, active
         Pos2::new(rect.left() + 22.0, rect.center().y),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(12.0),
+        FontId::proportional(13.0),
         fg,
     );
     response.on_hover_text(format!("Probe only {label}")).clicked() && !active
@@ -3721,13 +3949,14 @@ fn toast_line(ui: &mut egui::Ui, pal: &Palette, icon: Icon, text: &str, color: C
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 paint_icon(ui.painter(), rect, icon, color, 1.75);
-                ui.label(egui::RichText::new(text).size(12.5).color(pal.text));
+                ui.label(egui::RichText::new(text).size(13.0).color(pal.text));
             });
         });
 }
 
 fn sidebar_settings_button(ui: &mut egui::Ui, pal: &Palette, active: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Settings"));
     let id = ui.make_persistent_id("sidebar-settings");
     let hover = ui.ctx().animate_bool_with_time(id, response.hovered(), 0.15);
     let activate = ui.ctx().animate_bool_with_time(id.with("active"), active, 0.18);
@@ -3768,6 +3997,7 @@ fn sidebar_settings_button(ui: &mut egui::Ui, pal: &Palette, active: bool) -> bo
 fn sidebar_item(ui: &mut egui::Ui, pal: &Palette, icon: Icon, label: &str, active: bool, badge: Option<&str>) -> bool {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let id = ui.make_persistent_id(("nav-item", label));
     let hover = ui.ctx().animate_bool_with_time(id, response.hovered(), 0.15);
     let activate = ui.ctx().animate_bool_with_time(id.with("active"), active, 0.18);
@@ -3832,7 +4062,7 @@ fn sidebar_item(ui: &mut egui::Ui, pal: &Palette, icon: Icon, label: &str, activ
             badge_rect.center(),
             Align2::CENTER_CENTER,
             count,
-            FontId::monospace(11.0),
+            FontId::monospace(13.0),
             badge_fg,
         );
     }
@@ -3847,7 +4077,7 @@ fn sidebar_status(ui: &mut egui::Ui, pal: &Palette, online: bool, text: &str) {
             ui.painter().circle_filled(rect.center(), 6.0, color.linear_multiply(0.12));
         }
         ui.painter().circle_filled(rect.center(), 3.5, color);
-        ui.label(egui::RichText::new(text).size(12.5).color(pal.sidebar_muted));
+        ui.label(egui::RichText::new(text).size(13.0).color(pal.sidebar_muted));
     });
 }
 
@@ -3862,7 +4092,7 @@ fn badge(ui: &mut egui::Ui, pal: &Palette, text: &str, fg: Color32, bg: Color32)
                 ui.spacing_mut().item_spacing.x = 5.0;
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
                 ui.painter().circle_filled(rect.center(), 2.6, fg);
-                ui.label(egui::RichText::new(text).size(12.5).strong().color(fg));
+                ui.label(egui::RichText::new(text).size(13.0).strong().color(fg));
             });
         });
 }
@@ -3879,7 +4109,7 @@ fn panel<R>(ui: &mut egui::Ui, pal: &Palette, title: &str, subtitle: &str, add: 
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new(title).strong().size(15.0).color(pal.text));
                     if !subtitle.is_empty() {
-                        ui.label(egui::RichText::new(subtitle).size(12.5).color(pal.muted));
+                        ui.label(egui::RichText::new(subtitle).size(13.0).color(pal.muted));
                     }
                 });
             });
@@ -3917,7 +4147,7 @@ fn kpi_card(ui: &mut egui::Ui, pal: &Palette, label: &str, value: &str, unit: &s
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new(label).size(11.5).strong().color(pal.muted));
+            ui.label(egui::RichText::new(label).size(13.0).strong().color(pal.muted));
             ui.horizontal(|ui| {
                 ui.label(display_text(value, 30.0).strong().color(pal.text));
                 if !unit.is_empty() {
@@ -3925,7 +4155,7 @@ fn kpi_card(ui: &mut egui::Ui, pal: &Palette, label: &str, value: &str, unit: &s
                 }
             });
             if !sub.is_empty() {
-                ui.label(egui::RichText::new(sub).size(11.5).color(pal.muted));
+                ui.label(egui::RichText::new(sub).size(13.0).color(pal.muted));
             }
         });
 }
@@ -4017,7 +4247,7 @@ fn line_chart(ui: &mut egui::Ui, pal: &Palette, points: &[f64], height: f32) {
         painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], Stroke::new(1.0, pal.border_soft));
     }
     if points.len() < 2 {
-        painter.text(rect.center(), Align2::CENTER_CENTER, "No scored runs yet", FontId::proportional(12.0), pal.muted);
+        painter.text(rect.center(), Align2::CENTER_CENTER, "No scored runs yet", FontId::proportional(13.0), pal.muted);
         return;
     }
     let progress = ui.ctx().animate_value_with_time(ui.scope_id().with("line-chart-in"), 1.0, 0.45);
@@ -4085,8 +4315,8 @@ fn donut_chart(ui: &mut egui::Ui, pal: &Palette, counts: &[(String, usize)], hei
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(9.0, 9.0), Sense::hover());
                     ui.painter().circle_filled(rect.center(), 3.5, pal.chart(index));
-                    ui.label(egui::RichText::new(truncate(label, 24)).size(11.5));
-                    ui.label(egui::RichText::new(format!("{count} · {:.0}%", *count as f32 / total as f32 * 100.0)).size(11.5).color(pal.muted));
+                    ui.label(egui::RichText::new(truncate(label, 24)).size(13.0));
+                    ui.label(egui::RichText::new(format!("{count} · {:.0}%", *count as f32 / total as f32 * 100.0)).size(13.0).color(pal.muted));
                 });
             }
         });
@@ -4095,9 +4325,9 @@ fn donut_chart(ui: &mut egui::Ui, pal: &Palette, counts: &[(String, usize)], hei
 
 fn about_row(ui: &mut egui::Ui, pal: &Palette, label: &str, value: &str) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(label).size(12.5).color(pal.muted));
+        ui.label(egui::RichText::new(label).size(13.0).color(pal.muted));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(egui::RichText::new(value).size(12.5).strong().color(pal.text));
+            ui.label(egui::RichText::new(value).size(13.0).strong().color(pal.text));
         });
     });
 }
@@ -4108,46 +4338,60 @@ fn form_grid(ui: &mut egui::Ui, _columns: usize, mut add: impl FnMut(&mut egui::
 
 fn field(ui: &mut egui::Ui, label: &str, value: &mut String) {
     ui.vertical(|ui| {
-        ui.label(egui::RichText::new(label).size(11.5));
-        ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY));
+        let name = ui.label(egui::RichText::new(label).size(13.0)).id;
+        ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY)).labelled_by(name);
+    });
+}
+
+/// A key is typed hidden and never shown again once it is saved.
+fn secret_field(ui: &mut egui::Ui, label: &str, value: &mut String, saved: bool) {
+    ui.vertical(|ui| {
+        let name = ui.label(egui::RichText::new(label).size(13.0)).id;
+        let hint = if saved { "A key is saved. Type a new one to replace it." } else { "Not set" };
+        ui.add(egui::TextEdit::singleline(value).password(true).hint_text(hint).desired_width(f32::INFINITY)).labelled_by(name);
     });
 }
 
 fn label_combo(ui: &mut egui::Ui, label: &str, value: &mut String, options: &[&str]) {
     ui.vertical(|ui| {
-        ui.label(egui::RichText::new(label).size(11.5));
-        egui::ComboBox::from_id_salt(format!("combo-{label}")).selected_text(value.clone()).show_ui(ui, |ui| {
+        ui.label(egui::RichText::new(label).size(13.0));
+        let picker = egui::ComboBox::from_id_salt(format!("combo-{label}")).selected_text(value.clone()).show_ui(ui, |ui| {
             for option in options {
                 ui.selectable_value(value, (*option).to_string(), *option);
             }
-        });
+        }).response;
+picker.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, label));
     });
 }
 
 fn table_models(ui: &mut egui::Ui, pal: &Palette, rows: &[&Value], builtin: bool) {
     egui::Grid::new(format!("mtp_{builtin}")).num_columns(5).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
         for header in ["Model", "MTP", "Tested", "Speedup", "Recommendation"] {
-            ui.label(egui::RichText::new(header).size(11.5).strong().color(pal.muted));
+            ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
         }
         ui.end_row();
         for row in rows {
-            ui.label(egui::RichText::new(truncate(jstr(row, "model"), 38)).strong().size(12.5));
+            ui.label(egui::RichText::new(truncate(jstr(row, "model"), 38)).strong().size(13.0));
             ui.label(jstr(row, "mtp"));
             ui.label(jstr(row, "tested"));
             ui.label(fmt_num(jf(row, "speedup"), 2));
-            ui.label(egui::RichText::new(truncate(jstr(row, "recommendation"), 30)).size(11.5).color(pal.muted));
+            ui.label(egui::RichText::new(truncate(jstr(row, "recommendation"), 30)).size(13.0).color(pal.muted));
             ui.end_row();
         }
     });
 }
 
 /// Open the native window. Blocks until it is closed.
-pub fn run(port: Option<u16>, child: Option<Child>) -> eframe::Result<()> {
+pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([980.0, 640.0])
-            .with_title("LLMOptimiser"),
+            .with_title("LLMOptimiser")
+            .with_app_id("llmoptimiser")
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../../assets/llmoptimiser.png")).unwrap_or_default(),
+            ),
         ..Default::default()
     };
     eframe::run_native(
@@ -4157,7 +4401,167 @@ pub fn run(port: Option<u16>, child: Option<Child>) -> eframe::Result<()> {
             install_fonts(&cc.egui_ctx);
             let pal = Palette::new(false);
             apply_theme(&cc.egui_ctx, &pal);
-            Ok(Box::new(NativeApp::new(port, child)))
+            let mut app = NativeApp::new();
+            app.start_engine();
+            Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved() -> Value {
+        json!({
+            "lm_studio_url": "http://127.0.0.1:1234", "web_port": 8080, "timeout_seconds": 300,
+            "default_profile": "balanced", "gpu_vram_gb": 12.0, "unsloth_api_key_set": true
+        })
+    }
+
+    fn refreshed(settings: Value) -> RefreshData {
+        RefreshData {
+            version: "1.0.0".into(),
+            models: Vec::new(),
+            runs: Vec::new(),
+            sandbox_runs: Vec::new(),
+            status: Value::Null,
+            stats: Value::Null,
+            loaded: Value::Null,
+            settings,
+            prism: Value::Null,
+            prism_outputs: Vec::new(),
+            mtp_models: Vec::new(),
+            schedule_jobs: Vec::new(),
+            schedule_quiet: Value::Null,
+            ladder: Vec::new(),
+            tasks: Vec::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    fn app() -> NativeApp {
+        let mut app = NativeApp::new();
+        app.apply_refresh(refreshed(saved()));
+        app
+    }
+
+    #[test]
+    fn a_refresh_keeps_unsaved_edits() {
+        let mut app = app();
+        assert!(!app.unsaved());
+        app.form.timeout_seconds = "600".into();
+        app.apply_refresh(refreshed(saved()));
+        assert_eq!(app.form.timeout_seconds, "600");
+        assert!(app.unsaved());
+    }
+
+    #[test]
+    fn a_refresh_shows_values_changed_elsewhere() {
+        let mut app = app();
+        let mut other = saved();
+        other["timeout_seconds"] = json!(450);
+        app.apply_refresh(refreshed(other));
+        assert_eq!(app.form.timeout_seconds, "450");
+        assert!(!app.unsaved());
+    }
+
+    #[test]
+    fn only_changed_fields_are_sent_and_numbers_are_checked() {
+        let mut app = app();
+        app.form.timeout_seconds = "600".into();
+        app.form.gpu_vram_gb = String::new();
+        assert_eq!(app.changed_settings().unwrap(), json!({ "timeout_seconds": 600, "gpu_vram_gb": null }));
+        app.form.web_port = "80a".into();
+        assert!(app.changed_settings().unwrap_err().contains("Port"));
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_edits_and_a_saved_key_is_forgotten() {
+        let mut app = app();
+        app.form.unsloth_api_key = "test-key".into();
+        app.settings_saved(app.form.clone(), Err("refused".into()));
+        assert!(app.unsaved());
+        assert_eq!(app.settings_error, "refused");
+        app.settings_saved(app.form.clone(), Ok(Value::Null));
+        assert!(!app.unsaved());
+        assert!(app.form.unsloth_api_key.is_empty());
+    }
+
+    #[test]
+    fn validation_errors_become_one_sentence() {
+        let answer = json!({"detail": [{"loc": ["body", "web_port"], "msg": "Input should be greater"}]});
+        assert_eq!(refusal(&answer).unwrap(), "web port: Input should be greater");
+        assert_eq!(refusal(&json!({"message": "ok"})), None);
+    }
+
+    #[test]
+    fn times_are_comparable_with_iso_texts() {
+        assert_eq!(iso_time(0), "1970-01-01T00:00:00");
+        assert_eq!(iso_time(1_709_210_096), "2024-02-29T12:34:56");
+    }
+
+    /// Draws every page with invented data. Set `SCREENSHOTS` to a folder to
+    /// keep the pictures.
+    #[test]
+    fn every_page_draws_without_an_engine_problem() {
+        let folder = std::env::var_os("SCREENSHOTS").map(std::path::PathBuf::from);
+        for dark in [false, true] {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size([1440.0, 900.0])
+                .build_eframe(|cc| {
+                    install_fonts(&cc.egui_ctx);
+                    let mut app = NativeApp::new();
+                    app.saved_theme = Some(dark);
+                    app.theme = Some(dark);
+                    app.ui_scale = 1.0;
+                    app.saved_scale = 1.0;
+                    app
+                });
+            let keep = |harness: &mut egui_kittest::Harness<NativeApp>, name: String| {
+                harness.run_steps(30);
+                if let Some(folder) = &folder {
+                    let image = harness.render().expect("render");
+                    image.save(folder.join(format!("{name}-{}.png", if dark { "dark" } else { "light" }))).expect("save");
+                }
+            };
+            keep(&mut harness, "starting".into());
+            harness.state_mut().engine = EngineState::Failed("The engine is missing. Download the complete package again.".into());
+            keep(&mut harness, "failed".into());
+            let state = harness.state_mut();
+            state.apply_refresh(refreshed(saved()));
+            state.models = ["demo-model-8b", "example-coder-4b", "sample-vision-12b"]
+                .map(|name| json!({"id": format!("example/{name}"), "quantization": "Q4_K_M", "type": "llm"}))
+                .to_vec();
+            state.status = json!({
+                "lm_studio": {"connected": true, "provider": "lm-studio", "url": "http://127.0.0.1:1234"},
+                "hardware": {"cpu_name": "Example CPU", "cpu_cores_physical": 8, "cpu_cores_logical": 16,
+                    "total_ram_gb": 32.0, "mem_free_gb": 18.5, "disk_total_gb": 1000, "disk_free_gb": 420,
+                    "gpus": [{"name": "Example GPU", "vram_gb": 12.0, "driver_version": "1.0"}]}
+            });
+            state.sandbox_runs = (0..18)
+                .map(|i| json!({
+                    "run_id": format!("demo-{i}"), "model": format!("example/{}", ["demo-model-8b", "example-coder-4b", "sample-vision-12b"][i % 3]),
+                    "task": (["company_website", "cad_mounting_plate", "research_summary"][i % 3]),
+                    "status": "completed", "passed": i % 5 != 0, "final_score": 0.62 + (i * 7 % 18) as f64 / 50.0,
+                    "generation_tok_s": 24.0 + (i % 3) as f64 * 17.0 + i as f64 / 3.0, "prefill_tok_s": 410.0 + i as f64 * 9.0,
+                    "duration_s": 38.0 + i as f64 * 4.0, "settings": {"context_length": 8192},
+                    "ts": iso_time(1_780_000_000 + i as i64 * 40_000)
+                }))
+                .collect();
+            // Port 9 is never contacted: drawing alone sends no request.
+            state.port = Some(9);
+            for view in View::ALL {
+                harness.state_mut().view = view;
+                harness.state_mut().view_started = Instant::now() - Duration::from_secs(1);
+                keep(&mut harness, format!("page-{}", view.label().replace(' ', "-").replace('/', "-").to_lowercase()));
+            }
+            harness.state_mut().view = View::Settings;
+            harness.state_mut().form.timeout_seconds = "600".into();
+            for tab in 0..6 {
+                harness.state_mut().settings_tab = tab;
+                keep(&mut harness, format!("settings-{tab}"));
+            }
+        }
+    }
 }
