@@ -143,7 +143,7 @@
   --scrim: rgba(3, 5, 8, .72);
   --sidebar-bg: #0d1013;
   --sidebar-ink: #aab0bb;
-  --sidebar-muted: #727986;
+  --sidebar-muted: #7c838f;
   --sidebar-border: #1c2128;
 }
 
@@ -1318,6 +1318,7 @@ tbody tr:hover { background: var(--surface-warm); }
 
 </style>
       <link rel="stylesheet" href="/static/css/workspace-components.css?v=48" />
+      <script src="/static/js/i18n.js?v=47"></script>
       <script src="/static/js/reference-api.js?v=47"></script>
   </head>
   <body>
@@ -1738,8 +1739,8 @@ tbody tr:hover { background: var(--surface-warm); }
     }
   }
 
-  function fmtTime(d) { return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); }
-  function fmtDate(d) { return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
+  function fmtTime(d) { return d.toLocaleTimeString(window.I18N.locale, { hour: '2-digit', minute: '2-digit' }); }
+  function fmtDate(d) { return d.toLocaleDateString(window.I18N.locale, { month: 'short', day: 'numeric', year: 'numeric' }); }
   function timeAgo(d) {
     const s = Math.max(0, (Date.now() - d.getTime()) / 1000);
     if (s < 60) return 'just now';
@@ -1895,7 +1896,7 @@ tbody tr:hover { background: var(--surface-warm); }
   function timingTable(r) {
     const total = totalMs(r);
     const rows = stageList(r).map((s) => `<tr><td>${esc(s.name)}</td><td class="cell-num">${fmtMs(s.ms)}</td><td class="cell-num">${(s.ms / Math.max(total, 1) * 100).toFixed(1)}%</td></tr>`).join('');
-    return `<div class="table-wrap"><table class="timeline-table"><thead><tr><th>Stage</th><th>Duration</th><th>Share</th></tr></thead><tbody>${rows}<tr><td><b>Total to finish</b></td><td class="cell-num"><b>${fmtMs(total)}</b></td><td class="cell-num">100%</td></tr></tbody></table></div>`;
+    return `<div class="table-wrap" tabindex="0"><table class="timeline-table"><thead><tr><th>Stage</th><th>Duration</th><th>Share</th></tr></thead><tbody>${rows}<tr><td><b>Total to finish</b></td><td class="cell-num"><b>${fmtMs(total)}</b></td><td class="cell-num">100%</td></tr></tbody></table></div>`;
   }
 
   function scoreChart(runs) {
@@ -2004,7 +2005,7 @@ tbody tr:hover { background: var(--surface-warm); }
       const best = list.slice().sort((a, b) => b.score - a.score)[0];
       return `<tr><td class="cell-num">${c / 1024}k</td><td class="cell-num">${num(avg(list, 'score'))}</td><td class="cell-num">${num(avg(list, 'decodeTps'))}</td><td class="cell-num">${num(avg(list, 'prefillTps'), 0)}</td><td class="cell-num">${num(avg(list, 'thinkingTokens'), 0)}</td><td class="cell-num">${num(avg(list, 'contextFill'), 0)}%</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(best.id)}">Open run</button></td></tr>`;
     }).join('');
-    return `<div class="table-wrap"><table><thead><tr><th>Context</th><th>Quality</th><th>Decode</th><th>Prefill</th><th>Thinking tok</th><th>Fill</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return `<div class="table-wrap" tabindex="0"><table><thead><tr><th>Context</th><th>Quality</th><th>Decode</th><th>Prefill</th><th>Thinking tok</th><th>Fill</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
   function groupHeadHtml(m, runs, expanded) {
@@ -2052,7 +2053,7 @@ tbody tr:hover { background: var(--surface-warm); }
       return `<article class="overview-group">
         ${groupHeadHtml(g.m, g.runs, state.expandedRunsModels.has(g.m.id))}
         ${state.expandedRunsModels.has(g.m.id) ? `<div class="overview-group-body"><div class="stage-grid">${stageAvgs.map((s) => `<div><span>${esc(s.n)}</span><b>${num(s.v, 0)} ms</b><div class="meter"><span style="width:${clamp((s.v || 0) / 1200 * 100, 0, 100).toFixed(0)}%"></span></div></div>`).join('')}</div>
-          <div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th></th></tr></thead><tbody>${g.runs.slice(0, 8).map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${timeAgo(r.createdAt)}</small></td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td></tr>`).join('')}</tbody></table></div>
+          <div class="table-wrap" tabindex="0"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th></th></tr></thead><tbody>${g.runs.slice(0, 8).map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${timeAgo(r.createdAt)}</small></td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td></tr>`).join('')}</tbody></table></div>
           ${g.runs.length > 8 ? `<p class="snapshot-note">Showing 8 of ${g.runs.length} runs — open Runs for the full history.</p>` : ''}</div>` : ''}
       </article>`;
     }).join('');
@@ -2126,7 +2127,7 @@ tbody tr:hover { background: var(--surface-warm); }
         <select class="field-select" data-bind="sort" aria-label="Sort runs">${[['recent', 'Newest first'], ['score', 'Highest score'], ['decode', 'Fastest decode'], ['latency', 'Lowest latency'], ['name', 'Name A–Z']].map(([v, l]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       </div><button class="btn ${state.tidy ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-action="toggle-tidy" title="${state.tidy ? 'Leave tidy mode' : 'Select runs to archive or delete them'}">${icon(state.tidy ? 'check' : 'tag')} ${state.tidy ? 'Done tidying' : 'Tidy up'}</button></div>
         ${bulk}
-        <div class="table-wrap"><table><thead><tr><th class="cell-check"></th><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Latency</th><th></th></tr></thead><tbody>${grouped || `<tr><td colspan="8"><div class="empty">${icon('search')}<h3>No runs match</h3><p>Try a different search or clear the filters.</p><button class="btn btn-secondary btn-sm" type="button" data-action="clear-filters">Clear filters</button></div></td></tr>`}</tbody></table></div>
+        <div class="table-wrap" tabindex="0"><table><thead><tr><th class="cell-check"></th><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Latency</th><th></th></tr></thead><tbody>${grouped || `<tr><td colspan="8"><div class="empty">${icon('search')}<h3>No runs match</h3><p>Try a different search or clear the filters.</p><button class="btn btn-secondary btn-sm" type="button" data-action="clear-filters">Clear filters</button></div></td></tr>`}</tbody></table></div>
         <div class="panel-foot">Showing ${runs.length} of ${state.runs.length} runs</div></section>
     </div>`;
   }
@@ -2190,7 +2191,7 @@ tbody tr:hover { background: var(--surface-warm); }
       <td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td>
     </tr>`;
     const section = (title, rows, cls) => rows.length
-      ? `<div class="sandbox-section ${cls || ''}"><p class="sandbox-section-head">${esc(title)} <span>${rows.length}</span></p><div class="table-wrap"><table><thead><tr><th>Model</th><th>Status</th><th>Score</th><th>Decode</th><th>Context</th><th>Tokens</th><th>Time</th><th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div></div>`
+      ? `<div class="sandbox-section ${cls || ''}"><p class="sandbox-section-head">${esc(title)} <span>${rows.length}</span></p><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>Status</th><th>Score</th><th>Decode</th><th>Context</th><th>Tokens</th><th>Time</th><th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div></div>`
       : '';
     return `<div class="view">
       ${viewHead('Sandbox', 'Experiments', 'Pick one test and compare every model that ran it. Failed and not-measured runs are listed at the bottom.', `${modeToggle}<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI commands</button>`)}
@@ -2249,7 +2250,7 @@ tbody tr:hover { background: var(--surface-warm); }
       const loadText = st.loadMs == null ? '—' : fmtSeconds(st.loadMs);
       const nmText = st.notMeasured.length ? ` · NM ${st.notMeasured.length}` : '';
       return `<article class="model-group ${open ? 'is-open' : ''}"><div class="model-group-head">
-        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="color:${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>Pass ${st.passed.length}/${st.tasks.length} · Fail ${st.failed.length}${nmText} · Avg ${avgText} · ${perfText} · load ${loadText} · ${g.runs.length} runs</small></span><span class="model-count">${st.passed.length}/${st.tasks.length}</span>${icon('chevron', 'chev')}</button>
+        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="box-shadow:inset 0 0 0 2px ${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>Pass ${st.passed.length}/${st.tasks.length} · Fail ${st.failed.length}${nmText} · Avg ${avgText} · ${perfText} · load ${loadText} · ${g.runs.length} runs</small></span><span class="model-count">${st.passed.length}/${st.tasks.length}</span>${icon('chevron', 'chev')}</button>
         ${open ? `<button class="icon-btn" type="button" data-action="close-model-group" aria-label="Close model group" title="Close">${icon('close')}</button>` : ''}</div>
         ${open ? `<div class="model-runs">${openSection('Success', current)}${foldedSection('Failed', failed, 'is-failed')}${foldedSection('Not measured', notMeasured, 'is-older')}${foldedSection('Older runs', older, 'is-older')}</div>` : ''}</article>`;
     }).join('');
@@ -2421,7 +2422,7 @@ tbody tr:hover { background: var(--surface-warm); }
       <div class="rating-line rating-line-panel"><span>Your rating for this model</span>${ratingStars('model', m.id)}${loadPill(m.id)}</div>
       <section class="kpi-grid">${cards.map(([l, v, s]) => `<article class="panel kpi"><span class="kpi-label">${esc(l)}</span><strong class="kpi-value kpi-value--sm">${esc(v)}</strong><span class="kpi-sub">${esc(s)}</span></article>`).join('')}</section>
       <section class="panel"><div class="panel-head"><div><h2>Model analytics</h2><p>Speed, context, accuracy and your ratings for this model</p></div></div><div class="panel-body">
-        <div class="table-wrap"><table><thead><tr><th>Metric</th><th>Value</th><th>Basis</th></tr></thead><tbody>
+        <div class="table-wrap" tabindex="0"><table><thead><tr><th>Metric</th><th>Value</th><th>Basis</th></tr></thead><tbody>
           <tr><td>Runs tracked</td><td class="cell-num">${runs.length}</td><td>all runs for this model</td></tr>
           <tr><td>Measured runs</td><td class="cell-num">${runs.filter((r) => r.decodeTps != null || r.score != null).length}</td><td>at least one measurement</td></tr>
           <tr><td>Avg decode</td><td class="cell-num">${num(avg(runs.filter((r) => r.decodeTps != null), 'decodeTps'), 2)} tok/s</td><td>${runs.filter((r) => r.decodeTps != null).length} runs</td></tr>
@@ -2433,7 +2434,7 @@ tbody tr:hover { background: var(--surface-warm); }
           <tr><td>Your model rating</td><td class="cell-num">${ratingFor('model', m.id) || '—'}</td><td>out of 5 stars</td></tr>
           <tr><td>Avg run rating</td><td class="cell-num">${num(avg(runs.map((r) => ratingFor('run', r.id)).filter((v) => v > 0).map((v) => ({ v })), 'v'), 2)}</td><td>${runs.filter((r) => ratingFor('run', r.id) > 0).length} rated runs</td></tr>
         </tbody></table></div>
-        ${contextSizes(runs).length ? `<div class="table-wrap mt-3"><table><thead><tr><th>Context</th><th>Runs</th><th>Avg quality</th><th>Avg decode</th><th>Best score</th></tr></thead><tbody>${contextSizes(runs).map((c) => {
+        ${contextSizes(runs).length ? `<div class="table-wrap mt-3" tabindex="0"><table><thead><tr><th>Context</th><th>Runs</th><th>Avg quality</th><th>Avg decode</th><th>Best score</th></tr></thead><tbody>${contextSizes(runs).map((c) => {
           const at = runs.filter((r) => r.contextSize === c);
           const sc = at.filter((r) => r.score != null);
           const best = sc.slice().sort((a, b) => b.score - a.score)[0];
@@ -2442,7 +2443,7 @@ tbody tr:hover { background: var(--surface-warm); }
       </div></section>
       <section class="panel"><div class="panel-head"><div><h2>Decode speed by context size</h2><p>Every measured run for this model</p></div></div><div class="panel-body">${speedByContextChart(runs)}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Quality score over time</h2><p>Scored runs only</p></div></div><div class="panel-body">${scoreChart(runs)}</div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Full timing breakdown</h2><p>Prompt processing through finish, including thinking when present</p></div></div><div class="panel-body">${best ? `<div class="timeline">${timelineRow(best, 'Best run · ' + m.label, Math.max(totalMs(best), 1))}</div>` : ''}<div class="table-wrap mt-3"><table class="timeline-table"><thead><tr><th>Stage</th><th>Average</th><th>Min</th><th>Max</th></tr></thead><tbody>${stageStats.map((s) => `<tr><td>${esc(s.n)}</td><td class="cell-num">${fmtMs(s.avg)}</td><td class="cell-num">${fmtMs(s.min)}</td><td class="cell-num">${fmtMs(s.max)}</td></tr>`).join('')}</tbody></table></div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Full timing breakdown</h2><p>Prompt processing through finish, including thinking when present</p></div></div><div class="panel-body">${best ? `<div class="timeline">${timelineRow(best, 'Best run · ' + m.label, Math.max(totalMs(best), 1))}</div>` : ''}<div class="table-wrap mt-3" tabindex="0"><table class="timeline-table"><thead><tr><th>Stage</th><th>Average</th><th>Min</th><th>Max</th></tr></thead><tbody>${stageStats.map((s) => `<tr><td>${esc(s.n)}</td><td class="cell-num">${fmtMs(s.avg)}</td><td class="cell-num">${fmtMs(s.min)}</td><td class="cell-num">${fmtMs(s.max)}</td></tr>`).join('')}</tbody></table></div></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Best configuration</h2><p>From the highest-scoring run${best ? ' · ' + best.name : ''}</p></div>${best ? `<button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(best.id)}">Open run</button>` : ''}</div>
         <div class="panel-body">${best ? `<div class="config-grid">${Object.entries(best.config).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div><p class="snapshot-note mt-3">Score ${num(best.score)} · decode ${num(best.decodeTps)} t/s @ ${best.contextSize} tokens</p>` : '<p class="snapshot-note">No scored run yet.</p>'}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Apply best configuration</h2><p>Program best or your personal winner → harness preset</p></div></div><div class="panel-body">
@@ -2462,14 +2463,14 @@ tbody tr:hover { background: var(--surface-warm); }
             <label class="field"><span><input type="radio" name="config-source" value="personal" data-bind="config-source" ${state.configSource === 'personal' ? 'checked' : ''}/> Use personal winner</span></label>
             <div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="load-program-winner" ${best && best.config ? '' : 'disabled title="No scored run yet"'}>${icon('download')} Load program winner</button><button class="btn btn-secondary btn-sm" type="button" data-action="save-personal-config">${icon('star')} Save as personal winner</button>${personal ? `<button class="btn btn-ghost btn-sm" type="button" data-action="reset-personal-config">Remove</button>` : ''}</div></div>
         </div>
-        <div class="field"><span>Target harness</span><select class="field-select" data-bind="harness">${HARNESS.map((h) => `<option value="${h.id}" ${state.harness === h.id ? 'selected' : ''}>${h.label}</option>`).join('')}</select></div>
+        <div class="field"><span>Target harness</span><select class="field-select" data-bind="harness" aria-label="Target harness">${HARNESS.map((h) => `<option value="${h.id}" ${state.harness === h.id ? 'selected' : ''}>${h.label}</option>`).join('')}</select></div>
         <div class="page-actions"><button class="btn btn-primary btn-sm" type="button" data-action="apply-config">${icon('bolt')} Apply to preset</button><button class="btn btn-secondary btn-sm" type="button" data-action="copy-preset">${icon('copy')} Copy preset</button><button class="btn btn-secondary btn-sm" type="button" data-action="download-preset">${icon('download')} Download</button></div>
         ${state.appliedPreset && state.appliedPreset.model === m.id ? `<div class="notice mt-3">${icon('check')}<span>Preset generated for <strong>${esc((HARNESS.find((h) => h.id === state.appliedPreset.harness) || {}).label)}</strong> from <strong>${state.appliedPreset.source === 'personal' ? 'your personal winner' : 'program best'}</strong> at ${fmtTime(state.appliedPreset.at)}.</span></div>` : ''}
-        <div class="field"><span>Generated preset</span><pre class="code-block preset-preview" id="preset-preview"></pre></div>
+        <div class="field"><span>Generated preset</span><pre class="code-block preset-preview" id="preset-preview" tabindex="0"></pre></div>
         <div class="field"><span>CLI command</span><code id="preset-command" class="snapshot-note"></code><button class="btn btn-ghost btn-sm" type="button" data-action="copy-preset-command">${icon('copy')} Copy command</button></div>
       </div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Optimise runs</h2><p>${optimiseRuns.length} configuration-search runs on this model</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="compare">Compare ${icon('arrowRight')}</button></div><div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th>Latency</th><th></th></tr></thead><tbody>${runRows(optimiseRuns)}</tbody></table></div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Sandbox runs</h2><p>${sandboxRuns.length} intelligence and output tests on this model</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="compare">Compare ${icon('arrowRight')}</button></div><div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th>Latency</th><th></th></tr></thead><tbody>${runRows(sandboxRuns)}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Optimise runs</h2><p>${optimiseRuns.length} configuration-search runs on this model</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="compare">Compare ${icon('arrowRight')}</button></div><div class="table-wrap" tabindex="0"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th>Latency</th><th></th></tr></thead><tbody>${runRows(optimiseRuns)}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Sandbox runs</h2><p>${sandboxRuns.length} intelligence and output tests on this model</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="compare">Compare ${icon('arrowRight')}</button></div><div class="table-wrap" tabindex="0"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th>Latency</th><th></th></tr></thead><tbody>${runRows(sandboxRuns)}</tbody></table></div></section>
     </div>`;
   }
 
@@ -2503,10 +2504,10 @@ tbody tr:hover { background: var(--surface-warm); }
     const custom = state.customTests.map((t, i) => `<tr><td class="cell-main"><strong>${esc(t.name)}</strong><small>Custom command · ${esc(t.kind)} → ${esc(t.output)}</small></td><td>${esc(t.input)}</td><td>${esc(t.output)}</td><td><span class="pill pill-neutral"><span class="dot"></span>CLI only</span></td><td class="cell-num">—</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="copy-custom-test" data-index="${i}">${icon('copy')} Copy command</button><button class="btn btn-ghost btn-sm" type="button" data-action="delete-custom-test" data-index="${i}" aria-label="Delete test">${icon('trash')}</button></td></tr>`).join('');
     return `<div class="view">${viewHead('Image endpoint', 'Workspace', 'Real image, audio and OCR operations against the local image endpoint.', `<button class="btn btn-secondary btn-sm" type="button" data-action="refresh-prism">${icon('refresh')} Re-check endpoint</button>`)}
       <div class="notice">${icon('info')}<span>${status}</span></div>
-      <section class="panel"><div class="panel-head"><div><h2>Built-in tests</h2><p>${tests.length} live tool operations</p></div></div><div class="table-wrap"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>Last result</th><th>Duration</th><th>Output / error</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Built-in tests</h2><p>${tests.length} live tool operations</p></div></div><div class="table-wrap" tabindex="0"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>Last result</th><th>Duration</th><th>Output / error</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Custom commands</h2><p>Define your own operation; the command is copied to the CLI, not executed here</p></div><button class="btn btn-primary btn-sm" type="button" data-action="toggle-custom-test">${icon('plus')} Add test</button></div>
         ${state.configOpen === 'test' ? `<div class="panel-body"><div class="form-grid"><label class="field"><span>Name</span><input class="field-input" id="ct-name" placeholder="My image test"/></label><label class="field"><span>Kind</span><select class="field-select" id="ct-kind"><option>image</option><option>audio</option><option>file</option></select></label><label class="field"><span>Input</span><input class="field-input" id="ct-input" placeholder="PNG / JPG"/></label><label class="field"><span>Output</span><input class="field-input" id="ct-output" placeholder="PNG"/></label><label class="field field-wide"><span>Command</span><input class="field-input" id="ct-cmd" placeholder="llm-optimiser tool my-test --input …"/></label></div><div class="form-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="cancel-custom-test">Cancel</button><button class="btn btn-primary btn-sm" type="button" data-action="save-custom-test">Save test</button></div></div>` : ''}
-        <div class="table-wrap"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>State</th><th>Duration</th><th></th></tr></thead><tbody>${custom || `<tr><td colspan="6"><div class="empty">${icon('flask')}<h3>No custom tests</h3><p>Add one to copy its command to the CLI.</p></div></td></tr>`}</tbody></table></div></section>
+        <div class="table-wrap" tabindex="0"><table><thead><tr><th>Test</th><th>Input</th><th>Output</th><th>State</th><th>Duration</th><th></th></tr></thead><tbody>${custom || `<tr><td colspan="6"><div class="empty">${icon('flask')}<h3>No custom tests</h3><p>Add one to copy its command to the CLI.</p></div></td></tr>`}</tbody></table></div></section>
       ${endpointOutputsPanel()}
     </div>`;
   }
@@ -2523,7 +2524,7 @@ tbody tr:hover { background: var(--surface-warm); }
       <div class="notice">${icon('info')}<span>Copy a command and run it in your terminal. Settings below are saved through <code>/api/settings</code> and read by the CLI.</span></div>
       <section class="panel"><div class="panel-head"><div><h2>Scripts</h2><p>${scripts.length} available · built-in + your saved scripts</p></div><button class="btn btn-primary btn-sm" type="button" data-action="toggle-custom-script">${icon('plus')} Add script</button></div>
         ${state.configOpen === 'script' ? `<div class="panel-body"><div class="form-grid"><label class="field"><span>Name</span><input class="field-input" id="cs-name" placeholder="My benchmark"/></label><label class="field"><span>Group</span><select class="field-select" id="cs-group"><option>optimise</option><option>sandbox</option><option>analysis</option><option>tools</option><option>custom</option></select></label><label class="field field-wide"><span>Description</span><input class="field-input" id="cs-desc" placeholder="What does it do?"/></label><label class="field field-wide"><span>Command</span><input class="field-input" id="cs-cmd" placeholder="llm-optimiser my-command --flag value"/></label></div><div class="form-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="cancel-custom-script">Cancel</button><button class="btn btn-primary btn-sm" type="button" data-action="save-custom-script">Save script</button></div></div>` : ''}
-        <div class="table-wrap"><table><thead><tr><th>Script</th><th>Group</th><th>Command</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
+        <div class="table-wrap" tabindex="0"><table><thead><tr><th>Script</th><th>Group</th><th>Command</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Service settings</h2><p>Endpoints, defaults, hardware overrides and the active inference provider</p></div><button class="btn btn-primary btn-sm" type="button" data-action="save-settings">${icon('check')} Save settings</button></div><div class="panel-body"><div class="form-grid">
         <label class="field"><span>LM Studio URL</span><input class="field-input" id="st-lms" value="${esc(s.lm_studio_url || '')}"/></label>
         <label class="field"><span>Image endpoint URL</span><input class="field-input" id="st-prism" value="${esc(s.prism_url || 'http://127.0.0.1:8101')}"/></label>
@@ -2625,6 +2626,7 @@ tbody tr:hover { background: var(--surface-warm); }
           <button class="theme-choice ${state.theme === 'light' ? 'is-active' : ''}" type="button" data-action="set-theme" data-color-theme="light" aria-pressed="${state.theme === 'light'}"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg> Light</button>
           <button class="theme-choice ${state.theme === 'dark' ? 'is-active' : ''}" type="button" data-action="set-theme" data-color-theme="dark" aria-pressed="${state.theme === 'dark'}"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg> Dark</button>
         </div></div>
+        <label class="field"><span>Language</span><select class="field-select" data-bind="language">${[['system', 'Like the browser'], ['en', 'English'], ['sk', 'Slovenčina']].map(([value, label]) => `<option value="${value}" ${window.I18N.choice() === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
         <div class="notice">${icon('shield')}<span><strong>Local-first.</strong> Prompts, outputs and hardware data stay on this machine unless you explicitly configure a remote endpoint.</span></div>
       </div></section>
       <section class="panel"><div class="panel-head"><div><h2>Workspace</h2><p>What this workspace is looking at right now</p></div></div><div class="panel-body"><dl class="about-list">
@@ -2732,8 +2734,8 @@ tbody tr:hover { background: var(--surface-warm); }
           <label class="field"><span>Context weight · <b id="pv-context">${p.context}</b></span><input type="range" min="0" max="100" value="${p.context}" data-bind="pref-context"/></label>
         </div></div></section>
       <section class="kpi-grid">${cards}</section>
-      <section class="panel"><div class="panel-head"><div><h2>Best in category</h2><p>Ranked by your weights</p></div></div><div class="table-wrap"><table><thead><tr><th>Category</th><th>Best run</th><th>Score</th><th>Decode</th><th>Your rating</th></tr></thead><tbody>${catRows}</tbody></table></div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Model ratings</h2><p>Rate models, then use the summary to decide</p></div></div><div class="table-wrap"><table><thead><tr><th>Model</th><th>Avg score</th><th>Avg decode</th><th>Your rating</th></tr></thead><tbody>${modelRows}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Best in category</h2><p>Ranked by your weights</p></div></div><div class="table-wrap" tabindex="0"><table><thead><tr><th>Category</th><th>Best run</th><th>Score</th><th>Decode</th><th>Your rating</th></tr></thead><tbody>${catRows}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Model ratings</h2><p>Rate models, then use the summary to decide</p></div></div><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>Avg score</th><th>Avg decode</th><th>Your rating</th></tr></thead><tbody>${modelRows}</tbody></table></div></section>
     </div>`;
   }
 
@@ -2890,7 +2892,7 @@ tbody tr:hover { background: var(--surface-warm); }
       <section class="compare-cards">${card(A, 'A')}${card(B, 'B')}</section>
       ${state.compareSection === 'optimize' ? `<section class="panel"><div class="panel-head"><div><h2>Metrics by context</h2><p>Quality, decode and prefill at each context size — click a point to open the run</p></div></div><div class="panel-body">${contextMetricsChart(state.runs.filter((r) => (r.kind || 'sandbox') === 'optimize'))}<div class="mt-4">${contextMetricsTable(state.runs.filter((r) => (r.kind || 'sandbox') === 'optimize'))}</div></div></section>` : ''}
       <section class="panel"><div class="panel-head"><div><h2>Timing from prompt to finish</h2><p>Load → Prefill → Thinking (if present) → Decode → Evaluate → Export</p></div></div><div class="panel-body">${timelineCompare(A, B)}<div class="diff mt-4"><div><h3>A · ${esc(modelLabel(A.modelId))}</h3>${timingTable(A)}</div><div><h3>B · ${esc(modelLabel(B.modelId))}</h3>${timingTable(B)}</div></div></div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Metric delta</h2><p>B relative to A — green favours B, red favours A</p></div></div><div class="table-wrap"><table><thead><tr><th>Metric</th><th>A</th><th>B</th><th>Delta</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Metric delta</h2><p>B relative to A — green favours B, red favours A</p></div></div><div class="table-wrap" tabindex="0"><table><thead><tr><th>Metric</th><th>A</th><th>B</th><th>Delta</th></tr></thead><tbody>${rows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Score history</h2><p>Recent scored runs for each selected model</p></div></div><div class="panel-body">${overlayChart(A, B)}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Output difference</h2><p>Changed lines are highlighted; identical lines are plain</p></div></div><div class="panel-body"><div class="diff"><div class="diff-col"><h3>${esc(modelName(A.modelId))} · A</h3>${renderDiff(d.oa)}</div><div class="diff-col"><h3>${esc(modelName(B.modelId))} · B</h3>${renderDiff(d.ob)}</div></div></div></section>
     </div>`;
@@ -2933,7 +2935,7 @@ tbody tr:hover { background: var(--surface-warm); }
       <p class="snapshot-note">Snapshot captured ${esc(SYSTEM.captured)}. Hardware values are read from /api/status on load. VRAM is reported by the GPU; offload is a per-model property, not a permanent GPU setting.</p>
       <section class="system-grid">${cards.map((c) => `<article class="panel sys-card">${icon(c.icon)}<h3>${esc(c.title)}</h3><strong class="sys-value">${esc(c.value)}</strong><span class="sys-sub">${esc(c.sub)}</span>${c.meter || ''}</article>`).join('')}</section>
       <section class="panel"><div class="panel-head"><div><h2>Backend endpoints</h2><p>Live status — re-probe after starting a service</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="reprobe-endpoints">${icon('refresh')} Re-probe</button></div><div class="panel-body">${(SYSTEM.endpoints || []).map((e) => `<div class="endpoint">${icon('bolt')}<span><strong>${esc(e.name)}</strong><br><code>${esc(e.url)}</code></span><span class="pill ${e.status === 'online' ? 'pill-ok' : 'pill-bad'}"><span class="dot"></span>${esc(e.status)}</span>${e.status !== 'online' ? `<button class="btn btn-ghost btn-sm" type="button" data-action="reprobe-endpoints">Retry</button>` : ''}</div>`).join('')}</div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Installed models</h2><p>${MODELS.length} models reported by LM Studio</p></div><span class="snapshot-note">${window.__REF_LOADED && window.__REF_LOADED.length ? window.__REF_LOADED.map((x) => x.id + ' (' + x.status + ')').join(', ') : 'No model currently loaded'}</span></div><div class="table-wrap"><table><thead><tr><th>Model</th><th>Params</th><th>Quantisation</th><th>Runs</th><th>State</th><th></th></tr></thead><tbody>${modelRows}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Installed models</h2><p>${MODELS.length} models reported by LM Studio</p></div><span class="snapshot-note">${window.__REF_LOADED && window.__REF_LOADED.length ? window.__REF_LOADED.map((x) => x.id + ' (' + x.status + ')').join(', ') : 'No model currently loaded'}</span></div><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>Params</th><th>Quantisation</th><th>Runs</th><th>State</th><th></th></tr></thead><tbody>${modelRows}</tbody></table></div></section>
       <section class="panel"><div class="panel-head"><div><h2>Program update</h2><p>Check GitHub releases for a newer build</p></div><button class="btn btn-primary btn-sm" type="button" data-action="check-update">${icon('refresh')} Check for updates</button></div>
         <div class="panel-body"><div class="endpoint">${icon('download')}<span><strong>Repository</strong><br><code>${state.config.updateRepo ? esc(state.config.updateRepo) : 'DracieVajko/LocalLLM_Optimiser'}</code></span></div>
           ${u.tag ? `<p class="update-result">Latest release: <strong>${esc(u.tag)}</strong> · <a href="${esc(u.url)}" target="_blank" rel="noopener">Open release notes</a></p>` : ''}
@@ -2948,8 +2950,8 @@ tbody tr:hover { background: var(--surface-warm); }
     const builtin = (window.__REF_MTP || []).filter((m) => m.mtp === 'yes');
     const draft = (window.__REF_MTP || []).filter((m) => m.mtp !== 'yes');
     return `<div class="view">${viewHead('MTP models', 'Hardware', 'Models with MTP built into the model versus models that need a separate draft model.', '')}
-      <section class="panel"><div class="panel-head"><div><h2>Built-in MTP</h2><p>${builtin.length} model(s) with MTP inside the model file</p></div></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>Model</th><th>MTP</th><th>Tested</th><th>Speedup</th><th>Recommendation</th><th>Draft model</th></tr></thead><tbody>${builtin.map((m) => `<tr><td class="cell-main">${esc(m.model)}</td><td>yes</td><td>${esc(m.tested)}</td><td>${m.speedup == null ? '-' : esc(m.speedup)}</td><td>${esc(m.recommendation)}</td><td>not needed</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">No built-in MTP models found.</div></td></tr>'}</tbody></table></div></div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Draft-model speculative</h2><p>${draft.length} model(s) without built-in MTP — a separate draft model would be needed</p></div></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>Model</th><th>MTP</th><th>Compatible draft models found locally</th><th>Note</th></tr></thead><tbody>${draft.map((m) => `<tr><td class="cell-main">${esc(m.model)}</td><td>${esc(m.mtp)}</td><td>${(m.draft_models || []).length ? esc((m.draft_models || []).join(', ')) : 'none found'}</td><td>${(m.draft_models || []).length ? 'Download the draft model to enable speculative decoding' : 'No draft model available locally'}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">No draft-based candidates.</div></td></tr>'}</tbody></table></div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Built-in MTP</h2><p>${builtin.length} model(s) with MTP inside the model file</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>MTP</th><th>Tested</th><th>Speedup</th><th>Recommendation</th><th>Draft model</th></tr></thead><tbody>${builtin.map((m) => `<tr><td class="cell-main">${esc(m.model)}</td><td>yes</td><td>${esc(m.tested)}</td><td>${m.speedup == null ? '-' : esc(m.speedup)}</td><td>${esc(m.recommendation)}</td><td>not needed</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">No built-in MTP models found.</div></td></tr>'}</tbody></table></div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Draft-model speculative</h2><p>${draft.length} model(s) without built-in MTP — a separate draft model would be needed</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>MTP</th><th>Compatible draft models found locally</th><th>Note</th></tr></thead><tbody>${draft.map((m) => `<tr><td class="cell-main">${esc(m.model)}</td><td>${esc(m.mtp)}</td><td>${(m.draft_models || []).length ? esc((m.draft_models || []).join(', ')) : 'none found'}</td><td>${(m.draft_models || []).length ? 'Download the draft model to enable speculative decoding' : 'No draft model available locally'}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">No draft-based candidates.</div></td></tr>'}</tbody></table></div></div></section>
     </div>`;
   }
   function renderSchedule() {
@@ -2963,7 +2965,7 @@ tbody tr:hover { background: var(--surface-warm); }
         <label class="field checkbox-field"><span><input type="checkbox" id="sj-force"/> Run even during quiet hours</span></label>
         <label class="field"><span>Post action</span><select class="field-select" id="sj-action"><option selected>continue</option><option>stop_scheduler</option><option>stop_lms</option><option>exit_app</option></select></label>
       </div><div class="form-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="schedule-toggle">Cancel</button><button class="btn btn-primary btn-sm" type="button" data-action="schedule-submit">Create job</button></div></div></section>` : ''}
-      <section class="panel"><div class="panel-head"><div><h2>Scheduled jobs</h2><p>Managed by the app scheduler CLI and API</p></div></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>Job</th><th>Kind</th><th>Models</th><th>Trigger</th><th>Status</th><th>Next run</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">No scheduled jobs.</div></td></tr>'}</tbody></table></div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Scheduled jobs</h2><p>Managed by the app scheduler CLI and API</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Job</th><th>Kind</th><th>Models</th><th>Trigger</th><th>Status</th><th>Next run</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">No scheduled jobs.</div></td></tr>'}</tbody></table></div></div></section>
     </div>`;
   }
   function ladderTok(v) {
@@ -3012,7 +3014,7 @@ tbody tr:hover { background: var(--surface-warm); }
       ${viewHead('Ladder', 'Workspace', 'Read-only context-ladder evidence: rung speeds, chosen context and recall verdicts. Nothing here starts a measurement.', selector)}
       ${recallNotice}
       <section class="kpi-grid" aria-label="Ladder summary">${cards}</section>
-      <section class="panel"><div class="panel-head"><div><h2>${esc(current.model)}</h2><p>Source: ${esc(current.source || 'unknown')} · ${rungs.length} rung(s)</p></div></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th>Context</th><th>Decode</th><th>Rung status</th></tr></thead><tbody>${rows || '<tr><td colspan="3"><div class="empty">No rung values recorded for this model.</div></td></tr>'}</tbody></table></div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>${esc(current.model)}</h2><p>Source: ${esc(current.source || 'unknown')} · ${rungs.length} rung(s)</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Context</th><th>Decode</th><th>Rung status</th></tr></thead><tbody>${rows || '<tr><td colspan="3"><div class="empty">No rung values recorded for this model.</div></td></tr>'}</tbody></table></div></div></section>
     </div>`;
   }
   function errorBanner() {
@@ -3910,6 +3912,7 @@ tbody tr:hover { background: var(--surface-warm); }
     });
     document.addEventListener('change', (e) => {
       const bind = e.target.dataset.bind; if (!bind) return;
+      if (bind === 'language') { window.I18N.choose(e.target.value); return; }
       if (bind === 'harness') { state.harness = e.target.value; refreshPresetPreview(); return; }
       if (bind === 'config-source') { state.configSource = e.target.value; refreshPresetPreview(); return; }
       if (bind === 'range') state.range = e.target.value;
@@ -4066,7 +4069,7 @@ tbody tr:hover { background: var(--surface-warm); }
     const note = document.getElementById('backend-note');
     if (note) {
       note.textContent = 'Status from /api/status and /api/prism/tests. Updated '
-        + new Date().toLocaleTimeString() + '.';
+        + new Date().toLocaleTimeString(window.I18N.locale) + '.';
     }
   }
   function applyRefData() {

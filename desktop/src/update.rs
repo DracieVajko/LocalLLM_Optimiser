@@ -9,6 +9,8 @@
 //! The checksum protects against damaged downloads; it is hosted next to the
 //! archive, so it does not protect against a compromised GitHub account.
 
+use crate::i18n::tr;
+use crate::trf;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
@@ -95,8 +97,8 @@ pub fn parse_release(value: &Value, asset: &str) -> Result<Release, String> {
     let tag = text("tag_name");
     if tag.is_empty() {
         return Err(match text("message") {
-            "Not Found" => "No release has been published yet.".to_string(),
-            "" => "GitHub returned an unexpected answer.".to_string(),
+            "Not Found" => tr("No release has been published yet.").to_string(),
+            "" => tr("GitHub returned an unexpected answer.").to_string(),
             message => format!("GitHub: {message}"),
         });
     }
@@ -129,7 +131,7 @@ fn system_tool(name: &str) -> Result<Command, String> {
         return Ok(quiet(format!("{root}\\System32\\{name}.exe")));
     }
     let found = find_on_path(&[name]);
-    found.first().map(quiet).ok_or(format!("The program {name} is not installed."))
+    found.first().map(quiet).ok_or(trf!("The program {} is not installed.", name))
 }
 
 /// curl ships with Windows 10+, macOS and nearly every Linux desktop.
@@ -148,10 +150,10 @@ fn curl(url: &str, output: Option<&Path>) -> Result<Vec<u8>, String> {
         .arg("--")
         .arg(url)
         .output()
-        .map_err(|exc| format!("curl is not available: {exc}"))?;
+        .map_err(|exc| trf!("curl is not available: {}", exc))?;
     if !result.status.success() {
         let reason = String::from_utf8_lossy(&result.stderr).trim().to_string();
-        return Err(format!("Download failed. {reason}"));
+        return Err(trf!("Download failed. {}", reason));
     }
     Ok(result.stdout)
 }
@@ -161,7 +163,7 @@ pub fn check() -> Result<Release, String> {
     let url = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
     let body = curl(&url, None)?;
     let value: Value =
-        serde_json::from_slice(&body).map_err(|_| "GitHub returned an unexpected answer.")?;
+        serde_json::from_slice(&body).map_err(|_| tr("GitHub returned an unexpected answer."))?;
     parse_release(&value, &asset_name())
 }
 
@@ -173,7 +175,7 @@ pub fn verify(file: &Path, checksum: &str) -> Result<(), String> {
         .unwrap_or("")
         .to_ascii_lowercase();
     if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("The release has no valid checksum; nothing was installed.".to_string());
+        return Err(tr("The release has no valid checksum; nothing was installed.").to_string());
     }
     let bytes = std::fs::read(file).map_err(|exc| exc.to_string())?;
     let actual: String = Sha256::digest(&bytes)
@@ -183,7 +185,7 @@ pub fn verify(file: &Path, checksum: &str) -> Result<(), String> {
     if actual == expected {
         Ok(())
     } else {
-        Err("The download does not match its checksum; nothing was installed.".to_string())
+        Err(tr("The download does not match its checksum; nothing was installed.").to_string())
     }
 }
 
@@ -203,9 +205,9 @@ fn tar(args: &[&str], archive: &Path, extra: &[&Path]) -> Result<Vec<u8>, String
         .arg(archive)
         .args(extra)
         .output()
-        .map_err(|exc| format!("cannot unpack the update: {exc}"))?;
+        .map_err(|exc| trf!("cannot unpack the update: {}", exc))?;
     if !result.status.success() {
-        return Err(format!(
+        return Err(trf!(
             "cannot unpack the update: {}",
             String::from_utf8_lossy(&result.stderr).trim()
         ));
@@ -250,7 +252,7 @@ pub fn swap(from: &Path, to: &Path) -> Result<(), String> {
                 let _ = std::fs::rename(old, target);
             }
         }
-        format!("The update was not installed; the previous version stays. {error}")
+        trf!("The update was not installed; the previous version stays. {}", error)
     })
 }
 
@@ -308,14 +310,14 @@ fn marker_of(root: &Path) -> PathBuf {
 /// files cannot be replaced while it runs.
 pub fn install(release: &Release, root: &Path, before_swap: impl FnOnce()) -> Result<(), String> {
     if install_kind(root) != InstallKind::Release {
-        return Err("Only a copy unpacked from a release can be updated this way.".into());
+        return Err(tr("Only a copy unpacked from a release can be updated this way.").into());
     }
     if release.archive_url.is_empty() || release.checksum_url.is_empty() {
-        return Err("This release has no download for your system.".into());
+        return Err(tr("This release has no download for your system.").into());
     }
     // Same folder as the app: same disk, so the swap is a plain rename.
     let work = root.join(format!(".update-{}", std::process::id()));
-    std::fs::create_dir(&work).map_err(|e| format!("The program folder cannot be written: {e}"))?;
+    std::fs::create_dir(&work).map_err(|e| trf!("The program folder cannot be written: {}", e))?;
     let result = (|| {
         let archive = work.join(asset_name());
         curl(&release.archive_url, Some(&archive))?;
@@ -325,7 +327,7 @@ pub fn install(release: &Release, root: &Path, before_swap: impl FnOnce()) -> Re
         let listing = tar(&["-tf"], &archive, &[])?;
         for entry in String::from_utf8_lossy(&listing).lines() {
             if !is_safe_entry(entry.trim()) {
-                return Err(format!("The update contains an unsafe path: {entry}"));
+                return Err(trf!("The update contains an unsafe path: {}", entry));
             }
         }
         let unpacked = work.join("files");
@@ -333,7 +335,7 @@ pub fn install(release: &Release, root: &Path, before_swap: impl FnOnce()) -> Re
         tar(&["-xf"], &archive, &[Path::new("-C"), &unpacked])?;
         let top = unpacked.join(if cfg!(target_os = "macos") { "LLMOptimiser.app" } else { "LLMOptimiser" });
         if !marker_of(&top).is_file() || has_link(&top).map_err(|e| e.to_string())? {
-            return Err("The update has an unexpected layout; nothing was installed.".into());
+            return Err(tr("The update has an unexpected layout; nothing was installed.").into());
         }
         before_swap();
         swap(&top, root)
@@ -345,18 +347,18 @@ pub fn install(release: &Release, root: &Path, before_swap: impl FnOnce()) -> Re
 /// Update a git checkout. Refuses when tracked files were changed locally.
 pub fn git_pull(root: &Path) -> Result<String, String> {
     let name = if cfg!(windows) { "git.exe" } else { "git" };
-    let program = find_on_path(&[name]).into_iter().next().ok_or("git is not installed.")?;
+    let program = find_on_path(&[name]).into_iter().next().ok_or(tr("git is not installed."))?;
     let git = |args: &[&str]| {
         quiet(&program)
             .arg("-C")
             .arg(root)
             .args(args)
             .output()
-            .map_err(|exc| format!("git is not available: {exc}"))
+            .map_err(|exc| trf!("git is not available: {}", exc))
     };
     let status = git(&["status", "--porcelain", "--untracked-files=no"])?;
     if !status.status.success() || !status.stdout.is_empty() {
-        return Err("This copy has local changes, so it was not updated.".to_string());
+        return Err(tr("This copy has local changes, so it was not updated.").to_string());
     }
     let pull = git(&["pull", "--ff-only"])?;
     if pull.status.success() {

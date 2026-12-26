@@ -34,9 +34,11 @@ tested best.
    * Mac: `xattr -dr com.apple.quarantine LLMOptimiser.app` in Terminal.
 4. In LM Studio, **download a model** and turn on the local server (Developer >
    Start server). LLMOptimiser then shows the model on the **Models** page.
-5. Press **New run**, choose the model and a task. Searching for the best settings
-   is started from the browser page, whose address is in *Settings > Shortcuts &
-   about*, or from the [command line](#6-quick-start).
+5. Open **Best settings**, choose the model and press **Start**. The program tries
+   many settings and keeps the fastest one that still answers well; a search can be
+   stopped at any time. The same search runs from the
+   [command line](#6-quick-start).
+6. To compare what models can do, press **New run** and choose a model and a task.
 
 **Start menu / application list:** run `Add to Start menu.cmd` (Windows) or
 `./install.sh` (Linux); on a Mac, move the app to Applications.
@@ -47,7 +49,8 @@ tested best.
 `~/.local/share/llmoptimiser` (Linux); delete that folder too if you do not want
 them any more.
 
-The interface is in English. Your models, prompts and results stay on your
+The interface is in Slovak and English; it follows your system and can be changed in
+*Settings > General*. Your models, prompts and results stay on your
 computer. The program contacts the internet for update and component version
 checks, to install a component, to look up models on Hugging Face, and in tasks
 that need web research.
@@ -713,7 +716,7 @@ Every screen, output format and the animated tour are documented in
 [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md).
 
 The desktop app is [`desktop/`](desktop/): a full **pure-Rust / egui** front-end
-(`llm-optimiser-desktop.exe`) with its own native UI — Overview, Runs, Sandbox,
+(`llm-optimiser-desktop.exe`) with its own native UI — Overview, Best settings, Runs, Sandbox,
 Models, Summaries, Compare, Ladder, Image endpoint, Artifacts, CLI & scripts,
 MTP models, Schedule, System info and Settings. It starts the local API server
 when needed; there is **no WebView, no embedded browser and no button that sends
@@ -853,7 +856,7 @@ MIT - see [`LICENSE`](LICENSE).
 
 [![LLMOptimiser UI showcase](docs/media/showcase.gif)](docs/media/video/llmoptimiser-showcase.mp4)
 
-A 19-second tour through the workspace (Overview → Runs → Sandbox → Models →
+A 21-second tour through the workspace (Overview → Runs → Sandbox → Models →
 Model detail → Compare → Settings → dark mode). The GIF is embedded above and
 plays on GitHub; the higher-quality MP4 is in
 [`docs/media/video/llmoptimiser-showcase.mp4`](docs/media/video/llmoptimiser-showcase.mp4).
@@ -866,7 +869,7 @@ plays on GitHub; the higher-quality MP4 is in
 | **Settings** | **Dark theme** |
 | ![Settings](docs/media/screenshots/settings-light.png) | ![Dark theme](docs/media/screenshots/overview-dark.png) |
 
-All screenshots are captured from a real local instance (desktop 1440×900 and
+All pictures show the real interface with invented data (desktop 1440×900 and
 mobile 390×844). The complete surface-by-surface documentation — Web UI, desktop
 shell, CLI/API, artifacts and outputs — is in
 [`docs/UI_SHOWCASE.md`](docs/UI_SHOWCASE.md).

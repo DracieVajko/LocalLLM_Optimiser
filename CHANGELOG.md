@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.11.0]
+
+### Added
+- Slovak and English in the desktop window and in the Web UI. The language follows the system or the browser and can be chosen in Settings > General. Messages that the engine writes itself (details of an error, logs) stay in English.
+- **Best settings** page in the desktop window: start, follow and stop a search for the fastest settings that still answer well. It uses the engine's own API and limits.
+- Three first steps on the Overview page for a new user. They can be hidden and shown again from Settings > General.
+- Reduced motion in the desktop window; it follows the system or can be set in Settings > General.
+- Tests that fail when a visible text has no Slovak translation or when the contrast of a colour is below WCAG AA.
+
+### Fixed
+- The README said that a search for the best settings starts from the browser page. That page cannot start it; the desktop window and the command line can.
+
+### Changed
+- Pictures in the documentation show invented models, results and hardware.
+
 ## [1.10.0]
 
 ### Added - a program that needs no Python

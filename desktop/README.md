@@ -16,6 +16,7 @@ All views from the workspace are native pages:
 | View | Content |
 |---|---|
 | Overview | system snapshot, filters, KPI cards, quality chart, model-usage donut, decode bars, runs by model |
+| Best settings | start, follow and stop a search for the fastest settings of one model |
 | Runs | search/filter/sort table, run detail window |
 | Sandbox | pass/fail KPIs, sandbox runs table, task detail |
 | Models | model cards and per-model detail with analytics and run tables |
@@ -40,6 +41,21 @@ the same compact toggles are in the sidebar footer. Selecting one sets
 `/api/lab/loaded-models` query only that endpoint and the sidebar shows only its
 health. Switching is optimistic and performed on a background thread (with a
 spinner and toast), so slow endpoint probes never block the UI.
+
+### Language, motion and first steps
+
+The window is in Slovak and English. **Settings → General** has the choice of the
+language, the theme and the motion; each follows the system until it is chosen.
+Texts are written in English in the code as `tr("…")` or `trf!("… {}", value)`;
+the Slovak is in `lm_optimizer/ui/static/i18n/sk.json`, which the Web UI uses too.
+`cargo test` fails on a text without a translation. Three first steps are shown on
+**Overview** until there is a result or they are hidden.
+
+### Best settings
+
+The page calls `POST /api/optimize`, reads `/api/optimize/{id}/progress` every two
+seconds and stops with `/cancel`. The limits (quality 0.9–1.0, context from 2048)
+are those of the engine. Closing the window stops the engine and the search.
 
 ### Visual parity, icons, scaling and motion
 
@@ -108,7 +124,7 @@ $env:WEB_UI_PORT = "8090"; .\target\release\llm-optimiser-desktop.exe
 # Headless self-check: which server owns the port?
 .\target\release\llm-optimiser-desktop.exe --probe
 # port=8080 open=true ours=None   -> another program owns 8080, the app refuses it
-# port=8090 open=true ours=Some("1.10.0")
+# port=8090 open=true ours=Some("1.11.0")
 ```
 
 ## Add it to the OS search / launcher

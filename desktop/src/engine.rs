@@ -5,6 +5,8 @@
 //! the program, the project's virtual environment, a Python on PATH that has the
 //! package installed.
 
+use crate::i18n::tr;
+use crate::trf;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -183,17 +185,17 @@ pub fn launch(child: &SharedChild) -> Result<u16, String> {
             return Ok(port);
         }
     }
-    let port = free.ok_or("Every port from 8080 to 8099 is used by another program. Close one of them and try again.")?;
+    let port = free.ok_or(tr("Every port from 8080 to 8099 is used by another program. Close one of them and try again."))?;
     let root = app_root();
-    std::fs::create_dir_all(&root).map_err(|e| format!("The data folder {} cannot be created: {e}", root.display()))?;
+    std::fs::create_dir_all(&root).map_err(|e| trf!("The data folder {} cannot be created: {}", root.display(), e))?;
     let (program, arguments) = find_engine(&root).ok_or(
-        "The engine is missing. Download the complete package again and unpack the whole folder, not only the program file.",
+        tr("The engine is missing. Download the complete package again and unpack the whole folder, not only the program file."),
     )?;
     let log = log_path();
     if let Some(dir) = log.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let output = std::fs::File::create(&log).map_err(|e| format!("{} cannot be written: {e}", log.display()))?;
+    let output = std::fs::File::create(&log).map_err(|e| trf!("{} cannot be written: {}", log.display(), e))?;
     let errors = output.try_clone().map_err(|e| e.to_string())?;
     let process = quiet(&program)
         .args(arguments)
@@ -206,8 +208,8 @@ pub fn launch(child: &SharedChild) -> Result<u16, String> {
         .stdout(output)
         .stderr(errors)
         .spawn()
-        .map_err(|e| format!("The engine cannot be started: {e}"))?;
-    *child.lock().map_err(|_| "The engine state is unavailable.")? = Some(process);
+        .map_err(|e| trf!("The engine cannot be started: {}", e))?;
+    *child.lock().map_err(|_| tr("The engine state is unavailable."))? = Some(process);
 
     let started = Instant::now();
     while started.elapsed() < START_LIMIT {
@@ -221,12 +223,12 @@ pub fn launch(child: &SharedChild) -> Result<u16, String> {
             .is_none_or(|state| !matches!(state, Ok(None)));
         if ended {
             stop(child);
-            return Err(format!("The engine stopped during its start.\n{}", log_tail()));
+            return Err(trf!("The engine stopped during its start.\n{}", log_tail()));
         }
         std::thread::sleep(Duration::from_millis(150));
     }
     stop(child);
-    Err("The engine did not answer within 90 seconds.".into())
+    Err(tr("The engine did not answer within 90 seconds.").into())
 }
 
 #[cfg(test)]

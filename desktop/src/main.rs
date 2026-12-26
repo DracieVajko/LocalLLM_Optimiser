@@ -9,6 +9,7 @@
 
 mod api;
 mod engine;
+mod i18n;
 mod native;
 mod update;
 

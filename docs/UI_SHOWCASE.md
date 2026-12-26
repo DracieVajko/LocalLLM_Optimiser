@@ -2,23 +2,22 @@
 
 LLMOptimiser has one local workspace with several faces: a browser UI, a native
 desktop window, a CLI and a versioned REST/WebSocket API. This document maps each
-surface to screenshots captured from a real local instance on 2026-12-22 and
-describes the outputs the tool produces.
+surface to pictures and describes the outputs the tool produces.
 
-> Screenshots were captured from a live local backend (LM Studio + local SQLite
-> history). No credentials or tokens are shown. All images live in
-> [`docs/media/`](media/) so they render on GitHub without external hosting.
+> The pictures show the real interface with **invented** models, hardware and
+> results; they are not measurements. All images live in [`docs/media/`](media/)
+> so they render on GitHub without external hosting.
 
 ## Animated tour
 
 [![LLMOptimiser showcase](media/showcase.gif)](media/video/llmoptimiser-showcase.mp4)
 
-- **Video (MP4, ~19 s):** [`media/video/llmoptimiser-showcase.mp4`](media/video/llmoptimiser-showcase.mp4)
+- **Video (MP4, ~21 s):** [`media/video/llmoptimiser-showcase.mp4`](media/video/llmoptimiser-showcase.mp4)
 - **Poster:** [`media/showcase-poster.png`](media/showcase-poster.png)
 - **GIF (README embed):** [`media/showcase.gif`](media/showcase.gif)
 
 The tour walks through Overview → Runs → Sandbox → Models → Model detail →
-Compare → Settings → dark mode → Sandbox on a 1280×800 viewport.
+Compare → Settings → dark mode at 1280×800.
 
 ## Web UI (`lmoptimiser-web`, default `http://127.0.0.1:8080`)
 
@@ -105,7 +104,7 @@ axe-core pass on the tested views (WCAG 2.2 A/AA tags).
 
 ![Settings endpoints](media/screenshots/settings-endpoints-light.png)
 
-- Five tabs: **General** (theme, local-first notes, workspace summary),
+- Six tabs: **General** (theme, language, workspace summary), **Components**,
   **Endpoints** (LM Studio, image endpoint, Ollama, llama.cpp, Unsloth URLs and
   provider override), **Benchmark defaults** (profile, thresholds,
   repetitions, timeout, output cap, vision model), **Safety & advanced**
@@ -129,9 +128,14 @@ talks to the local REST API only: Overview, Runs, Sandbox, Models, Summaries,
 Compare, Ladder, Image endpoint, Artifacts, CLI & scripts, MTP models, Schedule,
 System info and Settings (including endpoint probe toggles for LM Studio,
 Unsloth, Ollama and llama.cpp so only one inference endpoint is probed at a
-time). It preserves the Web UI's visual language (dark ink sidebar, warm paper
+time). The **Best settings** page starts, follows and stops a search for the
+fastest settings of a model; the Web UI cannot start one. It preserves the Web UI's visual language (dark ink sidebar, warm paper
 canvas, lime accent, cards, pills, charts) and never opens a browser for its own
 UI.
+
+| Overview | Best settings | Settings |
+|---|---|---|
+| ![Desktop overview](media/screenshots/app-overview.png) | ![Best settings](media/screenshots/app-best-settings.png) | ![Desktop settings](media/screenshots/app-settings.png) |
 
 Both surfaces use the same design tokens, vector icon set, type scale and motion
 timings; the Web UI sidebar also carries the same probe-endpoint toggles. The
@@ -163,24 +167,19 @@ harness-rendered preview, and every artifact stays attached to its run.
 
 ## Reproducing the captures
 
-```bash
-# 1. Start the API + Web UI on a local port
-WEB_UI_PORT=8099 python -m lm_optimizer.web_main
+[`docs/media/capture.cjs`](media/capture.cjs) serves the page with invented data
+on this computer and draws the pictures. It needs a folder with `playwright`; the
+check also needs `axe-core`.
 
-# 2. Capture the views with Playwright (project docs screenshots are from a
-#    real local instance at 1440x900, 390x844 mobile, light + dark).
-#    The repository does not bundle the capture helper; screenshots in
-#    docs/media/screenshots are the committed reference.
+```bash
+node docs/media/capture.cjs path/to/node_modules          # the pictures
+node docs/media/capture.cjs path/to/node_modules check    # languages, contrast, layout
 ```
 
-The committed screenshots were verified during the 2026-12-22 audit:
-
-- all 14 views navigated without console or page errors,
-- mobile viewport 390×844: `scrollWidth == innerWidth` (no horizontal overflow),
-- axe-core (tags `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`): 0 violations
-  on Overview (desktop + mobile) and Settings (desktop) in light mode,
-- command palette (`Ctrl+K`), Settings tabs, theme toggle and model detail
-  interactions exercised in Playwright.
+The check opens every page, every Settings tab and the main dialogs in Slovak and
+English, light and dark, at 1440 and 390 px. It lists axe-core violations (tags
+`wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`), pages wider than the screen,
+console errors, and texts that are the same in both languages.
 
 ## Historical screenshots
 

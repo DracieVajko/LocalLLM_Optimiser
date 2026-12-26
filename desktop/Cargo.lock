@@ -1728,12 +1728,13 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "llm-optimiser-desktop"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "eframe",
  "egui_kittest",
  "serde_json",
  "sha2",
+ "sys-locale",
  "ureq",
  "winresource",
 ]
@@ -2982,6 +2983,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
