@@ -25,7 +25,6 @@
 | `AI_COMPARE_PROMPT.md` | Copy-paste prompt for an external AI model comparison. The built-in UI version is documented in the README. |
 | `benchmarks/` | The published benchmark: prompts, acceptance checks, frontier artifacts and the failure analysis. |
 | `benchmarks/previews/` | Two real screenshots (frontier vs local) so the visual difference is visible without running anything. |
-| `screenshots/` | Historical UI screenshots from 2026-10-01; the current reference UI is documented in the README. |
 | `audits/`, `reviews/`, `archive/` | Historical audit trails. Useful for provenance, not for current setup. |
 | `specs/LM_STUDIO_OPTIMISER_MASTER_SPEC_SK.md` | **Master product + implementation specification** (the "Delete after everything from this folder is done" folder, archived here). Sections are referenced from the implementation as "spec §N". |
 | `agents/OPENCODE_MASTER_PROMPT_LM_STUDIO_OPTIMISER_SK.md` | Agent prompt for a fresh audit/plan pass over the repository. Use it when the code has drifted from the spec, or for a new contributor. |

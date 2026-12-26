@@ -180,9 +180,3 @@ The check opens every page, every Settings tab and the main dialogs in Slovak an
 English, light and dark, at 1440 and 390 px. It lists axe-core violations (tags
 `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`), pages wider than the screen,
 console errors, and texts that are the same in both languages.
-
-## Historical screenshots
-
-Older captures from 2026-10-01/2026-12-08 remain in [`docs/screenshots/`](screenshots/)
-for historical context; the current reference UI is this page and the Overview
-section of the README.
