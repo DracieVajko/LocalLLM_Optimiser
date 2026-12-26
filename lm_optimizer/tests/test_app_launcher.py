@@ -154,6 +154,17 @@ def test_windows_fallback_without_desktop_binary(tmp_path: Path, monkeypatch) ->
     assert len(calls) == 1
 
 
+def test_program_in_current_directory_is_not_trusted(tmp_path: Path, monkeypatch) -> None:
+    repo = _fake_repo(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "llm-optimiser-desktop.exe").write_bytes(b"planted")
+    monkeypatch.chdir(elsewhere)
+    for hit in ("llm-optimiser-desktop.exe", str(elsewhere / "llm-optimiser-desktop.exe")):
+        monkeypatch.setattr(app_launcher.shutil, "which", lambda _name, hit=hit: hit)
+        assert app_launcher.find_desktop_binary("windows", repo) is None
+
+
 def test_dry_run_does_not_write_or_run_shortcuts(tmp_path: Path, monkeypatch) -> None:
     calls: list[object] = []
     monkeypatch.setattr(

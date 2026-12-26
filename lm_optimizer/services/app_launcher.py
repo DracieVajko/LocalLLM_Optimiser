@@ -90,8 +90,11 @@ def find_desktop_binary(platform: PlatformName, repo_root: Path | None) -> Path 
                 repo_root / "desktop" / "target" / "debug" / exe_name,
             ]
         )
+    # On Windows ``shutil.which`` also searches the current directory and then
+    # returns a relative path. A shortcut must not depend on (or trust) whatever
+    # folder the command was started from, so only absolute PATH hits count.
     found = shutil.which(exe_name)
-    if found:
+    if found and Path(found).is_absolute() and Path(found).parent != Path.cwd():
         candidates.append(Path(found))
     for candidate in candidates:
         if candidate.is_file():
