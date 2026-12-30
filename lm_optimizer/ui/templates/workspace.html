@@ -2574,7 +2574,7 @@ tbody tr:hover { background: var(--surface-warm); }
       const draft = (state.componentPaths || {})[c.id];
       const path = c.can_set_path ? `<div class="component-path"><input class="field-input" data-component-path="${esc(c.id)}" aria-label="Path to ${esc(c.name)}" value="${esc(draft ?? c.custom_path)}" placeholder="${esc(c.path || 'Full path to the program')}"/>
           <button class="btn btn-secondary btn-sm" type="button" data-action="component-path" data-id="${esc(c.id)}" ${busy ? 'disabled' : ''}>Use path</button>
-          ${c.custom_path ? `<button class="btn btn-ghost btn-sm" type="button" data-action="component-auto" data-id="${esc(c.id)}" ${busy ? 'disabled' : ''}>Find automatically</button>` : ''}</div>`
+          <button class="btn btn-ghost btn-sm" type="button" data-action="component-auto" data-id="${esc(c.id)}" ${busy ? 'disabled' : ''}>Find automatically</button></div>`
         : c.path ? `<code>${esc(c.path)}</code>` : '';
       const note = c.path_error || c.check_error || c.manual;
       return `<div class="component-row"><div class="component-head"><span><strong>${esc(c.name)}</strong><small>${esc(c.purpose)}${version ? ' · ' + esc(version) : ''}</small></span><span class="component-actions">${status}${button}</span></div>

@@ -3237,7 +3237,7 @@ impl NativeApp {
                         if ui.add_enabled(!busy, egui::Button::new(tr("Use path"))).clicked() {
                             request = Some(("PUT", format!("/{id}/path"), Some(serde_json::json!({ "path": draft.clone() })), Some(tr("Path saved").into())));
                         }
-                        if !custom.is_empty() && ui.add_enabled(!busy, egui::Button::new(tr("Find automatically"))).clicked() {
+                        if ui.add_enabled(!busy, egui::Button::new(tr("Find automatically"))).clicked() {
                             draft.clear();
                             request = Some(("PUT", format!("/{id}/path"), Some(serde_json::json!({ "path": "" })), Some(tr("Finding it automatically").into())));
                         }
