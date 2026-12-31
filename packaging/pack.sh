@@ -53,6 +53,12 @@ case "$system" in
 esac
 cp LICENSE "$top/LICENSE.txt"
 printf '%s\n' "$version" > "$top/RELEASE_VERSION"
+if [[ $system == macos-* ]]; then
+  # Ad-hoc signature (no certificate): Apple Silicon refuses unsigned code,
+  # and the bundle must not change after this line.
+  codesign --force --deep --sign - "$app"
+  codesign --verify --deep --strict "$app"
+fi
 
 cd "$out"
 name=$(ls)
