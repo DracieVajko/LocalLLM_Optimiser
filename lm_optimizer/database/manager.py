@@ -10,6 +10,26 @@ from lm_optimizer.config import config
 from lm_optimizer.services.best_effort import log_best_effort
 
 
+#: What a new database starts with. A value that still equals its seed was not
+#: chosen by the user, so a ``.env`` file may replace it (see saved_settings).
+SEEDED_SETTINGS: dict[str, str] = {
+    "lm_studio_url": "http://127.0.0.1:1234",
+    "web_host": "127.0.0.1",
+    "web_port": "8080",
+    "default_profile": "balanced",
+    "default_quality_threshold": "0.97",
+    "default_benchmark_repetitions": "3",
+    "default_validation_repetitions": "5",
+    "auto_unload_after_tests": "1",
+    "ram_watchdog_enabled": "1",
+    "ram_watchdog_threshold_pct": "0.95",
+    "vision_model": "",
+    "timeout_seconds": "300",
+    "unsloth_url": "http://127.0.0.1:8888",
+    "unsloth_api_key": "",
+}
+
+
 class DatabaseManager:
     """Manages SQLite database connections and migrations."""
 
@@ -218,24 +238,7 @@ class DatabaseManager:
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        # Insert default settings
-        defaults = {
-            "lm_studio_url": "http://127.0.0.1:1234",
-            "web_host": "127.0.0.1",
-            "web_port": "8080",
-            "default_profile": "balanced",
-            "default_quality_threshold": "0.97",
-            "default_benchmark_repetitions": "3",
-            "default_validation_repetitions": "5",
-            "auto_unload_after_tests": "1",
-            "ram_watchdog_enabled": "1",
-            "ram_watchdog_threshold_pct": "0.95",
-            "vision_model": "",
-            "timeout_seconds": "300",
-            "unsloth_url": "http://127.0.0.1:8888",
-            "unsloth_api_key": "",
-        }
-        for key, value in defaults.items():
+        for key, value in SEEDED_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value, description) VALUES (?, ?, ?)",
                 (key, value, f"Default {key}"),

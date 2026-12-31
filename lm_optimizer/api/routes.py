@@ -66,6 +66,7 @@ from lm_optimizer.services.advanced_settings import AdvancedSettings
 from lm_optimizer.services.saved_settings import (
     apply_saved_settings,
     host_allowed,
+    lm_studio_url,
     repetition_defaults,
 )
 from lm_optimizer.services.orchestration.optimization_workflow import build_optimizer
@@ -103,8 +104,13 @@ _sandbox_jobs: dict[str, dict] = {}
 
 
 def get_lm_studio_url() -> str:
-    """Get the explicit LM Studio URL from settings."""
-    return settings_repo.get("lm_studio_url", "http://127.0.0.1:1234")
+    """The LM Studio address in use (environment, Settings, .env, default)."""
+    return lm_studio_url()
+
+
+def _page(limit: int, offset: int = 0) -> tuple[int, int]:
+    """Keep list bounds inside what the database can count."""
+    return max(1, min(limit, 10_000)), max(0, min(offset, 2**31))
 
 
 def get_provider() -> str:
@@ -393,9 +399,11 @@ async def get_status() -> dict[str, Any]:
                 "provider": provider,
                 "loaded_model": None,
             },
-            "hardware": _convert_hardware(hardware_detector.detect()),
+            "hardware": _convert_hardware(hardware),
         }
 
+    # The first detection starts several programs; it must not stop the server.
+    hardware = await asyncio.to_thread(hardware_detector.detect)
     if time.monotonic() < _STATUS_OFFLINE_UNTIL:
         # A recent probe already failed; do not make the dashboard wait again.
         return _offline()
@@ -406,7 +414,6 @@ async def get_status() -> dict[str, Any]:
         _STATUS_OFFLINE_UNTIL = time.monotonic() + _STATUS_OFFLINE_TTL_S
         return _offline()
     _STATUS_OFFLINE_UNTIL = 0.0
-    hardware = hardware_detector.detect()
     try:
         try:
             lm_connected = await asyncio.wait_for(client.health_check(), timeout=2.0)
@@ -590,15 +597,22 @@ async def get_stats() -> dict[str, Any]:
     )
 
 
-@router.get("/models/{model_id}")
+@router.get("/models/{model_id:path}")
 async def get_model(model_id: str) -> dict[str, Any]:
     """Get model details."""
     try:
-        client = await get_lm_client(echo_probe=False)
+        client = await asyncio.wait_for(
+            get_lm_client(echo_probe=False), timeout=PROVIDER_PROBE_TIMEOUT_S
+        )
     except Exception:
         raise HTTPException(status_code=503, detail="LM Studio unreachable")
     try:
-        model = await client.get_model(model_id)
+        try:
+            model = await asyncio.wait_for(
+                client.get_model(model_id), timeout=PROVIDER_PROBE_TIMEOUT_S
+            )
+        except Exception:
+            raise HTTPException(status_code=503, detail="LM Studio unreachable")
         if not model:
             raise HTTPException(status_code=404, detail="Model not found")
         return _convert_model(model)
@@ -1151,6 +1165,7 @@ def _present_config_detail(config, model_id: str) -> dict:
 @router.get("/runs", response_model=RunsResponse)
 def list_runs(limit: int = 50, offset: int = 0, model_id: str | None = None) -> dict[str, Any]:
     """List optimization runs (corrupt rows skipped, counted)."""
+    limit, offset = _page(limit, offset)
     if model_id:
         runs = run_repo.get_by_model(model_id, limit)
     else:
@@ -1261,7 +1276,7 @@ async def apply_configuration(request: ApplyConfigRequest) -> dict[str, Any]:
             log_best_effort("best-effort operation failed", exc)
 
 
-@router.post("/restore/{model_id}")
+@router.post("/restore/{model_id:path}")
 async def restore_previous(model_id: str) -> dict[str, Any]:
     """Restore previous model configuration."""
     # This would restore the baseline configuration
@@ -1354,6 +1369,7 @@ def get_settings() -> dict[str, Any]:
             values["ram_watchdog_threshold_pct"] = 0.95
     except (TypeError, ValueError):
         pass
+    values["lm_studio_url"] = lm_studio_url()
     values["api_token"] = ""
     values["unsloth_api_key_set"] = bool(values.get("unsloth_api_key"))
     values["unsloth_api_key"] = ""
@@ -1878,6 +1894,7 @@ def _filter_existing_artifacts(row: dict[str, Any]) -> dict[str, Any]:
 @router.get("/sandbox/runs")
 def list_sandbox_task_runs(limit: int = 100) -> dict[str, Any]:
     """Recent single-model sandbox task runs (CLI `lab sandbox` history)."""
+    limit, _ = _page(limit)
     from lm_optimizer.services.sandbox_history import list_runs
 
     return {"runs": [_filter_existing_artifacts(r) for r in list_runs(limit)]}
@@ -2340,6 +2357,7 @@ def list_duels(limit: int = 50, offset: int = 0) -> dict[str, Any]:
         except Exception:
             return False
 
+    limit, offset = _page(limit, offset)
     rows = duel_repo.list_all(limit, offset)
     out = []
     for r in rows:
@@ -2653,6 +2671,7 @@ async def judge_submit(
 @router.get("/judge/history", response_model=list[JudgeHistoryItem])
 def judge_history(limit: int = 20) -> dict[str, Any]:
     """Get recent judge verdicts from database."""
+    limit, _ = _page(limit)
     from lm_optimizer.database.manager import DatabaseManager
     from lm_optimizer.config import config
     import json
@@ -2678,7 +2697,7 @@ def judge_history(limit: int = 20) -> dict[str, Any]:
                     created_at=row["created_at"],
                     status=row["status"],
                     confidence=verdict.get("confidence"),
-                    overall_winner_model=verdict.get("overall_winner", {}).get("model_id"),
+                    overall_winner_model=(verdict.get("overall_winner") or {}).get("model_id") or None,
                 )
             )
         return results

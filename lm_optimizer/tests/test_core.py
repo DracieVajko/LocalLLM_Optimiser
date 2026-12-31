@@ -13,7 +13,7 @@ class TestConfig:
     """Test configuration loading."""
 
     def test_default_config(self):
-        assert config.lm_studio.base_url == "http://127.0.0.1:1234"
+        assert LMStudioConfig.model_fields["base_url"].default == "http://127.0.0.1:1234"
         assert config.optimization.default_profile == "balanced"
         assert config.optimization.minimum_quality_score == 0.97
 

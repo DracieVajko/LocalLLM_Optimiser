@@ -30,7 +30,7 @@ from lm_optimizer.domain.models import (
     OptimizationProfile,
     OptimizationStage,
 )
-from lm_optimizer.logging_config import get_logger, setup_logging
+from lm_optimizer.logging_config import get_logger, make_output_safe, setup_logging
 from lm_optimizer.services.advanced_settings import AdvancedSettings
 from lm_optimizer.services.benchmark import VALID_STYLES, BenchmarkService, build_benchmark_service
 from lm_optimizer.services.context_sweep import format_report as _ctx_format
@@ -82,6 +82,8 @@ app.add_typer(_security.app, name="security")
 from lm_optimizer.cli.components import app as _components_app
 
 app.add_typer(_components_app, name="components")
+# A redirected Windows console cannot print every character; never crash on it.
+make_output_safe()
 console = Console()
 logger = get_logger(__name__)
 from lm_optimizer.cli.host_lifecycle import (  # noqa: E402
@@ -4913,7 +4915,7 @@ def judge_models(
         None, "--vram-limit", help="VRAM limit in GB (optional)"
     ),
     backend: str = typer.Option(
-        "heuristic", "--backend", "-b", help="Judge backend: heuristic, local, api"
+        "heuristic", "--backend", "-b", help="Judge backend: heuristic, local, api (key in JUDGE_API_KEY)"
     ),
     model: str | None = typer.Option(
         None, "--model", "-m", help="Judge model (for local/api backend)"
@@ -4944,13 +4946,16 @@ def judge_models(
     # Hardware constraints
     hw = hardware_detector.detect()
     hardware_constraints = {
-        "vram_gb": vram_limit or (hw.gpu.vram_gb if hw.gpu else None),
+        "vram_gb": vram_limit or max((gpu.vram_gb or 0 for gpu in hw.gpus), default=None),
         "ram_gb": hw.total_ram_gb,
+        "model_id": run.model.id,
     }
     # Create judge
     judge_config = JudgeConfig(
         backend=JudgeBackend(backend),
         model=model,
+        api_key=os.environ.get("JUDGE_API_KEY") if backend == "api" else None,
+        api_base=f"{config.lm_studio.base_url}/v1" if backend == "local" else None,
     )
     judge = create_judge(judge_config)
 
@@ -4963,19 +4968,21 @@ def judge_models(
             hardware_constraints=hardware_constraints,
             priority=priority,
         )
-        return await judge.evaluate(comparison)
+        try:
+            return await judge.evaluate(comparison)
+        finally:
+            # Same event loop as the request; a second loop cannot close it.
+            await judge.close()
 
     try:
         verdict = asyncio.run(_evaluate())
     except Exception as e:
         console.print(f"[red]Judge evaluation failed: {e}[/red]")
         sys.exit(1)
-    finally:
-        asyncio.run(judge.close())
     # Display results
     console.print(Panel.fit(f"[bold]Model Judge Verdict[/bold] — Run: {run_id[:8]}..."))
     # Find recommended config
-    rec_config = next((c for c in configs if c.id == verdict.recommended_config_id), None)
+    rec_config = next((c for c in configs if str(c.id) == verdict.recommended_config_id), None)
     if rec_config:
         avg_gen = rec_config.get_avg_generation_tok_s()
         avg_prompt = rec_config.get_avg_prompt_tok_s()
@@ -5006,7 +5013,7 @@ def judge_models(
     if verdict.alternative_config_ids:
         console.print("\n[bold]Alternatives:[/bold]")
         for alt_id in verdict.alternative_config_ids:
-            alt = next((c for c in configs if c.id == alt_id), None)
+            alt = next((c for c in configs if str(c.id) == alt_id), None)
             if alt:
                 avg_gen = alt.get_avg_generation_tok_s()
                 qual = alt.quality_score.overall if alt.quality_score else None
@@ -5731,7 +5738,7 @@ def deepresearch_bench(
 
     setup_logging()
     # Use provided base_url or fall back to config
-    lm_studio_url = base_url or global_config.lmstudio_base_url or "http://127.0.0.1:1234"
+    lm_studio_url = base_url or global_config.lm_studio.base_url
     console.print("[cyan]DeepResearch Bench Evaluation[/cyan]")
     console.print(f"  Model: {model}")
     console.print(f"  LM Studio: {lm_studio_url}")

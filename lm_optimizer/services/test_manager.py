@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from lm_optimizer.services.best_effort import log_best_effort
 
 if TYPE_CHECKING:
-    from lm_optimizer.domain.models import ModelInfo
+    from lm_optimizer.api.client import ModelInfo
 # Detail levels accepted by `lab test-manager --detail-level/--model-detail`.
 # Canonical vocabulary shared with `auto --model-detail`; legacy names are
 # aliases so existing scripts keep working.

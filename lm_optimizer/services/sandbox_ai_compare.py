@@ -309,8 +309,10 @@ def build_overall_prompt(task_verdicts: list, scores: dict) -> str:
 
 
 def _parse_json(content: str, allowed: set[str]) -> dict | None:
+    from lm_optimizer.services.model_judge import parse_json_object
+
     try:
-        parsed = json.loads(content)
+        parsed = parse_json_object(content)
     except (TypeError, ValueError):
         return None
     if not isinstance(parsed, dict) or not set(parsed).issubset(allowed):
@@ -555,7 +557,9 @@ async def run_ai_compare(
     if judge is None:
         from lm_optimizer.services.sandbox_ai_judge import LocalAiJudge
 
-        judge = LocalAiJudge(judge_model)
+        from lm_optimizer.services.saved_settings import lm_studio_url
+
+        judge = LocalAiJudge(judge_model, base_url=f"{lm_studio_url()}/v1")
     task_ids = sorted(
         {
             str(row.get("task"))

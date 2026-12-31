@@ -8,7 +8,7 @@ import time
 import uvicorn
 
 from lm_optimizer.config import config
-from lm_optimizer.logging_config import setup_logging
+from lm_optimizer.logging_config import make_output_safe, setup_logging
 from lm_optimizer.paths import enter_state_root
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -66,6 +66,7 @@ def main() -> None:
     """Start the web UI (also used by the ``lm-optimizer-web`` script)."""
     from lm_optimizer.services.saved_settings import apply_saved_settings
 
+    make_output_safe()
     enter_state_root()
     apply_saved_settings()
     _check_host_exposure()

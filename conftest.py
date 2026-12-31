@@ -15,6 +15,8 @@ os.environ["STORAGE_DATABASE_PATH"] = str(_STATE / "optimizer.db")
 os.environ["STORAGE_CONFIG_DIR"] = str(_STATE)
 os.environ["STORAGE_RESULTS_DIR"] = str(_STATE / "reports")
 os.environ["STORAGE_LOGS_DIR"] = str(_STATE / "logs")
+# The tests must not talk to the owner's running LM Studio. Nothing listens here.
+os.environ["LM_STUDIO_BASE_URL"] = "http://127.0.0.1:9"
 
 
 def pytest_collection_modifyitems(config, items):

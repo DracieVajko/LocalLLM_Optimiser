@@ -247,7 +247,8 @@ class LMStudioClient:
         or executed per connection as requested).
         """
         try:
-            response = await self._request_with_retry("GET", "/api/v1/models")
+            # Two attempts: a server that is off must be reported soon.
+            response = await self._request_with_retry("GET", "/api/v1/models", attempts=2)
             response.json()  # validates shape; parse happens in list_models
             self._capabilities = LMStudioCapabilities(version="v1")
             cache_key = (self.base_url or "").rstrip("/")
@@ -264,6 +265,8 @@ class LMStudioClient:
                 }
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
+        except httpx.ConnectError:
+            raise  # nothing listens there; another round would only wait longer
         except Exception as e:
             logger.warning("Failed to detect capabilities, using defaults", error=str(e))
             self._capabilities = LMStudioCapabilities(version="v1")
