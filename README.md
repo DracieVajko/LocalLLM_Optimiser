@@ -24,15 +24,19 @@ tested best.
    | System | File |
    |---|---|
    | Windows 10/11 | **`llmoptimiser-windows-x86_64-setup.exe`** (installer), or `llmoptimiser-windows-x86_64.zip` without installing |
-   | Mac with Apple Silicon | `llmoptimiser-macos-aarch64.tar.gz` |
-   | Mac with Intel | `llmoptimiser-macos-x86_64.tar.gz` |
-   | Linux (Ubuntu 22.04 or newer) | `llmoptimiser-linux-x86_64.tar.gz`, on ARM `llmoptimiser-linux-aarch64.tar.gz` |
+   | Mac with Apple Silicon | **`llmoptimiser-macos-arm64.dmg`** (disk image), or `llmoptimiser-macos-aarch64.tar.gz` |
+   | Mac with Intel | **`llmoptimiser-macos-x86_64.dmg`** (disk image), or `llmoptimiser-macos-x86_64.tar.gz` |
+   | Linux (Ubuntu 22.04 or newer, Debian) | **`llmoptimiser-linux-amd64.deb`**, on ARM `llmoptimiser-linux-arm64.deb`; or `llmoptimiser-linux-x86_64.tar.gz` / `llmoptimiser-linux-aarch64.tar.gz` |
 
 2. **Windows installer:** open it and follow the steps. It installs for you only,
    needs no administrator rights and adds LLMOptimiser to the Start menu.
+   **Mac disk image:** open it and drag LLMOptimiser to Applications.
+   **Linux package:** `sudo apt install ./llmoptimiser-linux-amd64.deb`; it adds
+   LLMOptimiser to the application list and the `llmoptimiser` command. To update,
+   install a newer `.deb` from Releases the same way.
    **Archives:** unpack the whole archive and keep its files together.
 3. **Start** LLMOptimiser from the Start menu, or `LLMOptimiser.exe` (Windows ZIP),
-   `LLMOptimiser.app` (Mac) or `./llmoptimiser` (Linux). The program is not signed with a paid certificate, so
+   `LLMOptimiser.app` (Mac) or `llmoptimiser` (Linux package; `./llmoptimiser` from the archive). The program is not signed with a paid certificate, so
    the first start needs one extra step:
    * Windows, for the installer or the program: *More info* > *Run anyway*.
    * Mac: `xattr -dr com.apple.quarantine LLMOptimiser.app` in Terminal.
@@ -50,7 +54,8 @@ tested best.
 one, click *Update to ...* at the top; the program updates and starts again. The
 daily check can be turned off in *Settings > Shortcuts & about*.
 **A virus scanner warns you:** see [Virus scanners](#virus-scanners).
-**Remove:** *Windows Settings > Apps > LLMOptimiser*, or delete the program folder. Your results are kept separately in
+**Remove:** *Windows Settings > Apps > LLMOptimiser*, `sudo apt remove llmoptimiser`
+(Linux package), move the app to the Bin (Mac), or delete the program folder. Your results are kept separately in
 `%LOCALAPPDATA%\LLMOptimiser` (Windows),
 `~/Library/Application Support/LLMOptimiser` (Mac) or
 `~/.local/share/llmoptimiser` (Linux); delete that folder too if you do not want
