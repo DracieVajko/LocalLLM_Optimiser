@@ -120,29 +120,48 @@ def _find_browser() -> str | None:
 
 def _find_lmstudio() -> str | None:
     home = Path.home()
-    return _which("lms") or _first_file(
-        home / ".lmstudio" / "bin" / ("lms.exe" if sys.platform == "win32" else "lms"),
-        _local("Programs", "LM Studio", "LM Studio.exe"),
-        Path("/Applications/LM Studio.app/Contents/MacOS/LM Studio"),
+    return (
+        configured_path("lmstudio")
+        or _which("lms")
+        or _first_file(
+            home / ".lmstudio" / "bin" / ("lms.exe" if sys.platform == "win32" else "lms"),
+            _local("Programs", "LM Studio", "LM Studio.exe"),
+            Path("/Applications/LM Studio.app/Contents/MacOS/LM Studio"),
+        )
     )
 
 
 def _find_ollama() -> str | None:
-    return _which("ollama") or _first_file(
-        _local("Programs", "Ollama", "ollama.exe"),
-        Path("/Applications/Ollama.app/Contents/Resources/ollama"),
+    return (
+        configured_path("ollama")
+        or _which("ollama")
+        or _first_file(
+            _local("Programs", "Ollama", "ollama.exe"),
+            Path("/Applications/Ollama.app/Contents/Resources/ollama"),
+        )
     )
 
 
 def _find_llamacpp() -> str | None:
-    return _which("llama-server") or _first_file(
-        _local("Microsoft", "WinGet", "Links", "llama-server.exe")
+    return (
+        configured_path("llamacpp")
+        or _which("llama-server")
+        or _first_file(_local("Microsoft", "WinGet", "Links", "llama-server.exe"))
     )
 
 
 def _find_uv() -> str | None:
     suffix = ".exe" if sys.platform == "win32" else ""
-    return _which("uv") or _first_file(Path.home() / ".local" / "bin" / f"uv{suffix}")
+    return (
+        configured_path("uv")
+        or _which("uv")
+        or _first_file(Path.home() / ".local" / "bin" / f"uv{suffix}")
+    )
+
+
+def _find_node() -> str | None:
+    suffix = ".exe" if sys.platform == "win32" else ""
+    return configured_path("node") or _which("node") or _first_file(Path.home() / ".local" / "bin" / f"node{suffix}")
 
 
 COMPONENTS: tuple[Component, ...] = (
@@ -205,7 +224,8 @@ COMPONENTS: tuple[Component, ...] = (
         "LM Studio",
         "Model server",
         "https://lmstudio.ai/",
-        find=_find_lmstudio,
+        ("lms", "lm studio"),
+        _find_lmstudio,
         winget="ElementLabs.LMStudio",
         brew=("--cask", "lm-studio"),
         probe_version=False,
@@ -215,7 +235,8 @@ COMPONENTS: tuple[Component, ...] = (
         "Ollama",
         "Model server",
         "https://ollama.com/download",
-        find=_find_ollama,
+        ("ollama",),
+        _find_ollama,
         winget="Ollama.Ollama",
         brew=("ollama",),
     ),
@@ -224,7 +245,8 @@ COMPONENTS: tuple[Component, ...] = (
         "llama.cpp",
         "Model server",
         "https://github.com/ggml-org/llama.cpp",
-        find=_find_llamacpp,
+        ("llama-server",),
+        _find_llamacpp,
         winget="ggml.llamacpp",
         brew=("llama.cpp",),
     ),
@@ -233,7 +255,8 @@ COMPONENTS: tuple[Component, ...] = (
         "uv",
         "Installs the CAD and Blender MCP tools",
         "https://docs.astral.sh/uv/getting-started/installation/",
-        find=_find_uv,
+        ("uv",),
+        _find_uv,
         winget="astral-sh.uv",
         brew=("uv",),
     ),
@@ -242,7 +265,8 @@ COMPONENTS: tuple[Component, ...] = (
         "Node.js",
         "Installs Sculta",
         "https://nodejs.org/",
-        find=lambda: _which("node"),
+        ("node",),
+        _find_node,
         winget="OpenJS.NodeJS.LTS",
         brew=("node",),
     ),
