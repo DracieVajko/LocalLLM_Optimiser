@@ -5,8 +5,9 @@ below ``lm_optimizer.config`` reads the global ``config`` object, so saved value
 have to be copied there; otherwise a field could be saved and never used.
 
 Precedence: an environment variable always wins, because it is the explicit
-choice of whoever started this process. The saved value comes next, then the
-built-in default.
+choice of whoever started this process. The value chosen in Settings comes
+next, then the ``.env`` file, then the built-in default. A stored value that
+still equals what a new database starts with was not chosen by anyone.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from lm_optimizer.config import Config, config
+from lm_optimizer.database.manager import SEEDED_SETTINGS
 from lm_optimizer.services.best_effort import log_best_effort
 
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -83,6 +85,9 @@ def apply_saved_settings(target: Config | None = None) -> None:
         section = getattr(target, section_name)
         default = _startup.setdefault(key, getattr(section, attribute))
         raw = str(saved[key] or "").strip()
+        built_in = type(section).model_fields[attribute].default
+        if default != built_in and raw == SEEDED_SETTINGS.get(key):
+            raw = ""  # the .env file set it, and nobody chose the stored seed
         try:
             setattr(section, attribute, parse(raw) if raw else default)
         except (TypeError, ValueError) as exc:
@@ -92,6 +97,17 @@ def apply_saved_settings(target: Config | None = None) -> None:
         from lm_optimizer.services.host.hardware import hardware_detector
 
         hardware_detector.forget()
+
+
+def lm_studio_url() -> str:
+    """The LM Studio address in use, with the same precedence as above."""
+    from lm_optimizer.database.repositories import settings_repo
+
+    configured = config.lm_studio.base_url
+    if os.environ.get("LM_STUDIO_BASE_URL"):
+        return configured
+    saved = (settings_repo.get("lm_studio_url", "") or "").strip().rstrip("/")
+    return configured if saved in ("", SEEDED_SETTINGS["lm_studio_url"]) else saved
 
 
 def host_allowed(host: str) -> bool:

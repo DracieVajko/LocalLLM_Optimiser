@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +21,7 @@ from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger, setup_logging
 from lm_optimizer.paths import package_dir
 from lm_optimizer.services.best_effort import log_best_effort
-from lm_optimizer.services.saved_settings import apply_saved_settings
+from lm_optimizer.services.saved_settings import apply_saved_settings, lm_studio_url
 from lm_optimizer.services.secret_store import protect_stored_secrets
 
 logger = get_logger(__name__)
@@ -156,6 +157,17 @@ async def _guard_requests(request: Request, call_next):
     return response
 
 
+@app.exception_handler(httpx.ConnectError)
+@app.exception_handler(httpx.ConnectTimeout)
+async def _backend_is_off(request: Request, exc: Exception):
+    """The program with the models is not running; that is not our failure."""
+    logger.warning("Model server unreachable", path=request.url.path, error=str(exc)[:160])
+    return JSONResponse(
+        {"detail": "The program with the models does not answer. Start it and try again."},
+        status_code=503,
+    )
+
+
 @app.exception_handler(Exception)
 async def _unhandled_exception(request: Request, exc: Exception):
     """One generic 500 boundary; details stay in the log, not the response."""
@@ -211,13 +223,13 @@ async def dashboard(request: Request) -> dict[str, Any]:
     """Main dashboard."""
     from lm_optimizer.services.host.hardware import hardware_detector
 
-    hardware = hardware_detector.detect()
+    hardware = await asyncio.to_thread(hardware_detector.detect)
     return templates.TemplateResponse(
         request,
         "workspace.html",
         {
             "hardware": hardware,
-            "lm_studio_url": config.lm_studio.base_url,
+            "lm_studio_url": lm_studio_url(),
         },
     )
 
@@ -252,7 +264,7 @@ async def lab_page(request: Request) -> dict[str, Any]:
     return templates.TemplateResponse(request, "workspace.html")
 
 
-@app.get("/models/{model_id}", response_class=HTMLResponse)
+@app.get("/models/{model_id:path}", response_class=HTMLResponse)
 async def model_detail_page(request: Request, model_id: str) -> dict[str, Any]:
     """Model detail page: identity, capabilities, presets, history."""
     return templates.TemplateResponse(request, "workspace.html")

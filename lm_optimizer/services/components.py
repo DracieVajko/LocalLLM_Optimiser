@@ -296,24 +296,54 @@ def _uv_tool_versions() -> dict[str, str]:
     return dict(re.findall(r"^(\S+) v(\S+)", output, re.MULTILINE))
 
 
+#: Good answers of installed programs. Starting Blender only to read its version
+#: takes seconds, and Settings asks every time it is opened.
+_probes: dict[tuple[str, str, int, int], tuple[float, Any]] = {}
+PROBE_TTL_S = 300.0
+
+
+def _remembered(kind: str, path: str, ask: Callable[[], Any]) -> Any:
+    """Ask a program once while its file stays the same; retry a bad answer."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return ask()
+    key = (kind, path, stat.st_mtime_ns, stat.st_size)
+    known = _probes.get(key)
+    if known and time.monotonic() - known[0] < PROBE_TTL_S:
+        return known[1]
+    answer = ask()
+    if answer:
+        _probes[key] = (time.monotonic(), answer)
+    return answer
+
+
 def _installed_version(component: Component, path: str, uv_tools: dict[str, str]) -> str:
     if component.uv_tool:
         return uv_tools.get(component.uv_tool, "")
     if not component.probe_version:
         return ""
-    try:
-        result = _run([path, *component.version_args], VERSION_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return _version_in(result.stdout) or _version_in(result.stderr)
+
+    def ask() -> str:
+        try:
+            result = _run([path, *component.version_args], VERSION_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return _version_in(result.stdout) or _version_in(result.stderr)
+
+    return _remembered("version", path, ask)
 
 
 def _starts(path: str) -> bool:
     """Whether the program can start at all; an interrupted update breaks it."""
-    try:
-        return _run([path, "--help"], 20).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+
+    def ask() -> bool:
+        try:
+            return _run([path, "--help"], 20).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    return _remembered("starts", path, ask)
 
 
 def _version_key(value: str) -> tuple[int, ...]:

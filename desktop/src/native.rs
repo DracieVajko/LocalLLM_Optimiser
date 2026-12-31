@@ -588,7 +588,6 @@ enum UpdateState {
 }
 
 pub struct NativeApp {
-    agent: ureq::Agent,
     tx: Sender<WorkerMsg>,
     rx: Receiver<WorkerMsg>,
     port: Option<u16>,
@@ -710,6 +709,10 @@ enum WorkerMsg {
         test_id: String,
         result: Result<Value, String>,
         outputs: Value,
+    },
+    ModelDetail {
+        id: String,
+        data: Value,
     },
     Components {
         result: Result<Value, String>,
@@ -925,7 +928,6 @@ impl NativeApp {
         let prefs = Prefs::parse(&std::fs::read_to_string(ui_prefs_path()).unwrap_or_default());
         let auto_update = prefs.updates;
         Self {
-            agent: api::agent(),
             tx,
             rx,
             port: None,
@@ -1574,6 +1576,11 @@ impl NativeApp {
                     Err(error) => self.push_error(error),
                 }
             }
+            WorkerMsg::ModelDetail { id, data } => {
+                if self.model_detail.as_deref() == Some(id.as_str()) {
+                    self.model_detail_data = Some(data);
+                }
+            }
             WorkerMsg::PrismDone {
                 test_id,
                 result,
@@ -2198,9 +2205,17 @@ impl NativeApp {
         });
         if let Some(id) = open_model {
             self.model_detail = Some(id.clone());
-            self.model_detail_data = self
-                .port
-                .and_then(|port| api::get_json(&self.agent, port, &format!("/api/models/{}", api::encode_segment(&id))).ok());
+            self.model_detail_data = None;
+            // The backend may be off; the window must not wait for it.
+            if let Some(port) = self.port {
+                let tx = self.tx.clone();
+                thread::spawn(move || {
+                    let path = format!("/api/models/{}", api::encode_segment(&id));
+                    if let Ok(data) = api::get_json(&api::agent(), port, &path) {
+                        let _ = tx.send(WorkerMsg::ModelDetail { id, data });
+                    }
+                });
+            }
         }
     }
 

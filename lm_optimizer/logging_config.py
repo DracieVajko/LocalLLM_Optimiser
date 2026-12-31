@@ -23,6 +23,21 @@ def add_timestamp(logger: WrappedLogger, method_name: str, event_dict: EventDict
     return event_dict
 
 
+def make_output_safe() -> None:
+    """Replace what the console cannot print instead of crashing.
+
+    Redirected output on Windows uses the old system code page, which has no
+    spinner, check mark or most accented letters.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def setup_logging() -> None:
     """Configure structured logging."""
     log_dir = config.storage.logs_dir

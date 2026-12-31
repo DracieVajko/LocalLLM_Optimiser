@@ -65,9 +65,7 @@ class PromptBuilder:
             name = getattr(gpu, "name", "") or "GPU"
             vram = getattr(gpu, "vram_gb", None)
             parts.append(f"{name} {vram:g} GB VRAM" if vram else name)
-        ram = getattr(info, "ram_gb", None) or getattr(
-            getattr(info, "memory", None), "total_gb", None
-        )
+        ram = getattr(info, "total_ram_gb", None)
         if ram:
             parts.append(f"{float(ram):g} GB RAM")
         return ", ".join(parts) or "unknown hardware"
@@ -86,6 +84,13 @@ class PromptBuilder:
             for cfg in rd.configs:
                 cfg_copy = dict(cfg)
                 cfg_copy["model_id"] = rd.model_id
+                if not cfg_copy.get("context_length"):
+                    # Stored rows keep the context only inside the load settings.
+                    try:
+                        load = json.loads(cfg_copy.get("config_json") or "{}")
+                        cfg_copy["context_length"] = load.get("context_length") or 0
+                    except (TypeError, ValueError, AttributeError):
+                        cfg_copy["context_length"] = 0
                 all_configs.append(cfg_copy)
 
         # Apply fastest_context_preset filter
@@ -169,10 +174,13 @@ class PromptBuilder:
     @classmethod
     def _build_system_prompt(cls, request: JudgeRequest) -> str:
         guidance = cls.USE_CASE_GUIDANCE.get(request.use_case, cls.USE_CASE_GUIDANCE["general"])
+        if (request.custom_prompt or "").strip():
+            guidance = request.custom_prompt.strip()
         return (
             "SYSTEM: You are an expert LLM optimization analyst. "
             f"Evaluate configurations for {request.use_case} on {cls.hardware_description()}.\n"
             f"GUIDANCE: {guidance}\n"
+            f"PRIORITY: {request.priority}\n"
             "Return ONLY valid JSON matching the verdict schema."
         )
 
@@ -301,8 +309,8 @@ class PromptBuilder:
                 by_test = json.loads(cfg.get("quality_json") or "{}").get("by_test", {})
             except Exception as exc:
                 log_best_effort("best-effort operation failed", exc)
-            stab = cfg.get("stability_score", 0)
-            vram = cfg.get("peak_vram_gb", 0)
+            stab = cfg.get("stability_score") or 0
+            vram = cfg.get("peak_vram_gb")
 
             # Sample prompt/output
             prompt_text = "—"
@@ -323,7 +331,7 @@ class PromptBuilder:
             if by_test:
                 test_str = ", ".join(f"{k}:{v:.3f}" for k, v in by_test.items() if isinstance(v, (int, float)))
                 parts.append(f"  {test_str}")
-            parts.append(f"- Stability: {stab:.4f}, Peak VRAM: {vram:.2f} GB")
+            parts.append(f"- Stability: {stab:.4f}, Peak VRAM: " + (f"{vram:.2f} GB" if vram else "not measured"))
             parts.append(f"- Sample Prompt: {prompt_text}")
             parts.append(f"- Sample Output: {output_text}")
             parts.append("")
@@ -338,7 +346,7 @@ class PromptBuilder:
         for cfg in configs:
             try:
                 rt = json.loads(cfg.get("config_json") or "{}")
-                gen = rt.get("generation", {})
+                gen = rt.get("generation") or {}
                 reasoning = gen.get("reasoning", "off")
                 # Create base key without reasoning
                 base_key = json.dumps({k: v for k, v in rt.items() if k != "generation"})
@@ -380,7 +388,7 @@ class PromptBuilder:
 
                 parts.append(
                     f"| {cfg_id} | {reasoning} | "
-                    f"{gen_tok:.1f} | {qual:.3f} | {coding} | {structured} | {med_reas} |"
+                    f"{gen_tok:.1f} | {f'{qual:.3f}' if qual is not None else '—'} | {coding} | {structured} | {med_reas} |"
                 )
 
         return "\n".join(parts) + "\n"

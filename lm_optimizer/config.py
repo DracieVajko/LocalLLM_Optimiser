@@ -10,10 +10,21 @@ from lm_optimizer.engines import ALL_BACKENDS
 from lm_optimizer.paths import custom_home, data_default, is_frozen, state_root
 
 
+#: The optional settings file. Every section reads it, not only ``Config``:
+#: a nested section does not inherit the file from its parent.
+ENV_FILE = str(state_root() / ".env") if custom_home() or is_frozen() else ".env"
+
+
+def _section(prefix: str) -> SettingsConfigDict:
+    return SettingsConfigDict(
+        env_prefix=prefix, env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore"
+    )
+
+
 class HardwareConfig(BaseSettings):
     """Hardware configuration with auto-detection support."""
 
-    model_config = SettingsConfigDict(env_prefix="HW_", extra="ignore")
+    model_config = _section("HW_")
 
     gpu_vram_gb: float | None = Field(
         default=None, description="GPU VRAM in GB (auto-detected if not set)"
@@ -28,7 +39,7 @@ class HardwareConfig(BaseSettings):
 class LMStudioConfig(BaseSettings):
     """LM Studio connection configuration."""
 
-    model_config = SettingsConfigDict(env_prefix="LM_STUDIO_", extra="ignore")
+    model_config = _section("LM_STUDIO_")
 
     base_url: str = Field(default="http://127.0.0.1:1234", description="LM Studio API base URL")
     api_version: str | None = Field(default=None, description="API version (auto-detected)")
@@ -59,7 +70,7 @@ class LMStudioConfig(BaseSettings):
 class AssistantConfig(BaseSettings):
     """Optional external assistant endpoint (e.g., local LM Studio or external service)."""
 
-    model_config = SettingsConfigDict(env_prefix="LM_OPTIMIZER_", extra="ignore")
+    model_config = _section("LM_OPTIMIZER_")
 
     assistant_url: str | None = Field(
         default=None, description="Optional assistant endpoint URL"
@@ -72,7 +83,7 @@ class AssistantConfig(BaseSettings):
 class OptimizationConfig(BaseSettings):
     """Optimization behavior configuration."""
 
-    model_config = SettingsConfigDict(env_prefix="OPT_", extra="ignore")
+    model_config = _section("OPT_")
 
     default_profile: Literal["speed", "balanced", "context", "quality", "custom"] = Field(
         default="balanced", description="Default optimization profile"
@@ -102,7 +113,7 @@ class OptimizationConfig(BaseSettings):
 class StorageConfig(BaseSettings):
     """Storage paths configuration."""
 
-    model_config = SettingsConfigDict(env_prefix="STORAGE_", extra="ignore")
+    model_config = _section("STORAGE_")
 
     results_dir: Path = Field(
         default_factory=lambda: data_default("reports"), description="Benchmark results directory"
@@ -129,7 +140,7 @@ class StorageConfig(BaseSettings):
 class LoggingConfig(BaseSettings):
     """Logging configuration."""
 
-    model_config = SettingsConfigDict(env_prefix="LOG_", extra="ignore")
+    model_config = _section("LOG_")
 
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(default="INFO")
     format: Literal["json", "text"] = Field(default="json")
@@ -138,7 +149,7 @@ class LoggingConfig(BaseSettings):
 class WebUIConfig(BaseSettings):
     """Web UI configuration."""
 
-    model_config = SettingsConfigDict(env_prefix="WEB_UI_", extra="ignore")
+    model_config = _section("WEB_UI_")
 
     enabled: bool = Field(default=True, description="Enable web UI")
     host: str = Field(default="127.0.0.1", description="Web UI host")
@@ -148,7 +159,7 @@ class WebUIConfig(BaseSettings):
 class SafetyConfig(BaseSettings):
     """Safety and recovery configuration."""
 
-    model_config = SettingsConfigDict(env_prefix="SAFETY_", extra="ignore")
+    model_config = _section("SAFETY_")
 
     auto_unload_between_tests: bool = Field(
         default=True, description="Unload model between configuration tests"
@@ -167,7 +178,7 @@ class ModelGateConfig(BaseSettings):
     only after the timeout.
     """
 
-    model_config = SettingsConfigDict(env_prefix="MODEL_GATE_", extra="ignore")
+    model_config = _section("MODEL_GATE_")
 
     enabled: bool = Field(
         default=True, description="Check loaded models before loading another one"
@@ -208,7 +219,7 @@ class WatchdogConfig(BaseSettings):
     Non-priority mode: yield to user/3rd-party models, wait, then resume.
     """
 
-    model_config = SettingsConfigDict(env_prefix="WATCHDOG_", extra="ignore")
+    model_config = _section("WATCHDOG_")
 
     enabled: bool = Field(default=True, description="Enable the watchdog")
     priority: bool = Field(
@@ -228,7 +239,7 @@ class Config(BaseSettings):
     """Main application configuration."""
 
     model_config = SettingsConfigDict(
-        env_file=str(state_root() / ".env") if custom_home() or is_frozen() else ".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

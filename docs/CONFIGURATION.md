@@ -1,8 +1,17 @@
 # Configuration reference
 
 Every setting can be provided as an environment variable or in a `.env` file
-in the working directory. `.env` is read as UTF-8; environment variables win
-over the file. Unknown variables are ignored.
+in the working directory. `.env` is read as UTF-8. Unknown variables are ignored.
+
+When a setting is given in more than one place, the first of these wins:
+
+1. an environment variable of the process,
+2. a value chosen in Settings,
+3. the `.env` file,
+4. the built-in default.
+
+A stored value that equals the built-in default counts as not chosen, so the
+`.env` file replaces it.
 
 Copy [`.env.example`](../.env.example) to `.env` to get started - it lists the
 settings that matter most.
@@ -78,11 +87,11 @@ loaded.
 
 ### Settings stored through the Web UI
 
-These live in `data/optimizer.db` (Settings page), not in `.env`:
+These live in `data/optimizer.db` (Settings page):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `lm_studio_url` | `http://127.0.0.1:1234` | LM Studio endpoint |
+| `lm_studio_url` | `http://127.0.0.1:1234` | LM Studio endpoint; `LM_STUDIO_BASE_URL` in the environment wins over it |
 | `prism_url` | `http://127.0.0.1:8101` | Optional image/OCR endpoint |
 | `ollama_url` | `http://127.0.0.1:11434` | Ollama endpoint |
 | `llamacpp_url` | `http://127.0.0.1:8080` | llama.cpp endpoint |

@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from lm_optimizer.database.repositories import ConfigurationRepository, RunRepository
+from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.judge_prompt import JudgeRequest, PromptBuilder
 from lm_optimizer.services.model_judge import (
     JudgeBackend,
@@ -115,11 +116,18 @@ class JudgeService:
 
     def _select_backend(self, request: JudgeRequest):
         """Select and configure the appropriate judge backend."""
+        api_base = request.api_base
+        if JudgeBackend(request.backend) is JudgeBackend.LOCAL:
+            # The key and address fields belong to the API choice; a local
+            # judge always asks the LM Studio chosen in Settings.
+            from lm_optimizer.services.saved_settings import lm_studio_url
+
+            api_base = f"{lm_studio_url()}/v1"
         config = JudgeConfig(
             backend=JudgeBackend(request.backend),
             model=request.judge_model,
             api_key=request.api_key,
-            api_base=request.api_base,
+            api_base=api_base,
             temperature=0.1,
             max_tokens=2048,
         )
@@ -141,6 +149,7 @@ class JudgeService:
         try:
             # 4. Build comparison object for backend
             comparison = self._build_comparison(run_data, request)
+            comparison.prompt = prompt
 
             # 5. Evaluate
             verdict = await judge.evaluate(comparison)
@@ -190,11 +199,17 @@ class JudgeService:
                     "status": cfg.get("status", "passed"),
                 })
 
-        # Determine hardware constraints
-        hardware = {
-            "vram_gb": 6,
-            "ram_gb": 32,
-        }
+        # This computer's limits; unknown values are left out, never guessed.
+        hardware: dict = {}
+        try:
+            from lm_optimizer.services.host.hardware import hardware_detector
+
+            info = hardware_detector.detect()
+            hardware["ram_gb"] = info.total_ram_gb
+            if info.gpus:
+                hardware["vram_gb"] = max(gpu.vram_gb or 0 for gpu in info.gpus)
+        except Exception as exc:
+            log_best_effort("detect hardware for the judge", exc)
 
         return ModelComparison(
             run=None,

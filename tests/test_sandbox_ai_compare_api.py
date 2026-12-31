@@ -69,7 +69,7 @@ def _clean_jobs():
 def _stub(monkeypatch, tmp_path, *, fail=False):
     monkeypatch.setattr(history, "list_runs", lambda *a, **k: _rows(tmp_path))
     monkeypatch.setattr(routes, "_ai_compare_installed_models", lambda: {"m1", "m2", "j"})
-    monkeypatch.setattr(judge_module, "LocalAiJudge", lambda model: _FakeJudge(fail=fail))
+    monkeypatch.setattr(judge_module, "LocalAiJudge", lambda model, **_: _FakeJudge(fail=fail))
     monkeypatch.setattr(compare, "RESULTS_PATH", tmp_path / "compare.jsonl")
 
 

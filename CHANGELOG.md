@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.12.2]
+
+### Fixed
+- The AI judge works again with a local model and with an API, from the command line and over the web API. It also reads answers with thinking or code fences and servers without JSON mode.
+- `LM_STUDIO_BASE_URL` is used by the page and by the AI comparison, not only by the command line.
+- Settings with a prefix in the `.env` file (`LM_STUDIO_`, `WEB_UI_`, `LOG_`, `OPT_` and others) are read. They were ignored before.
+- Commands no longer stop with a character error when their output is redirected on Windows.
+- The page of a model with a slash in its name opens. Before, it was not found.
+- The server answers while it looks for the hardware for the first time.
+- Settings > Components opens faster: installed programs are asked for their version once, not every time.
+- Very large page numbers in the API no longer end with a server error.
+- The page and the window no longer wait half a minute for the details of a model when LM Studio is off, and starting a run then says so instead of reporting a server error.
+
 ## [1.12.1]
 
 ### Added

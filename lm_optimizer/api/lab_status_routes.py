@@ -15,6 +15,7 @@ from lm_optimizer.services.backend_factory import (
     loaded_model_ids,
     normalize_provider,
 )
+from lm_optimizer.services.saved_settings import lm_studio_url
 from lm_optimizer.services.secret_store import reveal
 
 router = APIRouter()
@@ -35,7 +36,7 @@ def _backend_url(provider: str) -> str:
         return settings_repo.get("llamacpp_url", config.llamacpp_base_url)
     if provider == "unsloth":
         return settings_repo.get("unsloth_url", config.unsloth_base_url)
-    return settings_repo.get("lm_studio_url", "http://127.0.0.1:1234")
+    return lm_studio_url()
 
 
 def _prism_url() -> str:
@@ -114,8 +115,8 @@ def reprobe_endpoints() -> dict:
     endpoints = [
         {
             "name": "LM Studio",
-            "url": settings_repo.get("lm_studio_url", "http://127.0.0.1:1234"),
-            "status": _check(settings_repo.get("lm_studio_url", "http://127.0.0.1:1234"), "/v1/models"),
+            "url": lm_studio_url(),
+            "status": _check(lm_studio_url(), "/v1/models"),
             "active": active == "lm-studio",
         },
         {

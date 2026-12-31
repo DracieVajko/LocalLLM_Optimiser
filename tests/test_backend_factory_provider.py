@@ -95,6 +95,9 @@ def test_create_backend_client_dispatches_and_uses_base_url(monkeypatch):
 def test_get_backend_url_uses_provider_specific_settings(monkeypatch):
     from lm_optimizer.api import routes
 
+    # An address in the environment would win over the saved one.
+    monkeypatch.delenv("LM_STUDIO_BASE_URL", raising=False)
+
     values = {
         "lm_studio_url": "http://lms:1234",
         "ollama_url": "http://ollama:11434",
