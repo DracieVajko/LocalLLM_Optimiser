@@ -1515,5 +1515,14 @@
 "· {} failed": "· {} en échec",
 "· {} failed/empty model{} hidden": "· {} modèle{} sans résultat masqué(s)",
 "← All models": "← Tous les modèles",
-"★ saved": "★ enregistré"
+"★ saved": "★ enregistré",
+"Temporary files": "Fichiers temporaires",
+"Leftovers of tests and saved previews. Models, results and settings stay.": "Restes de tests et aperçus enregistrés. Les modèles, les résultats et les réglages restent.",
+"Counting…": "Calcul en cours…",
+"{} can be removed.": "{} peuvent être supprimés.",
+"Nothing to remove.": "Rien à supprimer.",
+"Wait until the running task ends.": "Attendez la fin de la tâche en cours.",
+"Remove temporary files": "Supprimer les fichiers temporaires",
+"Freed {}.": "Espace libéré : {}.",
+"Freed {}. Some files are still in use and stayed.": "Espace libéré : {}. Certains fichiers sont encore utilisés et ont été conservés."
 }

@@ -2610,6 +2610,23 @@ tbody tr:hover { background: var(--surface-warm); }
     renderView();
   }
 
+  async function tempFilesCall(clear) {
+    try {
+      const res = await fetch('/api/temp-files' + (clear ? '/clear' : ''), clear ? { method: 'POST' } : undefined);
+      const data = await res.json();
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'HTTP ' + res.status);
+      state.tempFiles = data;
+      if (clear) toast(data.done.left ? `Freed ${fmtSize(data.done.freed_bytes)}. Some files are still in use and stayed.` : `Freed ${fmtSize(data.done.freed_bytes)}.`);
+    } catch (e) { toast(e.message, true); }
+  }
+  function fmtSize(bytes) { return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.ceil((bytes || 0) / 1e3) + ' KB'; }
+  function renderTempFiles() {
+    const data = state.tempFiles;
+    const size = !data ? 'Counting…' : data.items ? `${esc(fmtSize(data.bytes))} can be removed.` : 'Nothing to remove.';
+    const blocked = !data || !data.items || data.busy || state.tempFilesBusy;
+    return `<section class="panel mt-4"><div class="panel-head"><div><h2>Temporary files</h2><p>Leftovers of tests and saved previews. Models, results and settings stay.</p></div><button class="btn btn-secondary btn-sm" type="button" data-action="clear-temp-files" ${blocked ? 'disabled' : ''}>${icon('trash')} Remove temporary files</button></div><div class="panel-body"><p aria-live="polite">${size}</p>${data && data.busy ? '<p class="snapshot-note">Wait until the running task ends.</p>' : ''}</div></section>`;
+  }
+
   function renderSettings() {
     const s = window.__REF_SETTINGS || {};
     const provider = s.provider_override || '';
@@ -2668,7 +2685,7 @@ tbody tr:hover { background: var(--surface-warm); }
       <label class="field"><span>GPU VRAM (GB)</span><input class="field-input" id="st-vram" type="number" step="0.1" min="0" value="${esc(s.gpu_vram_gb ?? '')}" placeholder="Auto-detect"/></label>
       <label class="field"><span>System RAM (GB)</span><input class="field-input" id="st-ram" type="number" step="0.1" min="0" value="${esc(s.system_ram_gb ?? '')}" placeholder="Auto-detect"/></label>
       <label class="field"><span>GPU name</span><input class="field-input" id="st-gpu" value="${esc(s.gpu_name || '')}" placeholder="Auto-detect"/></label>
-    </div><div class="notice mt-4">${icon('shield')}<span>The watchdog only acts on models loaded by the optimiser. It never kills an unrelated process.</span></div></div></section>`;
+    </div><div class="notice mt-4">${icon('shield')}<span>The watchdog only acts on models loaded by the optimiser. It never kills an unrelated process.</span></div></div></section>${renderTempFiles()}`;
 
     const about = `<div class="two-col">
       <section class="panel"><div class="panel-head"><div><h2>Keyboard shortcuts</h2><p>Move without reaching for the mouse</p></div></div><div class="panel-body"><div class="shortcut-list">
@@ -3337,6 +3354,13 @@ tbody tr:hover { background: var(--surface-warm); }
         state.settingsTab = el.dataset.tab || 'general';
         renderView();
         if (state.settingsTab === 'components' && !state.components) { await componentsCall(''); renderView(); }
+        if (state.settingsTab === 'safety') { await tempFilesCall(false); if (state.settingsTab === 'safety') renderView(); }
+        break;
+      }
+      case 'clear-temp-files': {
+        state.tempFilesBusy = true; renderView();
+        await tempFilesCall(true);
+        state.tempFilesBusy = false; renderView();
         break;
       }
       case 'component-check': {

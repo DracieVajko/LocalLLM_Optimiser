@@ -10,10 +10,11 @@ session (see ``blender_mcp_agent._finalize_script``).
 from __future__ import annotations
 
 import subprocess
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from lm_optimizer.services.temp_files import temp_folder
 
 #: Fixed render settings. Changing these invalidates the calibrated pixel
 #: thresholds in ``png_stats``.
@@ -118,7 +119,7 @@ def render_blend(
         .replace("__SAMPLES__", str(int(samples)))
         .replace("__FRAME__", str(int(frame)))
     )
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with temp_folder("render") as tmp:
         script_path = Path(tmp) / "render_preview.py"
         script_path.write_text(script_body, encoding="utf-8")
         try:

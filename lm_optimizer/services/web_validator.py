@@ -28,6 +28,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from lm_optimizer.paths import which
+from lm_optimizer.services.temp_files import temp_prefix
 
 # --- HTML parsing -----------------------------------------------------------
 
@@ -230,7 +231,7 @@ def validate_javascript(
         path: str | None = None
         try:
             with tempfile.NamedTemporaryFile(
-                "w", suffix=suffix, delete=False, encoding="utf-8"
+                "w", prefix=temp_prefix("js"), suffix=suffix, delete=False, encoding="utf-8"
             ) as handle:
                 handle.write(code)
                 path = handle.name

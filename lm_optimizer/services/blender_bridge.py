@@ -28,6 +28,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from lm_optimizer.services.temp_files import temp_prefix
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9876
 CONNECT_TIMEOUT = 3.0
@@ -205,7 +207,7 @@ class BlenderBridge:
     def screenshot(self, max_size: int = 800) -> dict[str, Any]:
         """Ask Blender for a viewport PNG, then read it on this (same) machine."""
         size = max(64, min(int(max_size), 4096))
-        fd, tmp = tempfile.mkstemp(prefix="lm-blender-", suffix=".png")
+        fd, tmp = tempfile.mkstemp(prefix=temp_prefix("blender"), suffix=".png")
         os.close(fd)
         try:
             result = self._request(

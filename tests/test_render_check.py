@@ -111,6 +111,8 @@ def test_a_slow_or_lost_browser_is_not_a_crash(monkeypatch, tmp_path: Path, erro
     html.write_text("<canvas></canvas>", encoding="utf-8")
 
     class Browser:
+        pid = 2**31 - 1  # nobody has this number
+
         def __init__(self, *_args, **_kwargs):
             pass
 

@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import hashlib
-import tempfile
 import threading
 from pathlib import Path
 
 from lm_optimizer.paths import data_default
+from lm_optimizer.services.temp_files import temp_folder
 
 #: Bump when the pictures should be drawn again.
 _VERSION = 1
 _KEEP = 200
 #: A browser is heavy: one at a time.
-_one = threading.Lock()
+drawing = threading.Lock()
 
 
 def _source(file_path: str) -> Path:
@@ -37,10 +37,10 @@ def preview_png(file_path: str) -> bytes:
     key = f"{_VERSION}|{source}|{stat.st_mtime_ns}|{stat.st_size}"
     folder = data_default("previews")
     target = folder / f"{hashlib.sha256(key.encode()).hexdigest()[:24]}.png"
-    with _one:
+    with drawing:
         if not target.is_file():
             folder.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory() as work:
+            with temp_folder("preview") as work:
                 page = source
                 if kind == ".stl":
                     from lm_optimizer.services.stl_preview import render_stl_html

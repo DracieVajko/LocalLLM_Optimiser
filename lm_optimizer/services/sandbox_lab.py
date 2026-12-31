@@ -2779,6 +2779,8 @@ def evaluate_attempt(
         elif check.name == "stl_geometry":
             import tempfile
 
+            from lm_optimizer.services.temp_files import temp_prefix
+
             from lm_optimizer.services.stl_check import measure_stl
 
             spec = check.value if isinstance(check.value, dict) else {}
@@ -2789,7 +2791,8 @@ def evaluate_attempt(
                 ok, detail = False, "no .stl artifact"
             else:
                 with tempfile.NamedTemporaryFile(
-                    "w", suffix=".stl", delete=False, encoding="latin-1", newline=""
+                    "w", prefix=temp_prefix("stl"), suffix=".stl", delete=False,
+                    encoding="latin-1", newline="",
                 ) as handle:
                     handle.write(files[target])
                     temp_path = Path(handle.name)
@@ -2871,6 +2874,8 @@ def evaluate_attempt(
             # clearance from the axis instead of trusting the model's report.
             import tempfile
 
+            from lm_optimizer.services.temp_files import temp_prefix
+
             from lm_optimizer.services.stl_check import bore_clearance
 
             spec = check.value if isinstance(check.value, dict) else {}
@@ -2881,7 +2886,8 @@ def evaluate_attempt(
                 ok, detail = False, "no .stl artifact"
             else:
                 with tempfile.NamedTemporaryFile(
-                    "w", suffix=".stl", delete=False, encoding="latin-1", newline=""
+                    "w", prefix=temp_prefix("stl"), suffix=".stl", delete=False,
+                    encoding="latin-1", newline="",
                 ) as handle:
                     handle.write(files[target])
                     temp_path = Path(handle.name)

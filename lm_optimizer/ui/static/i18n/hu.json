@@ -1515,5 +1515,14 @@
 "· {} failed": "· {} sikertelen",
 "· {} failed/empty model{} hidden": "· {} sikertelen/üres modell elrejtve",
 "← All models": "← Minden modell",
-"★ saved": "★ mentve"
+"★ saved": "★ mentve",
+"Temporary files": "Ideiglenes fájlok",
+"Leftovers of tests and saved previews. Models, results and settings stay.": "Tesztek maradványai és mentett előnézetek. A modellek, az eredmények és a beállítások megmaradnak.",
+"Counting…": "Számolás…",
+"{} can be removed.": "{} törölhető.",
+"Nothing to remove.": "Nincs mit törölni.",
+"Wait until the running task ends.": "Várja meg, amíg a futó feladat befejeződik.",
+"Remove temporary files": "Ideiglenes fájlok törlése",
+"Freed {}.": "Felszabadítva: {}.",
+"Freed {}. Some files are still in use and stayed.": "Felszabadítva: {}. Néhány fájl még használatban van, ezért megmaradt."
 }

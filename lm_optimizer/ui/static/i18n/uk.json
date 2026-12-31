@@ -1515,5 +1515,14 @@
 "· {} failed": "· невдалих: {}",
 "· {} failed/empty model{} hidden": "· приховано моделей без результату: {}",
 "← All models": "← Усі моделі",
-"★ saved": "★ збережено"
+"★ saved": "★ збережено",
+"Temporary files": "Тимчасові файли",
+"Leftovers of tests and saved previews. Models, results and settings stay.": "Залишки тестів і збережені попередні перегляди. Моделі, результати й налаштування залишаться.",
+"Counting…": "Обчислення…",
+"{} can be removed.": "Можна видалити {}.",
+"Nothing to remove.": "Немає чого видаляти.",
+"Wait until the running task ends.": "Зачекайте, доки завершиться поточне завдання.",
+"Remove temporary files": "Видалити тимчасові файли",
+"Freed {}.": "Звільнено: {}.",
+"Freed {}. Some files are still in use and stayed.": "Звільнено: {}. Деякі файли ще використовуються й залишилися."
 }

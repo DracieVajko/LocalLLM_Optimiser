@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Settings > Safety & advanced > **Remove temporary files** shows the size of the leftovers and saved previews and removes them. Models, results and settings stay. It waits until a running task ends.
+
+### Fixed
+- When the program was closed or killed during a check of a page, a hidden browser kept running and its profile (about 14 MB) stayed in the temporary folder. The next start ends such a browser and removes leftovers older than a day. All temporary files are now called `llmoptimiser-...`.
+
 ## [1.12.2]
 
 ### Fixed
