@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.12.1]
+
+### Added
+- macOS disk images (`.dmg`) for Apple Silicon and Intel, and Linux packages (`.deb`) for x86-64 and ARM, next to the archives.
+
+### Changed
+- The Mac app carries an ad-hoc signature, which Apple Silicon needs to start it.
+- A release is published only when the packages for every system are complete.
+
 ## [1.12.0]
 
 ### Added
