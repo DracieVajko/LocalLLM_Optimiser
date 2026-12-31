@@ -15,6 +15,7 @@ ureq = { version = "3.6.0", default-features = false }
 serde_json = "1.0.157"
 sha2 = "0.10"
 sys-locale = "0.3"
+arboard = "3"
 
 # winit needs a windowing backend on Linux: eframe's defaults provide x11
 # and wayland, which our default-features=false build does not enable.

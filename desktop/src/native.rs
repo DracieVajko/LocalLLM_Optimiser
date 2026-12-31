@@ -3461,6 +3461,28 @@ impl Drop for NativeApp {
     }
 }
 
+/// Fallback clipboard paste for setups where the platform clipboard
+/// integration fails to deliver Ctrl+V to egui TextEdit.
+/// Only injects a paste when no Paste event is already queued (avoids double paste).
+fn handle_clipboard_shortcuts(ctx: &egui::Context) {
+    let wants_keyboard = ctx.egui_wants_keyboard_input();
+    let (command, v_pressed) = ctx.input(|i| (i.modifiers.command, i.key_pressed(egui::Key::V)));
+    if !command || !wants_keyboard || !v_pressed {
+        return;
+    }
+    let already_has_paste = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+    if already_has_paste {
+        return;
+    }
+    if let Ok(mut cb) = arboard::Clipboard::new() {
+        if let Ok(text) = cb.get_text() {
+            if !text.is_empty() {
+                ctx.input_mut(|i| i.events.push(egui::Event::Paste(text)));
+            }
+        }
+    }
+}
+
 impl eframe::App for NativeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -3469,6 +3491,7 @@ impl eframe::App for NativeApp {
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(REDUCED_MOTION), reduced));
         self.poll_worker();
         self.follow_search(&ctx);
+        handle_clipboard_shortcuts(&ctx);
 
         // Keyboard: Ctrl +/-/0 for zoom, Shift+D for theme.
         if ctx.input(|i| i.modifiers.ctrl && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals))) {
