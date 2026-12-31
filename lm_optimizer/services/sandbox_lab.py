@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from lm_optimizer.paths import resource_root
+from lm_optimizer.services.cad_apps import CAD_APPS, app_prompt, connect
 
 
 class SandboxTaskKind(str, Enum):
@@ -82,6 +83,8 @@ TASK_STATUS: dict[str, TaskStatus] = {
     "cad_mounting_plate": TaskStatus.CALIBRATING,
     "cad_shovel_handle": TaskStatus.CALIBRATING,
     "cad_text_plate": TaskStatus.CALIBRATING,
+    "fusion_mounting_plate": TaskStatus.EXPERIMENTAL,
+    "fusion_shovel_handle": TaskStatus.EXPERIMENTAL,
     # Vision: image-dependent, gold answers not fully verified.
     "vision_describe": TaskStatus.EXPERIMENTAL,
     "vision_counting_coins": TaskStatus.EXPERIMENTAL,
@@ -320,15 +323,32 @@ def cad_variant(task: SandboxTask, engine: str = "") -> SandboxTask:
     """Return the CAD task configured for the requested engine.
 
     ``build123d`` is the default, matching the working LensWright CAD route:
-    the model writes ``model.py`` and the harness runs it (through the local
-    ``cad`` CLI or a build123d runtime) and exports the finished ``part`` to
-    ``part.stl``. ``sculta`` remains selectable only when the standalone
+    the model writes ``model.py`` and the harness runs it and exports the
+    finished ``part`` to ``part.stl``. A program from
+    :data:`~lm_optimizer.services.cad_apps.CAD_APPS` (Fusion) is driven through
+    its own tools instead. ``sculta`` remains selectable only when the standalone
     ``sculta`` binary is installed. The STL checks are the same for both,
     because both engines only have to produce a real mesh.
     """
     if task.kind.value != "cad":
         return task
     chosen = (engine or task.cad_engine or "build123d").strip().lower()
+    if task.cad_engine in CAD_APPS:
+        # A test of this program; its results are never mixed with other engines.
+        app = CAD_APPS[task.cad_engine]
+        # Without a connection the run ends as "not measured" with the reason.
+        tools, _ = connect(app)
+        return replace(
+            task,
+            prompt=app_prompt(app, task.prompt, tools),
+            artifacts=tuple("cad_call.txt" if name == "model.py" else name for name in task.artifacts),
+            checks=[
+                replace(check, value=["cad_call.txt"])
+                if check.name == "model_script_exists" and check.kind == "files"
+                else check
+                for check in task.checks
+            ],
+        )
     if chosen != "sculta":
         return replace(task, cad_engine="build123d")
     return replace(
@@ -878,9 +898,9 @@ CAD_MOUNTING_PLATE_PROMPT = (
     "- model.py is the only file you write. Start it with this PEP 723 "
     "header:\n"
     "# /// script\n"
-    '# dependencies = ["cad[build123d]"]\n'
+    '# dependencies = ["build123d"]\n'
     "# ///\n"
-    "- The harness runs `cad run model.py` (standalone; no server needed) and "
+    "- The harness runs `python model.py` and "
     "exports the finished solid from the `part` variable to part.stl. A "
     "script that raises or leaves no valid part scores zero (part.step alone "
     "is not accepted). Calling export_stl(part, \"part.stl\") yourself is fine.\n"
@@ -907,7 +927,7 @@ CAD_MOUNTING_PLATE_TASK = SandboxTask(
         SandboxCheck(
             "model_script_exists", "files", ["model.py"], weight=1.0, critical=True
         ),
-        # The harness runs `cad run model.py`; a script that raises is a
+        # The harness runs `python model.py`; a script that raises is a
         # failed deliverable even if it left an old STL behind.
         SandboxCheck("model_runs", "exit_code", None, weight=2.0, critical=True),
         SandboxCheck(
@@ -954,7 +974,7 @@ CAD_SHOVEL_HANDLE_PROMPT = (
     "FIRST THREE LINES OF model.py - exactly this, or build123d cannot be "
     "imported:\n"
     "# /// script\n"
-    "# dependencies = [\"cad[build123d]\"]\n"
+    "# dependencies = [\"build123d\"]\n"
     "# ///\n\n"
     "UNITS: millimeters.\n"
     "COORDINATE SYSTEM: the shaft axis is Z, centered at X=0, Y=0. The shaft "
@@ -996,7 +1016,7 @@ CAD_SHOVEL_HANDLE_PROMPT = (
     "- model.py is the only file you write. Start it with the PEP 723 header "
     "that gives it cad's build123d integration:\n"
     "# /// script\n"
-    "# dependencies = [\"cad[build123d]\"]\n"
+    "# dependencies = [\"build123d\"]\n"
     "# ///\n"
     "- Use build123d for the geometry (Cylinder, Box, Pos, fillet, chamfer, "
     "boolean operators). Use the documented API: shapes are placed with "
@@ -1007,7 +1027,7 @@ CAD_SHOVEL_HANDLE_PROMPT = (
     "`fillet(edges_of_a_subpart, r)` returns only that subpart, silently "
     "dropping everything else.\n"
     "- Define the finished solid as the variable `part` (a build123d Shape). "
-    "The harness runs `cad run model.py` and exports `part` to part.stl; "
+    "The harness runs `python model.py` and exports `part` to part.stl; "
     "calling export_stl(part, \"part.stl\") yourself is fine too. A script "
     "that raises or leaves no valid `part` scores zero - part.step alone is "
     "not accepted.\n"
@@ -1056,7 +1076,7 @@ CAD_SHOVEL_HANDLE_TASK = SandboxTask(
         SandboxCheck(
             "model_script_exists", "files", ["model.py"], weight=1.0, critical=True
         ),
-        # The harness runs `cad run model.py`; a script that raises is a
+        # The harness runs `python model.py`; a script that raises is a
         # failed deliverable even if it left an old STL behind.
         SandboxCheck("model_runs", "exit_code", None, weight=2.0, critical=True),
         SandboxCheck(
@@ -1132,12 +1152,12 @@ CAD_TEXT_PLATE_PROMPT = (
     + "\nWrite a parametric build123d script (model.py) that builds it.\n"
     "- Start with the PEP 723 header:\n"
     "# /// script\n"
-    "# dependencies = [\"cad[build123d]\"]\n"
+    "# dependencies = [\"build123d\"]\n"
     "# ///\n"
     "- Place shapes with Pos(...) * shape; primitives are centered.\n"
     "- Build the text with Text(...) or text3d-style extrusion, convert it to a\n"
     "  solid and fuse it onto the plate.\n"
-    "- Define the finished solid as `part`. The harness runs `cad run model.py`\n"
+    "- Define the finished solid as `part`. The harness runs `python model.py`\n"
     "  and exports `part` to part.stl; a script that raises or leaves no valid\n"
     "  `part` scores zero.\n"
 )
@@ -2036,6 +2056,19 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
         CAD_SHOVEL_HANDLE_TASK,
         CAD_TEXT_PLATE_TASK,
         BLENDER_PRODUCT_TASK,
+        *(
+            replace(
+                task,
+                id=task.id.replace("cad_", f"{app.id}_"),
+                title=task.title.replace("CAD:", f"{app.short}:"),
+                cad_engine=app.id,
+                # Many small steps in the program instead of one script.
+                timeout_s=1800.0,
+            )
+            for app in CAD_APPS.values()
+            if app.address
+            for task in (CAD_MOUNTING_PLATE_TASK, CAD_SHOVEL_HANDLE_TASK)
+        ),
     )
 }
 

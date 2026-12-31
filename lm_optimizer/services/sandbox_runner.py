@@ -19,6 +19,7 @@ tool can honestly promise.
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import inspect
 import io
@@ -34,6 +35,7 @@ from pathlib import Path
 
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.cad_apps import CAD_APPS, CadApp, connect, run_session
 from lm_optimizer.services.png_stats import measure_png
 
 logger = get_logger(__name__)
@@ -597,12 +599,13 @@ class SandboxRunner:
         result = SandboxResult(task_id=self.task.id)
         if self.task.kind.value == "cad":
             # A missing CAD runtime or sculta binary is an environment failure,
-            # never a model quality 0.0. ``cad run`` is standalone and does not
-            # need ``cad server`` (that only serves the interactive viewer).
+            # never a model quality 0.0.
             if self.command.startswith("sculta "):
                 cad_error = _sculta_error()
-            elif self.command.startswith("cad "):
-                cad_error = _cad_server_error()
+            elif self.task.cad_engine in CAD_APPS:
+                cad_error = (await asyncio.to_thread(connect, CAD_APPS[self.task.cad_engine]))[1]
+            elif self.command:
+                cad_error = await asyncio.to_thread(_cad_error)
             else:
                 cad_error = ""
             if cad_error:
@@ -757,7 +760,9 @@ class SandboxRunner:
                 ok=True, exit_code=0, stdout="", stderr="", duration_s=0.0
             )
             cad_engine = (getattr(self.task, "cad_engine", "") or "build123d").strip().lower()
-            if self.task.kind.value == "cad" and cad_engine != "sculta":
+            if self.task.kind.value == "cad" and cad_engine in CAD_APPS:
+                execution = await self._run_cad_app(CAD_APPS[cad_engine], produced, generate)
+            elif self.task.kind.value == "cad" and cad_engine != "sculta":
                 execution = self._run_build123d_script(artifact_path)
             elif self.command:
                 execution = run_command(
@@ -1004,8 +1009,7 @@ class SandboxRunner:
     def _run_build123d_script(self, model_path: Path) -> ExecutionResult:
         """Execute one generated build123d ``model.py`` via LensWright's route.
 
-        The script runs in its own process (``cad`` CLI or a local build123d
-        runtime), and the harness exports the finished ``part`` to
+        The script runs in its own process, and the harness exports the finished ``part`` to
         ``part.stl`` even when the model forgot the explicit export call.
         """
         from lm_optimizer.services import cad_tools
@@ -1026,6 +1030,27 @@ class SandboxRunner:
             stderr=stderr,
             duration_s=result.duration_s,
             error="" if result.ok else (result.error or (stderr or stdout)[-300:]),
+        )
+
+    async def _run_cad_app(self, app: CadApp, reply: str, generate) -> ExecutionResult:
+        """Let the model work in a running CAD program, e.g. Fusion."""
+        started = time.perf_counter()
+        target = (self.workdir / "part.stl").resolve()
+        try:
+            exported, log = await run_session(
+                app, reply, generate, target, float(self.policy.timeout_s)
+            )
+            error = "" if exported else "the part was not exported"
+        except Exception as exc:
+            exported, log, error = False, "", f"{type(exc).__name__}: {exc}"[:300]
+        (self.workdir / "cad_session.txt").write_text(log, encoding="utf-8")
+        return ExecutionResult(
+            ok=exported,
+            exit_code=0 if exported else 1,
+            stdout=log[-self.policy.max_output_bytes :],
+            stderr="",
+            duration_s=round(time.perf_counter() - started, 2),
+            error=error,
         )
 
     async def _run_blender_mcp(self, generate) -> SandboxResult:
@@ -1054,7 +1079,13 @@ class SandboxRunner:
             )
 
             if backend == "stdio" or find_mcp_blender_executable():
-                client = BlenderMcpStdioClient(image_dir=self.workdir / "images")
+                stdio = BlenderMcpStdioClient(image_dir=self.workdir / "images")
+                # A damaged or outdated helper must not stop the run: Blender
+                # itself can still be reached directly.
+                if backend == "stdio" or (await asyncio.to_thread(stdio.probe)).ok:
+                    client = stdio
+                else:
+                    stdio.close()
         if client is None:
             if backend == "stdio":
                 from lm_optimizer.services.blender_mcp_stdio import BlenderMcpStdioClient
@@ -1513,22 +1544,17 @@ def build_command_for(task: SandboxTask) -> str:
             primary = task.artifacts[0] if task.artifacts else "part.sculta"
             return f"sculta eval --strict --out part.stl {primary}"
         primary = task.artifacts[0] if task.artifacts else "model.py"
-        return f"cad run {primary}"
+        return f"python {primary}"
     if task.kind.value == "web":
         return ""
     return ""
 
 
-def _cad_server_error() -> str:
-    """Return a reason when the build123d CAD runtime is unavailable.
-
-    ``cad run`` is standalone and works without ``cad server``; the server is
-    only for the interactive viewer. The real requirement is the ``cad`` CLI
-    or a local build123d import, checked via :mod:`lm_optimizer.services.cad_tools`.
-    """
+def _cad_error() -> str:
+    """Get build123d ready; return a reason when that is not possible."""
     from lm_optimizer.services import cad_tools
 
-    return cad_tools.runtime_error() or ""
+    return cad_tools.prepare()
 
 
 def _sculta_error() -> str:

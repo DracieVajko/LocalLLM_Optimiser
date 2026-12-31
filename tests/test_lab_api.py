@@ -82,6 +82,8 @@ def test_lab_sandbox_tasks_endpoint(client):
         "cad_shovel_handle",
         "cad_text_plate",
         "blender_product",
+        "fusion_mounting_plate",
+        "fusion_shovel_handle",
     } == ids
     for task in tasks:
         assert task["checks"]

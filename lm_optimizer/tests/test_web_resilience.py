@@ -950,3 +950,23 @@ class TestAiCompareUi:
             assert needle in html, needle
         assert "score_mismatch" in html
         assert "evidence_winner" in html
+
+
+def test_a_closed_model_program_does_not_hold_back_the_start(monkeypatch):
+    """The start once waited about 30 s when LM Studio was closed."""
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from lm_optimizer.api import routes
+    from lm_optimizer.api.main import app
+
+    async def slow() -> bool:
+        await asyncio.sleep(30)
+        return False
+
+    monkeypatch.setattr(routes, "warm_capability_cache", slow)
+    started = time.monotonic()
+    with TestClient(app) as client:
+        assert client.get("/api/version").status_code == 200
+    assert time.monotonic() - started < 10

@@ -63,4 +63,18 @@ else
   file=llmoptimiser-$system.tar.gz
   tar -czf "$file" "$name"
 fi
-if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi | tee "$file.sha256"
+checksum() {
+  if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | tee "$1.sha256"
+}
+checksum "$file"
+
+# The installer is a second way to get the same files; the updater uses the ZIP.
+if [[ $system == windows-* ]]; then
+  iscc=$(command -v ISCC || true)
+  for folder in "$(cygpath -u "${LOCALAPPDATA:-C:/}")/Programs" "/c/Program Files (x86)" "/c/Program Files"; do
+    [ -n "$iscc" ] || { [ -f "$folder/Inno Setup 6/ISCC.exe" ] && iscc="$folder/Inno Setup 6/ISCC.exe"; } || true
+  done
+  [ -n "$iscc" ] || { echo "Inno Setup 6 is missing: https://jrsoftware.org/isdl.php" >&2; exit 1; }
+  MSYS_NO_PATHCONV=1 "$iscc" /Qp "/DVersion=$version" "$(cygpath -w ../../packaging/installer.iss)"
+  checksum "llmoptimiser-$system-setup.exe"
+fi

@@ -107,7 +107,7 @@ def apply_update(target_dir: str | None = None) -> dict[str, Any]:
         return {**result, "reason": "You already have the newest version."}
     target = Path(target_dir).resolve() if target_dir else resource_root()
     if is_frozen():
-        reason = "Open the LLMOptimiser window, then Settings > Updates."
+        reason = "Open the LLMOptimiser window, then Settings > Shortcuts & about."
     elif (target / ".git").exists():
         reason = "This is a git checkout. Update it with: git pull --ff-only"
     else:

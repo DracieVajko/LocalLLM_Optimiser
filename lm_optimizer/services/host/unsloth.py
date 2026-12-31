@@ -33,9 +33,11 @@ from tenacity import (
     wait_exponential,
 )
 
+from lm_optimizer.backends.base import server_root
 from lm_optimizer.database.repositories import settings_repo
 from lm_optimizer.domain.models import ModelIdentity
 from lm_optimizer.logging_config import get_logger
+from lm_optimizer.services import live_output
 from lm_optimizer.services.host.lm_studio import LoadModelResult
 from lm_optimizer.services.secret_store import reveal
 
@@ -197,7 +199,7 @@ class UnslothClient:
         timeout: float = 120.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self.base_url = (base_url or UNSLOTH_DEFAULT_URL).rstrip("/")
+        self.base_url = server_root(base_url or UNSLOTH_DEFAULT_URL)
         self.timeout = timeout
         self._transport = transport
         self._api_key = _resolve_api_key(api_key)
@@ -749,6 +751,7 @@ class UnslothClient:
                     )
                     if (text or think) and first_at is None:
                         first_at = time.perf_counter()
+                    live_output.emit(str(text), str(think))
                     if text:
                         content_parts.append(str(text))
                         chunk_tokens += 1

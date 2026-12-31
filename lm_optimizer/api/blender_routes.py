@@ -177,11 +177,11 @@ def formats_3d() -> dict[str, Any]:
         "schema_version": "1.0",
         "engines": {
             "cad": {
-                "what": "text/parameters -> parametric B-rep (build123d via cad CLI or local build123d)",
+                "what": "text/parameters -> parametric B-rep (build123d)",
                 "formats": sorted(cad_tools.FORMATS, key=lambda k: cad_tools.FORMATS[k]),
                 "runtime": cad_tools.runtime_error()
-                or "available (cad CLI or build123d)",
-                "runner": "cad run (standalone, no server required) or direct build123d subprocess",
+                or "available",
+                "runner": "build123d in its own process",
             },
             "blender": {
                 "endpoint": "/api/blender/execute | /import | /export | /screenshot",

@@ -1,5 +1,6 @@
 //! Minimal loopback HTTP client for the local LLMOptimiser API.
 
+use crate::i18n::tr;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -39,7 +40,7 @@ fn parse(text: &str, path: &str) -> Result<Value, String> {
 
 pub fn get_json(agent: &ureq::Agent, port: u16, path: &str) -> Result<Value, String> {
     let url = format!("http://{HOST}:{port}{path}");
-    let mut response = agent.get(&url).call().map_err(|e| e.to_string())?;
+    let mut response = agent.get(&url).call().map_err(reason)?;
     let text = response
         .body_mut()
         .read_to_string()
@@ -77,12 +78,34 @@ pub fn send_json(
         "DELETE" => agent.delete(&url).header("Content-Type", "application/json").call(),
         _ => agent.get(&url).header("Content-Type", "application/json").call(),
     }
-    .map_err(|e| e.to_string())?;
+    .map_err(reason)?;
     let text = response
         .body_mut()
         .read_to_string()
         .map_err(|e| e.to_string())?;
     parse(&text, path)
+}
+
+/// Why the engine gave no answer, in words a person can act on.
+fn reason(error: ureq::Error) -> String {
+    match error {
+        ureq::Error::Io(_) | ureq::Error::ConnectionFailed => {
+            tr("The engine is not answering. Close the window and open LLMOptimiser again.").to_string()
+        }
+        other => other.to_string(),
+    }
+}
+
+/// The bytes of a picture; a refusal becomes the explanation of the engine.
+pub fn get_bytes(port: u16, path: &str) -> Result<Vec<u8>, String> {
+    let mut response = component_agent().get(format!("http://{HOST}:{port}{path}")).call().map_err(reason)?;
+    let good = response.status().is_success();
+    let body = response.body_mut().with_config().limit(40_000_000).read_to_vec().map_err(|e| e.to_string())?;
+    if good {
+        return Ok(body);
+    }
+    let answer: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    Err(answer.get("detail").and_then(Value::as_str).unwrap_or("HTTP error").to_string())
 }
 
 /// Encode one path segment (mirrors JavaScript encodeURIComponent).

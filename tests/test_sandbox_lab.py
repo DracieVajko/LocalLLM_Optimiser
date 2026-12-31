@@ -42,6 +42,8 @@ def test_all_sandbox_tasks_exist():
         "cad_shovel_handle",
         "cad_text_plate",
         "blender_product",
+        "fusion_mounting_plate",
+        "fusion_shovel_handle",
     }
     kinds = {t.kind for t in SANDBOX_TASKS.values()}
     assert kinds == {
@@ -787,7 +789,7 @@ def test_cad_variant_defaults_to_build123d():
 
     assert task.cad_engine == "build123d"
     assert task.artifacts == ("model.py", "part.stl")
-    assert build_command_for(task) == "cad run model.py"
+    assert build_command_for(task) == "python model.py"
 
 
 def test_cad_variant_can_select_build123d():
@@ -798,7 +800,7 @@ def test_cad_variant_can_select_build123d():
 
     assert task.cad_engine == "build123d"
     assert task.artifacts == ("model.py", "part.stl")
-    assert build_command_for(task) == "cad run model.py"
+    assert build_command_for(task) == "python model.py"
 
 
 def test_blender_is_mcp_only():

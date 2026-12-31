@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lm_optimizer.services.blender_bridge import default_host, default_port
 from lm_optimizer.paths import which
 from lm_optimizer.services.blender_mcp_client import MCPProbe, MCPReply
 
@@ -173,6 +174,9 @@ class BlenderMcpStdioClient:
         env = dict(os.environ)
         if self.disable_telemetry:
             env.setdefault("DISABLE_TELEMETRY", "1")
+        # The helper has its own names for the address used everywhere else here.
+        env.setdefault("BLENDER_HOST", default_host())
+        env.setdefault("BLENDER_PORT", str(default_port()))
         if self.safe_mode:
             env["BLENDER_MCP_SAFE_MODE"] = "1"
         env.update(self.extra_env)
@@ -580,9 +584,13 @@ class BlenderMcpStdioClient:
             )
         status_text = str((status.result or {}).get("text") or "")
         try:
-            parsed = json.loads(status_text)
-        except (json.JSONDecodeError, TypeError):
+            # A readable note may follow the JSON.
+            parsed, _ = json.JSONDecoder().raw_decode(status_text.lstrip())
+        except json.JSONDecodeError:
             parsed = {}
+        if not isinstance(parsed, dict) or not parsed.keys() & {"protocol_version", "blender_version"}:
+            # The helper answers "ok" with a plain sentence when Blender is closed.
+            return MCPProbe(ok=False, status="BACKEND_UNAVAILABLE", detail=status_text[:300])
         if isinstance(parsed, dict) and parsed.get("up_to_date") is False:
             return MCPProbe(
                 ok=False,

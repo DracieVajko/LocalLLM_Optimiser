@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from lm_optimizer.backends.base import server_root
 from lm_optimizer.domain.models import ModelIdentity
 from lm_optimizer.engines import EnginePreset, get_engine_preset
 from lm_optimizer.logging_config import get_logger
@@ -106,7 +107,7 @@ class OpenAICompatClient:
                 f"{self._preset.label} has no default endpoint; pass --base-url "
                 "(for example http://127.0.0.1:8000)"
             )
-        self.base_url = url
+        self.base_url = server_root(url)
         self.timeout = timeout
         self._api_key = (api_key or "").strip() or None
         self._transport = transport

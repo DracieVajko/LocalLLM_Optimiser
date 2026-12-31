@@ -13,6 +13,9 @@ httpx usage (timeouts, tenacity retry style, error extraction) mirrors
 
 from __future__ import annotations
 
+import asyncio
+import json
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -25,6 +28,7 @@ from tenacity import (
 
 from lm_optimizer.domain.models import ModelIdentity
 from lm_optimizer.logging_config import get_logger
+from lm_optimizer.services import live_output
 
 logger = get_logger(__name__)
 
@@ -64,6 +68,8 @@ class OllamaMetrics:
     done_reason: str | None = None
     thinking: str = ""
     raw: dict = field(default_factory=dict)
+    #: Known only when the answer was read piece by piece.
+    first_token_s: float | None = None
 
     @property
     def response(self) -> str:
@@ -294,9 +300,12 @@ class OllamaClient:
 
     async def generate(
         self, model_id: str, prompt: str, options: dict | None = None,
-        think: bool = False,
+        think: bool = False, images: list[str] | None = None,
+        timeout_s: float = GENERATE_TIMEOUT_S,
     ) -> OllamaMetrics:
-        """Generate via ``POST /api/generate`` (stream=false), metrics normalized.
+        """Generate via ``POST /api/generate``, metrics normalized.
+
+        The answer is read piece by piece only when somebody watches it.
 
         Thinking is OFF by default (benchmark parity with the LM Studio
         reasoning-off path): reasoning models otherwise spend the whole
@@ -314,10 +323,16 @@ class OllamaClient:
             "think": think,
             "options": dict(options or {}),
         }
-        response = await self._request_with_retry(
-            "POST", "/api/generate", json_data=body, timeout_s=GENERATE_TIMEOUT_S
-        )
-        data = response.json()
+        if images:
+            body["images"] = images
+        first_token_s = None
+        if live_output.listening():
+            data, first_token_s = await self._watched(body, timeout_s)
+        else:
+            response = await self._request_with_retry(
+                "POST", "/api/generate", json_data=body, timeout_s=timeout_s
+            )
+            data = response.json()
 
         eval_count = int(data.get("eval_count") or 0)
         eval_duration = int(data.get("eval_duration") or 0)
@@ -335,7 +350,38 @@ class OllamaClient:
             done_reason=data.get("done_reason"),
             thinking=str(data.get("thinking") or ""),
             raw=data,
+            first_token_s=first_token_s,
         )
+
+    async def _watched(self, body: dict, timeout_s: float) -> tuple[dict, float | None]:
+        """The same answer as without streaming, shown while it is written."""
+        started, first = time.perf_counter(), None
+        text: list[str] = []
+        thinking: list[str] = []
+        data: dict = {}
+        async with (
+            asyncio.timeout(timeout_s),
+            self.client.stream(
+                "POST", "/api/generate", json={**body, "stream": True}, timeout=timeout_s
+            ) as response,
+        ):
+            if response.is_error:
+                reason = (await response.aread()).decode("utf-8", "replace")
+                raise RuntimeError(f"Ollama answered {response.status_code}: {reason[:300]}")
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                data = json.loads(line)
+                if data.get("error"):
+                    raise RuntimeError(f"Ollama: {data['error']}")
+                word, thought = data.get("response") or "", data.get("thinking") or ""
+                if word or thought:
+                    first = first or time.perf_counter()
+                    text.append(word)
+                    thinking.append(thought)
+                    live_output.emit(word, thought)
+        data |= {"response": "".join(text), "thinking": "".join(thinking)}
+        return data, None if first is None else first - started
 
     async def create(
         self, name: str, *, from_: str, parameters: dict | None = None
@@ -421,6 +467,7 @@ class OllamaClient:
         self,
         model: str,
         input_text: str,
+        images: list[str] | None = None,
         temperature: float = 0.7,
         max_output_tokens: int = 512,
         top_p: float | None = None,
@@ -428,6 +475,10 @@ class OllamaClient:
         min_p: float | None = None,
         presence_penalty: float | None = None,
         reasoning: str | None = None,
+        stop_sequences: list[str] | None = None,
+        timeout_s: float | None = None,
+        timeout_cap_s: float | None = None,
+        retry: bool = True,
     ) -> dict:
         """OpenAI-shaped completion over ``POST /api/generate``.
 
@@ -452,7 +503,18 @@ class OllamaClient:
             if value is not None:
                 options[key] = value
         think = reasoning is not None and str(reasoning).lower() != "off"
-        metrics = await self.generate(model, input_text, options=options, think=think)
+        if stop_sequences:
+            options["stop"] = stop_sequences
+        limit = timeout_s or timeout_cap_s or GENERATE_TIMEOUT_S
+        metrics = await self.generate(
+            model,
+            input_text,
+            options=options,
+            think=think,
+            # Ollama takes the bare picture, without the "data:...;base64," in front.
+            images=[image.split(",", 1)[-1] for image in images or []],
+            timeout_s=max(1.0, min(limit, timeout_cap_s or limit)),
+        )
         return {
             "usage": {
                 "prompt_tokens": metrics.prompt_eval_count,
@@ -460,6 +522,10 @@ class OllamaClient:
             },
             "choices": [{"message": {"content": metrics.text}}],
             "_stats": {
+                "tokens_per_second": metrics.gen_tok_s or None,
+                "input_tokens": metrics.prompt_eval_count,
+                "total_output_tokens": metrics.eval_count,
+                "time_to_first_token_seconds": metrics.first_token_s,
                 "gen_tok_s": metrics.gen_tok_s,
                 "prompt_tok_s": metrics.prompt_tok_s,
                 "load_ms": metrics.load_ms,

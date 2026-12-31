@@ -7,14 +7,18 @@ interface compatible with the BackendClient protocol.
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
+import time
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
+from lm_optimizer.backends.base import server_root
 from lm_optimizer.domain.models import ModelIdentity
 from lm_optimizer.logging_config import get_logger
+from lm_optimizer.services import live_output
 
 logger = get_logger(__name__)
 
@@ -48,7 +52,7 @@ class LlamaCppClient:
     backend_name = "llamacpp"
 
     def __init__(self, base_url: str = "http://127.0.0.1:8080"):
-        self.base_url = base_url.rstrip("/")
+        self.base_url = server_root(base_url)
         self._process: subprocess.Popen[str] | None = None
         self._connected = False
         self._model_ids: set[str] = set()
@@ -142,6 +146,13 @@ class LlamaCppClient:
         """
         from .config import LlamaCppArgs, from_load_config
 
+        # A server that somebody started already runs its model; its settings
+        # are its own, so none are claimed here.
+        if not getattr(config, "model_path", "") and await self.health_check():
+            if await self.get_model(model_id) is None:
+                raise RuntimeError(f"llama-server runs another model than {model_id!r}")
+            return {"success": True, "loaded_config": None}
+
         if isinstance(config, LlamaCppArgs):
             args_obj = config
         elif hasattr(config, "to_api_params"):
@@ -226,6 +237,8 @@ class LlamaCppClient:
         reasoning: str | None = None,
         stop_sequences: list[str] | None = None,
         timeout_s: float | None = None,
+        timeout_cap_s: float | None = None,
+        retry: bool = True,
     ) -> dict[str, Any]:
         """OpenAI-compatible completion adapter used by the API routes.
 
@@ -254,18 +267,65 @@ class LlamaCppClient:
         if stop_sequences:
             payload["stop"] = stop_sequences
 
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(
-                f"{self.base_url}/v1/chat/completions",
-                json=payload,
-                timeout=float(timeout_s or 120.0),
-            )
-            resp.raise_for_status()
-            data = resp.json()
+        if reasoning is not None:
+            payload["chat_template_kwargs"] = {
+                "enable_thinking": reasoning not in ("off", "none", "false")
+            }
+        payload |= {"stream": True, "stream_options": {"include_usage": True}}
 
-        usage = data.get("usage", {}) if isinstance(data, dict) else {}
-        data.setdefault("_stats", usage)
-        return data
+        # A cap alone is the whole budget of a slow model, not a limit of 120 s.
+        limit = timeout_s or timeout_cap_s or 120.0
+        limit = max(1.0, min(limit, timeout_cap_s or limit))
+        started = time.perf_counter()
+        first: float | None = None
+        answer: list[str] = []
+        thinking: list[str] = []
+        usage: dict[str, Any] = {}
+        timings: dict[str, Any] = {}
+        finish = None
+        async with (
+            asyncio.timeout(limit),
+            httpx.AsyncClient(timeout=limit) as client,
+            client.stream("POST", f"{self.base_url}/v1/chat/completions", json=payload) as resp,
+        ):
+            if resp.is_error:
+                reason = (await resp.aread()).decode("utf-8", "replace")
+                raise RuntimeError(f"llama-server answered {resp.status_code}: {reason[:300]}")
+            async for line in resp.aiter_lines():
+                if not line.startswith("data:") or line.endswith("[DONE]"):
+                    continue
+                piece = json.loads(line[5:])
+                if piece.get("error"):
+                    raise RuntimeError(f"llama-server: {piece['error']}")
+                usage = piece.get("usage") or usage
+                timings = piece.get("timings") or timings
+                for choice in piece.get("choices") or []:
+                    finish = choice.get("finish_reason") or finish
+                    delta = choice.get("delta") or {}
+                    text = delta.get("content") or ""
+                    thought = delta.get("reasoning_content") or ""
+                    if not (text or thought):
+                        continue
+                    first = first or time.perf_counter()
+                    answer.append(text)
+                    thinking.append(thought)
+                    live_output.emit(text, thought)
+
+        stats: dict[str, Any] = {
+            **usage,
+            "input_tokens": usage.get("prompt_tokens"),
+            "total_output_tokens": usage.get("completion_tokens"),
+        }
+        if timings.get("predicted_per_second"):
+            stats["tokens_per_second"] = timings["predicted_per_second"]
+        if first is not None:
+            stats["time_to_first_token_seconds"] = first - started
+        return {
+            "choices": [{"message": {"content": "".join(answer)}, "finish_reason": finish}],
+            "usage": usage,
+            "thinking_text": "".join(thinking),
+            "_stats": stats,
+        }
 
     async def unload_model(self, model_id: str, *args: Any, **kwargs: Any) -> bool:
         """Alias for unload() so the API seam works across backends."""

@@ -49,10 +49,6 @@ impl Lang {
         }
     }
 
-    pub fn all() -> &'static [Lang] {
-        &[Lang::En, Lang::Sk, Lang::Cs, Lang::De, Lang::Pl, Lang::Hu, Lang::Uk, Lang::Es, Lang::Fr]
-    }
-
     pub fn from_code(code: &str) -> Option<Self> {
         match code {
             "en" => Some(Lang::En),
@@ -324,6 +320,8 @@ mod tests {
     const SOURCES: &[(&str, &str)] = &[
         ("native.rs", include_str!("native.rs")),
         ("native/search.rs", include_str!("native/search.rs")),
+        ("native/results.rs", include_str!("native/results.rs")),
+("native/connections.rs", include_str!("native/connections.rs")),
         ("engine.rs", include_str!("engine.rs")),
         ("update.rs", include_str!("update.rs")),
     ];

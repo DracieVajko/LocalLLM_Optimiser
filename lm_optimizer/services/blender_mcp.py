@@ -180,24 +180,6 @@ def _addon_installed() -> bool:
     return False
 
 
-def _auto_install_addon() -> dict:
-    """Attempt to auto-install the blender-mcp addon via uvx."""
-    uvx = which("uvx")
-    if not uvx:
-        return {"success": False, "error": "uvx not found (install uv first)"}
-    try:
-        import subprocess
-        result = subprocess.run(
-            [uvx, "mcp-for-blender", "install-addon"],
-            capture_output=True, text=True, timeout=120,
-        )
-        if result.returncode == 0:
-            return {"success": True, "output": result.stdout.strip()}
-        return {"success": False, "error": result.stderr.strip() or result.stdout.strip()}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
 def _blender_version(exe: str | None) -> str | None:
     if not exe:
         return None
@@ -231,14 +213,10 @@ def detect() -> BlenderMcpStatus:
                       "detail": "Install Blender 4.2+ from blender.org"})
 
     if not _addon_installed() and exe:
-        install_result = _auto_install_addon()
-        if install_result["success"]:
-            steps.append({"step": "blender_mcp_install", "status": "ok", "detail": "addon installed automatically"})
-        else:
-            steps.append({"step": "blender_mcp_install", "status": "missing",
-                          "detail": f"Could not auto-install: {install_result['error']}"})
+        steps.append({"step": "blender_mcp_install", "status": "missing",
+                      "detail": "Click Connect Blender in Settings > Components"})
 
-    tcp_ok = detect_tcp()
+    tcp_ok = detect_tcp().reachable
     st.mcp_server_reachable = tcp_ok
     if tcp_ok:
         info = get_scene_info().get("result")

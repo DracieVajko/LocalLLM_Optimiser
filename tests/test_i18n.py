@@ -23,7 +23,8 @@ PAGE = (UI / "templates" / "workspace.html").read_text(encoding="utf-8")
 SAME = {
     "CPU", "GPU", "VRAM", "MTP", "mtp", "UI", "HTTP", "MIT", "HTML", "HTM", "SVG", "PNG", "JPG", "JPEG", "GIF",
     "WEBP", "TXT", "PNG / JPG", "Ctrl K", "Esc", "Escape", "LLMOptimiser", "LM Studio", "Ollama", "Unsloth",
-    "Unsloth Desktop", "llama.cpp", "llama.cpp URL", "English", "Slovenčina", "Python · FastAPI · SQLite",
+    "Unsloth Desktop", "llama.cpp", "llama.cpp URL", "English", "Slovenčina", "Čeština", "Deutsch", "Español", "Français", "Magyar", "Polski",
+    "Українська", "Python · FastAPI · SQLite",
     "DracieVajko/LocalLLM_Optimiser", "tok/s", "{} ms", "{} tok/s", "{} – {} tok/s", "· MoE (", "· NM {}",
 }  # fmt: skip
 
@@ -102,3 +103,16 @@ def test_words_of_the_engine_are_translated() -> None:
     }
     assert len(words) > 20
     assert missing(words) == []
+
+
+def test_every_language_is_complete() -> None:
+    """A language has every text of the Slovak one and uses only existing values."""
+    for path in sorted((UI / "static" / "i18n").glob("*.json")):
+        texts_of = json.loads(path.read_text(encoding="utf-8"))
+        assert texts_of.keys() == SLOVAK.keys(), path.name
+        for english, translated in texts_of.items():
+            assert translated.strip(), (path.name, english)
+            values = english.count("{}")
+            plain = translated.count("{}")
+            numbered = [int(number) for number in re.findall(r"\{(\d+)\}", translated)]
+            assert plain <= values and all(n < values for n in numbered), (path.name, english)

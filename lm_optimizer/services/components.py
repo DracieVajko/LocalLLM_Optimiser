@@ -89,12 +89,6 @@ def _find_blender_mcp() -> str | None:
     return find_mcp_blender_executable()
 
 
-def _find_cad() -> str | None:
-    from lm_optimizer.services.cad_tools import find_cad_cli
-
-    return find_cad_cli()
-
-
 def find_sculta() -> str | None:
     """Locate the optional ``sculta`` CAD engine."""
     home = Path.home()
@@ -150,7 +144,7 @@ def _find_llamacpp() -> str | None:
     )
 
 
-def _find_uv() -> str | None:
+def find_uv() -> str | None:
     suffix = ".exe" if sys.platform == "win32" else ""
     return (
         configured_path("uv")
@@ -189,16 +183,6 @@ COMPONENTS: tuple[Component, ...] = (
         ("mcp-for-blender",),
         _find_blender_mcp,
         uv_tool="mcp-for-blender",
-        probe_version=False,
-    ),
-    Component(
-        "cad",
-        "CAD (build123d)",
-        "Default engine for CAD sandbox tasks",
-        "https://github.com/earthtojake/text-to-cad",
-        ("cad",),
-        _find_cad,
-        uv_tool="cad",
         probe_version=False,
     ),
     Component(
@@ -253,10 +237,10 @@ COMPONENTS: tuple[Component, ...] = (
     Component(
         "uv",
         "uv",
-        "Installs the CAD and Blender MCP tools",
+        "Runs CAD tasks and installs MCP for Blender",
         "https://docs.astral.sh/uv/getting-started/installation/",
         ("uv",),
-        _find_uv,
+        find_uv,
         winget="astral-sh.uv",
         brew=("uv",),
     ),
@@ -302,7 +286,7 @@ def _run(command: list[str], timeout: float) -> subprocess.CompletedProcess[str]
 
 
 def _uv_tool_versions() -> dict[str, str]:
-    uv = _find_uv()
+    uv = find_uv()
     if not uv:
         return {}
     try:
@@ -322,6 +306,14 @@ def _installed_version(component: Component, path: str, uv_tools: dict[str, str]
     except (OSError, subprocess.SubprocessError):
         return ""
     return _version_in(result.stdout) or _version_in(result.stderr)
+
+
+def _starts(path: str) -> bool:
+    """Whether the program can start at all; an interrupted update breaks it."""
+    try:
+        return _run([path, "--help"], 20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _version_key(value: str) -> tuple[int, ...]:
@@ -372,7 +364,7 @@ def _latest_version(component: Component) -> str:
 def _package_manager(component: Component) -> tuple[str, str]:
     """Return ``(manager, executable)``, or ``("", "")`` when none applies."""
     if component.uv_tool:
-        uv = _find_uv()
+        uv = find_uv()
         return ("uv", uv) if uv else ("", "")
     if component.npm:
         npm = _which("npm")
@@ -389,13 +381,15 @@ def _package_manager(component: Component) -> tuple[str, str]:
 def build_command(component: Component, action: str) -> list[str] | None:
     """The exact argument list for ``install`` or ``update``."""
     if component.id == "uv" and action == "update":
-        uv = _find_uv()
+        uv = find_uv()
         if uv and Path(uv).parent == Path.home() / ".local" / "bin":
             # Installed by its own installer, so no package manager knows it.
             return [uv, "self", "update"]
     manager, exe = _package_manager(component)
     if manager == "uv":
-        return [exe, "tool", "install" if action == "install" else "upgrade", component.uv_tool]
+        # Installing again also repairs a damaged copy; ``upgrade`` does not.
+        extra = ["--reinstall", "--upgrade"] if action == "update" else []
+        return [exe, "tool", "install", *extra, component.uv_tool]
     if manager == "npm":
         return [exe, "install", "-g", "--ignore-scripts", f"{component.npm}@latest"]
     if manager == "winget":
@@ -466,6 +460,7 @@ def _describe(component: Component, uv_tools: dict[str, str]) -> dict[str, Any]:
         "can_install": bool(command) and not path,
         "can_update": bool(command and path and managed),
         "manual": "" if command or path else _manual_reason(component),
+        "damaged": bool(path and component.id == "blender-mcp" and not _starts(path)),
     }
 
 

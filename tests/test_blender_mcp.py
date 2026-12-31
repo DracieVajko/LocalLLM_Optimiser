@@ -177,7 +177,7 @@ class _FakeMCPClient:
                 status="success",
                 result={"executed": True, "result": "MCP_SAVED\nMCP_RENDERED\n"},
             )
-        if self.code_error:
+        if self.code_error and "MCP_BACKUP" not in code:
             return MCPReply(ok=False, status="error", error=self.code_error)
         return MCPReply(
             ok=True,
@@ -605,3 +605,24 @@ def test_next_turn_sees_the_models_own_code(tmp_path: Path):
 
     assert "make_tower()" in seen[1]
     assert "make_blades()" in seen[2]
+
+
+def test_a_scene_that_cannot_be_saved_is_never_cleared(tmp_path: Path):
+    client = _FakeMCPClient(connected=True, workdir=tmp_path)
+    ran: list[str] = []
+    run_code = client.execute_code
+
+    def execute_code(code: str, **options):
+        ran.append(code)
+        reply = run_code(code, **options)
+        if "MCP_BACKUP" in code:
+            reply.ok = False
+        return reply
+
+    client.execute_code = execute_code
+    result = asyncio.run(
+        run_mcp_session(generate=lambda _: "{}", workdir=tmp_path, max_turns=2, timeout_s=30, client=client)
+    )
+    assert result.connected is False
+    assert result.connection_status == "SCENE_NOT_SAVED"
+    assert "MCP_BACKUP" in ran[-1]
