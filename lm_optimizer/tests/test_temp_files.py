@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from lm_optimizer.api import routes
 from lm_optimizer.api.main import app
-from lm_optimizer.services import temp_files
+from lm_optimizer.services import joblock, temp_files
 
 DAY = 24 * 3600
 
@@ -104,6 +104,10 @@ _remove_old = temp_files.remove_old
 
 
 def test_the_routes_wait_for_a_running_task(temp: Path, monkeypatch) -> None:
+    # Other tests start tasks with a fake worker, which stay "pending" for ever.
+    for jobs in ("_sandbox_jobs", "_compare_jobs", "_ai_compare_jobs", "_judge_jobs"):
+        monkeypatch.setattr(routes, jobs, {})
+    monkeypatch.setattr(joblock, "_lock_path", lambda: temp / "no.lock")
     leftover = _folder(temp, f"llmoptimiser-check-{_dead_pid()}-a")
     client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1))
     monkeypatch.setitem(routes._sandbox_jobs, "job", {"status": "running"})
