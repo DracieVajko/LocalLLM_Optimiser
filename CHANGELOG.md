@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.11.1]
+
+### Fixed
+- Desktop window: Ctrl+V now pastes into Settings (API/endpoints/keys) and into every other text field. A small clipboard fallback covers Windows setups where the paste event did not reach the text input.
+
 ## [1.11.0]
 
 ### Added
