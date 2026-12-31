@@ -229,27 +229,6 @@ impl Palette {
         }
     }
 
-    fn chart(&self, index: usize) -> Color32 {
-        const LIGHT: [Color32; 5] = [
-            Color32::from_rgb(0x24, 0x52, 0xe0),
-            Color32::from_rgb(0x0c, 0x7c, 0x79),
-            Color32::from_rgb(0xc2, 0x74, 0x0c),
-            Color32::from_rgb(0xbe, 0x18, 0x5d),
-            Color32::from_rgb(0x6d, 0x4b, 0xd8),
-        ];
-        const DARK: [Color32; 5] = [
-            Color32::from_rgb(0xa9, 0xc1, 0xff),
-            Color32::from_rgb(0x2d, 0xd4, 0xbf),
-            Color32::from_rgb(0xfb, 0xbf, 0x24),
-            Color32::from_rgb(0xfb, 0x71, 0x85),
-            Color32::from_rgb(0xc4, 0xb5, 0xfd),
-        ];
-        if self.dark {
-            DARK[index % DARK.len()]
-        } else {
-            LIGHT[index % LIGHT.len()]
-        }
-    }
 }
 
 fn install_fonts(ctx: &egui::Context) {
@@ -4249,8 +4228,7 @@ mod tests {
                 ("error/bg", p.error, p.bg), ("error/card", p.error, p.card), ("error/error_bg", p.error, p.error_bg),
                 ("warn/card", p.warn, p.card), ("warn/warn_bg", p.warn, p.warn_bg), ("toast", p.bg, p.text),
             ];
-            let mut parts: Vec<(String, Color32, Color32)> = (0..5).map(|i| (format!("chart {i}"), p.chart(i), p.card)).collect();
-            parts.push(("icon in the guide".into(), p.card, p.success));
+            let parts = [("icon in the guide", p.card, p.success)];
             for (name, a, b) in text {
                 println!("{} {name} {:.2}", if dark { "dark" } else { "light" }, contrast(a, b));
                 if contrast(a, b) < 4.5 {

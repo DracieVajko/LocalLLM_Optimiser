@@ -148,6 +148,7 @@ fn dict_for(lang: Lang) -> &'static HashMap<String, String> {
 }
 
 /// Slovak dictionary (used by tests/coverage checks).
+#[cfg(test)]
 pub fn dictionary() -> &'static HashMap<String, String> {
     dict_for(Lang::Sk)
 }

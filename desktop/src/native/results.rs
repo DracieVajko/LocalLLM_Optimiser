@@ -261,7 +261,7 @@ fn scatter(ui: &mut egui::Ui, pal: &Palette, rows: &[RunRow], selected: Option<&
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(point, _)| point)
     });
-    let Some((row, speed, score)) = near else { return None };
+    let (row, speed, score) = near?;
     painter.circle_stroke(place(*speed, *score), 9.0, Stroke::new(1.5, pal.text));
     let text = [row.model_label.clone(), row.name.clone(), trf!("Score {} · {} tok/s", format!("{score:.0}"), format!("{speed:.1}"))].join("\n");
     let id = row.id.clone();

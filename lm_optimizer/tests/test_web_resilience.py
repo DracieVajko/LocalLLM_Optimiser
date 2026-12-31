@@ -954,6 +954,7 @@ class TestAiCompareUi:
 
 def test_a_closed_model_program_does_not_hold_back_the_start(monkeypatch):
     """The start once waited about 30 s when LM Studio was closed."""
+    import asyncio
     import time
 
     from fastapi.testclient import TestClient
