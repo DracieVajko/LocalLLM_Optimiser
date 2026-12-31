@@ -34,7 +34,7 @@ night_runner = _load_night_runner()
 def db(tmp_path, monkeypatch):
     """Bind the repositories singleton to a temporary database."""
     import lm_optimizer.database.manager as manager_mod
-    import lm_optimizer.database.repositories as repositories
+    from lm_optimizer.database import repositories
 
     test_manager = DatabaseManager(tmp_path / "test.db")
     monkeypatch.setattr(repositories, "db_manager", test_manager, raising=False)

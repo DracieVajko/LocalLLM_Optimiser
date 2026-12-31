@@ -11,7 +11,6 @@ from datetime import datetime
 from uuid import UUID
 
 from lm_optimizer.database.manager import db_manager
-from lm_optimizer.scoring.version import SCORING_VERSION
 from lm_optimizer.domain.models import (
     DEFAULT_PROFILE_WEIGHTS,
     BenchmarkMetrics,
@@ -28,6 +27,7 @@ from lm_optimizer.domain.models import (
     QualityScore,
     RunStatus,
 )
+from lm_optimizer.scoring.version import SCORING_VERSION
 
 
 def _split_generation(config_data: dict) -> tuple[dict, dict | None]:

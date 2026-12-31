@@ -6,7 +6,6 @@ import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-
 from lm_optimizer.domain.models import (
     ConfigurationResult,
     ConfigurationStatus,
@@ -155,8 +154,8 @@ def _optimizer(run):
 
 
 def test_all_mode_runs_tasks_sequentially_in_registry_order(monkeypatch):
-    from lm_optimizer.services.orchestration import optimizer as _opt
     from lm_optimizer.services import sandbox_runner
+    from lm_optimizer.services.orchestration import optimizer as _opt
 
     monkeypatch.setattr(_opt.run_repo, "save", lambda r: str(r.id))
     order = []
@@ -192,8 +191,8 @@ def test_all_mode_runs_tasks_sequentially_in_registry_order(monkeypatch):
 
 
 def test_sandbox_mode_off_does_nothing(monkeypatch):
-    from lm_optimizer.services.orchestration import optimizer as _opt
     from lm_optimizer.services import sandbox_runner
+    from lm_optimizer.services.orchestration import optimizer as _opt
 
     monkeypatch.setattr(_opt.run_repo, "save", lambda r: str(r.id))
     called = []

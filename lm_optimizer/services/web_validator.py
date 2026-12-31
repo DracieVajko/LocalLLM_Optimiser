@@ -129,7 +129,7 @@ def parse_html(text: str) -> HtmlFacts:
     try:
         parser.feed(text or "")
         parser.close()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         parser.facts.parse_error = f"{type(e).__name__}: {e}"[:160]
     return parser.facts
 

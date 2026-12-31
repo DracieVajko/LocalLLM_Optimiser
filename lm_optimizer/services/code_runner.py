@@ -197,7 +197,7 @@ def _cpu_limit(seconds: float):
 
             limit = max(1, int(seconds) + 1)
             resource.setrlimit(resource.RLIMIT_CPU, (limit, limit + 1))
-        except Exception:  # noqa: BLE001 - best effort, never break the runner
+        except Exception:
             pass
 
     return _apply
@@ -227,7 +227,7 @@ def _run_phase(
         if phase == "performance":
             return False, f"performance cases exceeded {perf_budget_s:.1f}s"
         return False, f"timed out after {timeout_s:.0f}s"
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return False, f"runner error: {exc}"
 
     if result.returncode != 0:

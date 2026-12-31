@@ -1,8 +1,8 @@
 """Tests for JudgeService data loading."""
 
 import json
-import tempfile
 import sqlite3
+import tempfile
 from contextlib import closing
 from pathlib import Path
 from uuid import uuid4

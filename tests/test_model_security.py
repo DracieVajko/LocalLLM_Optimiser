@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from lm_optimizer.services import model_security as ms
 
-
 # --- GGUF fixture builder -------------------------------------------------
 
 

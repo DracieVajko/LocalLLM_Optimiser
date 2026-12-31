@@ -45,7 +45,7 @@ def _send(command: dict, timeout: float = TIMEOUT) -> dict:
         while time.time() < deadline:
             try:
                 chunk = s.recv(65536)
-            except socket.timeout:
+            except TimeoutError:
                 break
             if not chunk:
                 break
@@ -128,7 +128,8 @@ print('RENDER OK', scene.render.filepath)
 
 # --- Seamless setup layer (direct TCP, no separate MCP server needed) ---------
 
-from dataclasses import dataclass as _dc, field as _field
+from dataclasses import dataclass as _dc
+from dataclasses import field as _field
 from typing import Any as _Any
 
 

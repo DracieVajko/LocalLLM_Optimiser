@@ -2,11 +2,14 @@
 import asyncio
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated
+
 import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
+
+from lm_optimizer.benchmark.suite_version import BENCHMARK_SUITE_VERSION
 from lm_optimizer.database.repositories import run_repo
 from lm_optimizer.domain.models import (
     HardwareInfo,
@@ -17,19 +20,19 @@ from lm_optimizer.domain.models import (
 )
 from lm_optimizer.logging_config import get_logger, setup_logging
 from lm_optimizer.services.advanced_settings import AdvancedSettings
-from lm_optimizer.services.orchestration.optimization_workflow import build_optimizer
+from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.fingerprint import (
     compute_fingerprint,
     fingerprint_diff,
     hardware_fingerprint,
 )
-from lm_optimizer.services.joblock import JobBusyError, acquire_lock, release_lock
-from lm_optimizer.services.host.lm_studio import LMStudioClient
-from lm_optimizer.services.model_eligibility import partition_models
-from lm_optimizer.services.version_identity import VersionIdentity, lms_identity
 from lm_optimizer.services.host import lms_cli as _lms_cli
-from lm_optimizer.benchmark.suite_version import BENCHMARK_SUITE_VERSION
-from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.host.lm_studio import LMStudioClient
+from lm_optimizer.services.joblock import JobBusyError, acquire_lock, release_lock
+from lm_optimizer.services.model_eligibility import partition_models
+from lm_optimizer.services.orchestration.optimization_workflow import build_optimizer
+from lm_optimizer.services.version_identity import VersionIdentity, lms_identity
+
 logger = get_logger(__name__)
 console = Console()
 app = typer.Typer(name="auto-run", help="Complete all incomplete model optimizations")
@@ -382,7 +385,7 @@ async def _execute_auto_run_for_model(
     finally:
         await client.close()
 def auto_run(
-    models: Annotated[Optional[list[str]], typer.Argument(help="Model keys (default: all, small first)")] = None,
+    models: Annotated[list[str] | None, typer.Argument(help="Model keys (default: all, small first)")] = None,
     profile: str = typer.Option("balanced", "--profile", "-p", help="Optimization profile (speed/balanced/context/quality)"),
     quality: float = typer.Option(0.97, "--quality", "-q", help="Minimum quality threshold (0.9-1.0)"),
     style: str = typer.Option("balanced", "--style", help="Benchmark style (precise/balanced/creative)"),
@@ -401,9 +404,9 @@ def auto_run(
     max_tokens_scale: float = typer.Option(1.0, "--max-tokens-scale", help="Scale case max-tokens 0.25-1.0"),
     min_speed: float = typer.Option(0.0, "--min-speed", help="Minimum generation tok/s to accept config"),
     warmup: int = typer.Option(1, "--warmup", help="Warmup runs per config 0-5"),
-    skip: Optional[str] = typer.Option(None, "--skip", help="Comma-separated model id substrings to skip"),
-    max_size_gb: Optional[float] = typer.Option(None, "--max-size-gb", help="Auto-pick only models up to this file size"),
-    model_detail: Optional[str] = typer.Option(
+    skip: str | None = typer.Option(None, "--skip", help="Comma-separated model id substrings to skip"),
+    max_size_gb: float | None = typer.Option(None, "--max-size-gb", help="Auto-pick only models up to this file size"),
+    model_detail: str | None = typer.Option(
         None,
         "--model-detail",
         help=(

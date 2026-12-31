@@ -10,11 +10,13 @@ The judge provides analysis to help the user make informed decisions.
 
 import json
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any
+
 import httpx
-from lm_optimizer.domain.models import OptimizationRun, ConfigurationResult
+
+from lm_optimizer.domain.models import ConfigurationResult, OptimizationRun
 from lm_optimizer.services.judge_prompt import PromptBuilder
 
 
@@ -249,7 +251,7 @@ class LocalJudge(ModelJudge):
 
     def _build_prompt(self, comparison: ModelComparison) -> str:
         """Build prompt for local judge using PromptBuilder."""
-        from lm_optimizer.services.judge_prompt import RunData, JudgeRequest
+        from lm_optimizer.services.judge_prompt import JudgeRequest, RunData
 
         configs = []
         for cfg in comparison.configs:
@@ -398,7 +400,7 @@ class APIJudge(ModelJudge):
 
     def _build_prompt(self, comparison: ModelComparison) -> str:
         """Build prompt for API judge."""
-        from lm_optimizer.services.judge_prompt import RunData, JudgeRequest
+        from lm_optimizer.services.judge_prompt import JudgeRequest, RunData
 
         configs = []
         for cfg in comparison.configs:
@@ -522,8 +524,8 @@ def create_judge(config: JudgeConfig) -> ModelJudge:
     """Factory function to create a judge based on config."""
     if config.backend == JudgeBackend.HEURISTIC:
         return HeuristicJudge()
-    elif config.backend == JudgeBackend.LOCAL:
+    if config.backend == JudgeBackend.LOCAL:
         return LocalJudge(config)
-    elif config.backend == JudgeBackend.API:
+    if config.backend == JudgeBackend.API:
         return APIJudge(config)
     return HeuristicJudge()

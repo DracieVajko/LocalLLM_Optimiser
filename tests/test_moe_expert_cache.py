@@ -96,7 +96,7 @@ class TestMoEExpertCache:
                         total_tok_s += tok_s
                         successful += 1
 
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 # Server may reject unknown key; record failure and continue
                 print(f"  {model_id} cache={expert_cache_mib}MiB: error={e}")
                 continue
@@ -105,7 +105,7 @@ class TestMoEExpertCache:
                 # but ensure the slot is freed for the next candidate.
                 try:
                     await client.unload_model(model_id)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
 
         if successful == 0:

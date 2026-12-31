@@ -189,7 +189,7 @@ def _note_event(reply: dict, notes: list[str]) -> None:
     elif method == "Runtime.consoleAPICalled":
         kind = params.get("type", "log")
         args = " ".join(
-            str((arg.get("value") if "value" in arg else arg.get("description", "")))
+            str(arg.get("value") if "value" in arg else arg.get("description", ""))
             for arg in params.get("args") or []
         )
         notes.append(f"{kind}: {args}")
@@ -290,7 +290,7 @@ async def _shoot(
                 reply = json.loads(
                     await asyncio.wait_for(ws.recv(), timeout=min(remaining, 0.2))
                 )
-            except (TimeoutError, asyncio.TimeoutError):
+            except TimeoutError:
                 remaining -= 0.2
                 continue
             _note_event(reply, notes)

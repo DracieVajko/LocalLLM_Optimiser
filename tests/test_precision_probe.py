@@ -3,8 +3,8 @@
 import asyncio
 from types import SimpleNamespace
 
-from lm_optimizer.services.benchmark import BenchmarkService
 from lm_optimizer.domain.models import LoadConfiguration
+from lm_optimizer.services.benchmark import BenchmarkService
 
 
 class FakeClient:

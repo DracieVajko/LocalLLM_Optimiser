@@ -21,7 +21,7 @@ def test_workspace_inline_script_parses(tmp_path: Path) -> None:
         / "workspace.html"
     ).read_text(encoding="utf-8")
     blocks = re.findall(
-        r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S | re.I
+        r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.DOTALL | re.IGNORECASE
     )
     assert blocks, "workspace.html has no inline script"
 

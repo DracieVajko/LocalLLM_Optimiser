@@ -2,10 +2,10 @@
 
 from lm_optimizer.domain.models import GPUInfo, HardwareInfo
 from lm_optimizer.services.fingerprint import (
-    compute_fingerprint,
-    hardware_fingerprint,
-    fingerprint_diff,
     FINGERPRINT_FIELDS,
+    compute_fingerprint,
+    fingerprint_diff,
+    hardware_fingerprint,
 )
 
 

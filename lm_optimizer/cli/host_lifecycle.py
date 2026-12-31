@@ -4,8 +4,11 @@ the CLI layer (not services) because they render user-facing messages, but
 they no longer live in the 5.7k-LOC command module.
 """
 from __future__ import annotations
+
 import sys
+
 from rich.console import Console
+
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.host.hostguard import (
@@ -14,6 +17,7 @@ from lm_optimizer.services.host.hostguard import (
     is_connection_error,
     prepare_host,
 )
+
 console = Console()
 logger = get_logger(__name__)
 def client_base_url(client) -> str:

@@ -27,8 +27,8 @@ from pathlib import Path
 
 import httpx
 
-from lm_optimizer.paths import which
 from lm_optimizer.logging_config import get_logger
+from lm_optimizer.paths import which
 from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.host.lm_studio import LoadModelResult
 from lm_optimizer.services.host.unsloth import UNSLOTH_DEFAULT_URL, UnslothClient
@@ -188,7 +188,7 @@ class UnslothManagedClient(UnslothClient):
                     ]
                     if loaded:
                         return loaded[0]
-            except Exception:  # noqa: BLE001 - not up yet
+            except Exception:
                 pass
             await asyncio.sleep(self.probe_interval_s)
         return None
@@ -269,7 +269,7 @@ class UnslothManagedClient(UnslothClient):
         # Keep the client's loaded-model snapshot in sync for get_loaded_model.
         try:
             await self.list_models(force_refresh=True)
-        except Exception as exc:  # noqa: BLE001 - the id above is already known
+        except Exception as exc:
             logger.warning("Cannot refresh the managed model list", error=str(exc)[:160])
         logger.info(
             "Managed Unsloth server ready",

@@ -701,7 +701,7 @@ async def run_mcp_session(
         started = time.perf_counter()
         try:
             produced = await _call_generate(generate, feedback)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             result.generate_s += time.perf_counter() - started
             result.error = f"model call failed: {type(exc).__name__}: {exc}"[:300]
             break

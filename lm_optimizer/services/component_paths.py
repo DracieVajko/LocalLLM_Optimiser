@@ -24,7 +24,7 @@ def stored_path(component_id: str) -> str:
         from lm_optimizer.database.repositories import settings_repo
 
         return (settings_repo.get(_KEY.format(component_id), "") or "").strip()
-    except Exception:  # noqa: BLE001 - a missing database means "no override"
+    except Exception:
         return ""
 
 

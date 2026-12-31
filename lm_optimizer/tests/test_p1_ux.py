@@ -204,7 +204,7 @@ class TestCheckpoint:
 
 class TestFinalStates:
     def test_zero_success_is_failed(self):
-        from lm_optimizer.services.orchestration.run_summary import classify_run, best_passed
+        from lm_optimizer.services.orchestration.run_summary import best_passed, classify_run
 
         cfgs = [
             _cfg_result(status=ConfigurationStatus.FAILED, err="load refused"),
@@ -223,7 +223,7 @@ class TestFinalStates:
         assert best_passed(cfgs) is None
 
     def test_validated_winner_with_failed_candidates_is_success(self):
-        from lm_optimizer.services.orchestration.run_summary import classify_run, best_passed
+        from lm_optimizer.services.orchestration.run_summary import best_passed, classify_run
 
         cfgs = [
             _cfg_result(ctx=4096, gen=50, score=0.8),
@@ -538,8 +538,9 @@ class TestResume:
 
 class TestMicroStage:
     def test_micro_stage_bounded_and_profile_aware(self):
-        from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer
         import inspect
+
+        from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer
 
         src = inspect.getsource(AdaptiveOptimizer._stage_micro_refinement)
         assert "max_candidates" in src
@@ -551,6 +552,7 @@ class TestMicroStage:
 class TestCli:
     def test_ctx_dry_run(self):
         from typer.testing import CliRunner
+
         from lm_optimizer.cli.main import app
 
         r = CliRunner().invoke(
@@ -572,6 +574,7 @@ class TestCli:
 
     def test_ctx_rejects_bad_step(self):
         from typer.testing import CliRunner
+
         from lm_optimizer.cli.main import app
 
         # 64 is below the minimum refinement granularity, so validation
@@ -581,6 +584,7 @@ class TestCli:
 
     def test_ctx_accepts_step_700_dry_run(self):
         from typer.testing import CliRunner
+
         from lm_optimizer.cli.main import app
 
         r = CliRunner().invoke(
@@ -590,6 +594,7 @@ class TestCli:
 
     def test_checkpoints_command(self):
         from typer.testing import CliRunner
+
         from lm_optimizer.cli.main import app
 
         r = CliRunner().invoke(app, ["checkpoints"])
@@ -607,14 +612,17 @@ class TestCli:
 
 class TestProgressCallback:
     def test_report_progress_calls_cb(self):
-        from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer, OptimizationState
-        from lm_optimizer.services.search_space import SearchSpace
         from lm_optimizer.domain.models import (
             HardwareInfo,
             ModelIdentity,
             OptimizationProfile,
             OptimizationRun,
         )
+        from lm_optimizer.services.orchestration.optimizer import (
+            AdaptiveOptimizer,
+            OptimizationState,
+        )
+        from lm_optimizer.services.search_space import SearchSpace
 
         hw = HardwareInfo(
             os="T",

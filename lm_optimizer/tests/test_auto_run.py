@@ -142,9 +142,10 @@ def test_environment_change_does_scope_revalidation():
 
 def test_compute_current_fingerprint():
     """Test fingerprint computation for a model."""
+    from unittest.mock import patch
+
     from lm_optimizer.cli.auto_run import _compute_current_fingerprint
     from lm_optimizer.services.version_identity import VersionIdentity
-    from unittest.mock import patch
 
     model = ModelIdentity(
         id="test-model",

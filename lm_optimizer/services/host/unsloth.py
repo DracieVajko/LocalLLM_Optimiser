@@ -34,10 +34,10 @@ from tenacity import (
 )
 
 from lm_optimizer.database.repositories import settings_repo
-from lm_optimizer.services.secret_store import reveal
 from lm_optimizer.domain.models import ModelIdentity
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.host.lm_studio import LoadModelResult
+from lm_optimizer.services.secret_store import reveal
 
 logger = get_logger(__name__)
 
@@ -389,7 +389,7 @@ class UnslothClient:
                 "GET", "/v1/props", attempts=1
             )
             data = response.json()
-        except Exception as exc:  # noqa: BLE001 - informational, never fatal
+        except Exception as exc:
             logger.warning("Unsloth /v1/props failed", error=str(exc)[:160])
             return None
         if not isinstance(data, dict):
@@ -663,7 +663,7 @@ class UnslothClient:
                     dict(payload, messages=attempt, max_tokens=budget),
                     timeout_s,
                 )
-            except Exception as exc:  # noqa: BLE001 - never lose the first result
+            except Exception as exc:
                 logger.warning(
                     "Thinking-cap handoff attempt failed", error=str(exc)[:160]
                 )

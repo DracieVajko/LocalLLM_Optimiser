@@ -37,8 +37,7 @@ def geometric_contexts(
     """
     if min_ctx <= 0:
         min_ctx = 512
-    if max_ctx < min_ctx:
-        max_ctx = min_ctx
+    max_ctx = max(max_ctx, min_ctx)
     round_to = max(1, int(round_to or 1))
     out = []
     v = float(min_ctx)

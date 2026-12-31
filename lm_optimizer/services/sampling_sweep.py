@@ -9,8 +9,8 @@ otherwise. Combos identical to each other are never re-run.
 
 from lm_optimizer.domain.models import BenchmarkCase, LoadConfiguration
 from lm_optimizer.logging_config import get_logger
-from lm_optimizer.services.generation_profiles import profiles_for
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.generation_profiles import profiles_for
 
 logger = get_logger(__name__)
 

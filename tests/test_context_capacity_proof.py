@@ -7,15 +7,14 @@ import asyncio
 import pytest
 
 from lm_optimizer.services.context_explorer import (
-    ContextPoint,
     MIN_DECODE_TPS,
+    ContextPoint,
     PointVerdict,
     build_report,
     classify_point,
     fill_ratios,
 )
 from lm_optimizer.services.context_sweep import pick_quality_rungs, sweep
-
 
 # --- verdict classification -------------------------------------------------
 

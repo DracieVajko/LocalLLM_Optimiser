@@ -6,10 +6,10 @@ from dataclasses import dataclass
 
 import psutil
 
+from lm_optimizer.paths import which
+
 from ..config import config
 from ..logging_config import get_logger
-
-from lm_optimizer.paths import which
 
 logger = get_logger(__name__)
 

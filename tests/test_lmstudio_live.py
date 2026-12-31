@@ -42,7 +42,7 @@ async def connected(client: LMStudioClient) -> LMStudioClient:
     """A connected client, or a skip when the server is not running."""
     try:
         await client.connect()
-    except Exception as exc:  # noqa: BLE001 - environment absence is a skip
+    except Exception as exc:
         pytest.skip(f"LM Studio is not reachable: {type(exc).__name__}: {str(exc)[:120]}")
     return client
 

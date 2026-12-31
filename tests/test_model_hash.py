@@ -1,7 +1,6 @@
 """Model hashing tests (spec §16.3 / §21)."""
 import hashlib
 
-
 from lm_optimizer.services.model_hash import (
     _candidate_paths,
     hash_all_models,

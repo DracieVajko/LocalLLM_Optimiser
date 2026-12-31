@@ -1,9 +1,11 @@
 """Rich console view for an optimization run result."""
 
 from __future__ import annotations
+
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.generation_defaults import lookup as generation_lookup

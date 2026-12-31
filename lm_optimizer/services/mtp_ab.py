@@ -10,7 +10,7 @@ from __future__ import annotations
 import statistics
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from lm_optimizer.domain.configuration import LoadConfiguration
@@ -51,7 +51,7 @@ class MtpProbe:
 class MtpAbReport:
     schema: int = 1
     created_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+        default_factory=lambda: datetime.now(UTC).isoformat()
     )
     model: str = ""
     run_id: str | None = None
@@ -116,7 +116,7 @@ def _vram_used_mb() -> float | None:
         for info in gpu_free_mb():
             if "error" not in info:
                 return float(info["total_mb"]) - float(info["free_mb"])
-    except Exception as exc:  # noqa: BLE001 - best effort only
+    except Exception as exc:
         logger.debug("VRAM read failed", error=str(exc))
     return None
 
@@ -135,7 +135,7 @@ async def _probe(
                 temperature=PROBE_TEMPERATURE,
                 max_output_tokens=probe_tokens,
             )
-        except Exception as exc:  # noqa: BLE001 - a failed probe is recorded
+        except Exception as exc:
             message = str(exc)
             if message not in errors:
                 errors.append(message)
@@ -165,7 +165,7 @@ async def _applied_config(client, model_id: str, result, applied) -> LoadConfigu
                         **{k: v for k, v in echo.items() if hasattr(LoadConfiguration, k)}
                     )
                     break
-        except Exception as exc:  # noqa: BLE001 - best effort echo read
+        except Exception as exc:
             logger.debug("Instance echo read failed", error=str(exc))
     if cfg is None and applied:
         cfg = LoadConfiguration(
@@ -185,7 +185,7 @@ def _echo_probe_model(client) -> str | None:
         if not cands:
             return None
         return min(cands, key=lambda m: getattr(m, "size_bytes", 0) or 0).id
-    except Exception as exc:  # noqa: BLE001 - best effort
+    except Exception as exc:
         logger.debug("Echo probe detection failed", error=str(exc))
         return None
 
@@ -197,7 +197,7 @@ async def _foreign_model(client, model_id: str) -> str | None:
             loaded = inst.get("model")
             if loaded and loaded != model_id and loaded != allowed:
                 return str(loaded)
-    except Exception as exc:  # noqa: BLE001 - best effort guard
+    except Exception as exc:
         logger.debug("Loaded-instance check failed", error=str(exc))
     return None
 
@@ -245,7 +245,7 @@ async def _load_and_probe(
     finally:
         try:
             probe.unloaded = bool(await client.ensure_unloaded(model_id))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             probe.unloaded = False
             probe.warnings.append(f"unload failed: {exc}")
         if not probe.unloaded:
@@ -277,7 +277,7 @@ async def run_mtp_ab(
 
     try:
         started_ok = bool(await client.ensure_unloaded(model_id))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         started_ok = False
         report.notes.append(f"pre-unload failed: {exc}")
     if not started_ok:

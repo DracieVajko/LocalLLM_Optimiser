@@ -12,7 +12,6 @@ import time
 from pathlib import Path
 
 
-
 def _load_suite_runner():
     repo = Path(__file__).resolve().parents[1]
     spec = importlib.util.spec_from_file_location(

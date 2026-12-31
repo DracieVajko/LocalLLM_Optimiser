@@ -23,13 +23,6 @@ import uuid
 from dataclasses import dataclass
 
 import httpx
-
-from lm_optimizer.services.host.lmstudio_errors import (
-    error_message as _error_message,
-    is_no_reasoning_error as _is_no_reasoning_error,
-    is_reasoning_error as _is_reasoning_error,
-    is_unrecognized_key_error as _is_unrecognized_key_error,
-)
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -45,6 +38,18 @@ from lm_optimizer.domain.models import (
 )
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.host.lmstudio_errors import (
+    error_message as _error_message,
+)
+from lm_optimizer.services.host.lmstudio_errors import (
+    is_no_reasoning_error as _is_no_reasoning_error,
+)
+from lm_optimizer.services.host.lmstudio_errors import (
+    is_reasoning_error as _is_reasoning_error,
+)
+from lm_optimizer.services.host.lmstudio_errors import (
+    is_unrecognized_key_error as _is_unrecognized_key_error,
+)
 
 logger = get_logger(__name__)
 
@@ -497,7 +502,7 @@ class LMStudioClient:
                             for chunk in iter(lambda: f.read(1024 * 1024), b""):
                                 h.update(chunk)
                         return h.hexdigest()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         return None
     def _detect_moe(self, item: dict) -> bool:
@@ -563,7 +568,7 @@ class LMStudioClient:
 
         try:
             response = await _send(body)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             # The response budget exceeds the load budget, so this is a lost
             # response, not a slow load. Poll the loaded instances instead of
             # holding the run hostage for a second full timeout.
@@ -582,7 +587,7 @@ class LMStudioClient:
                 body = {"model": model_id, **api_params}
                 try:
                     response = await _send(body)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     inst = await self._wait_for_loaded_instance(model_id)
                     if inst is not None:
                         return self._success_from_loaded_instance(

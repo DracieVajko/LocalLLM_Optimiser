@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+
 from lm_optimizer.paths import is_frozen, which
 from lm_optimizer.services.best_effort import log_best_effort
 

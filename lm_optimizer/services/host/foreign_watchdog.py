@@ -29,9 +29,10 @@ Design rules:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Iterable
+from typing import Any
 
 from lm_optimizer.logging_config import get_logger
 
@@ -183,7 +184,7 @@ class ForeignModelWatchdog:
         self._expected |= normalize_expected(model_ids)
 
     def is_expected(self, model_id: str) -> bool:
-        return model_id.split(":")[0].strip().lower() in self._expected
+        return model_id.split(":", maxsplit=1)[0].strip().lower() in self._expected
 
     # ---- inspection ----------------------------------------------------
 

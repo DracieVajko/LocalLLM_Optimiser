@@ -9,6 +9,7 @@ Checkpoint file: <results_dir>/checkpoints/run_<run_id>.json
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import threading
@@ -17,8 +18,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
-
-import json
 
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger

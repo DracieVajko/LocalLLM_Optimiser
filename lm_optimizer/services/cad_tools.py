@@ -99,7 +99,7 @@ def build_prompt(user_prompt: str) -> str:
     return SCRIPT_PROMPT.format(prompt=user_prompt.strip())
 
 
-_FENCE = re.compile(r"```(?:python)?\s*(.*?)```", re.S)
+_FENCE = re.compile(r"```(?:python)?\s*(.*?)```", re.DOTALL)
 
 
 def extract_code(reply: str) -> str | None:

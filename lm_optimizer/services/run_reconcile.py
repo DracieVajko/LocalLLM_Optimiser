@@ -13,8 +13,9 @@ records are never rewritten without an explicit apply.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 # A running/resumed run with no checkpoint newer than this is dead.
 STALE_AFTER_SECONDS = 2 * 3600

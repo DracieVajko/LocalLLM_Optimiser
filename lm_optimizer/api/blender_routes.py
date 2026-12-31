@@ -97,7 +97,7 @@ def blender_status() -> dict[str, Any]:
 def blender_scene() -> Any:
     try:
         return {"scene": _bridge().scene_info()}
-    except Exception as exc:  # noqa: BLE001 - mapped to an honest HTTP error
+    except Exception as exc:
         return _error(exc)
 
 
@@ -105,7 +105,7 @@ def blender_scene() -> Any:
 def blender_objects(query: str = "", limit: int = 30) -> Any:
     try:
         return {"objects": _bridge().list_scene_items(query=query, limit=int(limit))}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return _error(exc)
 
 
@@ -124,7 +124,7 @@ def blender_execute(req: ExecuteRequest) -> Any:
     try:
         result = _bridge().execute_code(req.code, timeout=max(5, min(req.timeout, 600)))
         return {"request_id": rid, "ok": True, "result": result}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return _error(exc, rid)
 
 
@@ -133,7 +133,7 @@ def blender_screenshot(req: ScreenshotRequest) -> Any:
     rid = _rid(req.request_id)
     try:
         return {"request_id": rid, **_bridge().screenshot(req.max_size)}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return _error(exc, rid)
 
 
@@ -143,7 +143,7 @@ def blender_import(req: ImportRequest) -> Any:
     rid = _rid(req.request_id)
     try:
         return {"request_id": rid, "ok": True, **_bridge().import_file(req.path)}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return _error(exc, rid)
 
 
@@ -164,7 +164,7 @@ def blender_export(req: ExportRequest) -> Any:
                 overwrite=req.overwrite,
             ),
         }
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return _error(exc, rid)
 
 

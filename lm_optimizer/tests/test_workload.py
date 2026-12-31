@@ -243,7 +243,7 @@ class TestConcurrentProbe:
 
 class TestPersistence:
     def test_workload_in_run_metadata(self):
-        from lm_optimizer.domain.models import ModelIdentity, HardwareInfo, OptimizationRun
+        from lm_optimizer.domain.models import HardwareInfo, ModelIdentity, OptimizationRun
 
         hw = HardwareInfo(
             os="T",
@@ -259,7 +259,8 @@ class TestPersistence:
 
     def test_search_space_workload_aware(self):
         from unittest.mock import MagicMock
-        from lm_optimizer.domain.models import ModelIdentity, HardwareInfo, OptimizationProfile
+
+        from lm_optimizer.domain.models import HardwareInfo, ModelIdentity, OptimizationProfile
         from lm_optimizer.services.host.lm_studio import LMStudioCapabilities
         from lm_optimizer.services.search_space import SearchSpaceGenerator
 

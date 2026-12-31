@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("pytest_asyncio")
 
-from lm_optimizer.services.context_sweep import refine_retrieval  # noqa: E402
+from lm_optimizer.services.context_sweep import refine_retrieval
 
 
 @pytest.mark.asyncio

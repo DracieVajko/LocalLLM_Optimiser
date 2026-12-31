@@ -55,8 +55,8 @@ class AdvancedSettings(dict[str, Any]):
 
     @classmethod
     def coerce(
-        cls, value: Mapping[str, Any] | "AdvancedSettings" | None
-    ) -> "AdvancedSettings":
+        cls, value: Mapping[str, Any] | AdvancedSettings | None
+    ) -> AdvancedSettings:
         """Return a typed view without copying an existing instance."""
         if isinstance(value, cls):
             return value
@@ -230,4 +230,4 @@ class AdvancedSettings(dict[str, Any]):
         return [str(value).strip() for value in values if str(value).strip()]
 
 
-__all__ = ["AdvancedSettings", "DEFAULTS"]
+__all__ = ["DEFAULTS", "AdvancedSettings"]

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+
 @dataclass
 class LoadConfiguration:
     """Model load configuration parameters.

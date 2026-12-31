@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-import lm_optimizer.api.routes as routes
+from lm_optimizer.api import routes
 from lm_optimizer.api.main import app
 from lm_optimizer.backends.base import assert_conforms
 from lm_optimizer.cli import main as cli_main

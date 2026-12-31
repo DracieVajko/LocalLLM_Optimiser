@@ -155,7 +155,7 @@ class BlenderBridge:
                     continue
                 return self._unwrap(obj)
             raise BlenderUnavailable("Blender closed the connection without a complete reply")
-        except socket.timeout as exc:
+        except TimeoutError as exc:
             raise BlenderUnavailable(
                 f"Blender did not answer within {timeout or self.timeout:.0f}s"
             ) from exc

@@ -633,7 +633,7 @@ async def run_ai_compare(
                         prompt + "\nReturn ONLY valid JSON, no extra text."
                     )
                     parsed = parse_task_json(content)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 parsed = {
                     "valid": False,
                     "winner": "unresolved",
@@ -663,7 +663,7 @@ async def run_ai_compare(
         overall_raw = await judge.complete(
             build_overall_prompt(verdicts, score_lines)
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         failed_record = {
             "job_id": uuid.uuid4().hex,
             "timestamp": datetime.now().isoformat(timespec="seconds"),

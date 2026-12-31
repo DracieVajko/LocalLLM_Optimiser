@@ -6,15 +6,16 @@ from lm_optimizer.services.sandbox_ai_compare import (
     aggregate,
     build_evidence,
     build_task_prompt,
+    load_history,
     parse_overall_json,
     parse_task_json,
     read_excerpt,
+    run_ai_compare,
     select_runs,
     ui_score,
     ui_verdict,
     validate_task,
 )
-from lm_optimizer.services.sandbox_ai_compare import load_history, run_ai_compare
 
 
 def test_ui_score_prefers_penalized_after_repair():

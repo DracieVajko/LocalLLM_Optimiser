@@ -35,7 +35,9 @@ def _qs(overall=1.0):
 
 def _result(ctx=16384, gen=40.0, score=0.7):
     from lm_optimizer.domain.models import (
-        ConfigurationResult, ConfigurationStatus, LoadConfiguration,
+        ConfigurationResult,
+        ConfigurationStatus,
+        LoadConfiguration,
     )
 
     return ConfigurationResult(
@@ -49,7 +51,9 @@ def _result(ctx=16384, gen=40.0, score=0.7):
 
 def _run(configs, skips=None):
     from lm_optimizer.domain.models import (
-        ModelIdentity, OptimizationProfile, OptimizationRun,
+        ModelIdentity,
+        OptimizationProfile,
+        OptimizationRun,
     )
 
     run = OptimizationRun(
@@ -75,8 +79,9 @@ class TestExploration:
         assert pick_quality_rungs(report, 0) == []  # explore: suites off
 
     def test_skips_preserved_on_resume(self):
-        from lm_optimizer.cli.main import _apply_resume_skips
         from unittest.mock import MagicMock
+
+        from lm_optimizer.cli.main import _apply_resume_skips
 
         run = MagicMock()
         run.advanced_settings = {"skip_phases": ["quality"]}

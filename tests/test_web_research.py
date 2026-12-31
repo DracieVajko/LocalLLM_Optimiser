@@ -8,6 +8,7 @@ import pytest
 
 from lm_optimizer.services.web_research import (
     SearchHit,
+    Source,
     WebResearcher,
     build_report_prompt,
     html_to_text,
@@ -15,7 +16,6 @@ from lm_optimizer.services.web_research import (
     parse_query_plan,
     parse_wikipedia,
     plan_queries,
-    Source,
 )
 
 

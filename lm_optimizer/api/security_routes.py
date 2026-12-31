@@ -65,7 +65,7 @@ async def security_probe(request: ProbeRequest = Body(...)) -> dict[str, Any]:
             raise HTTPException(status_code=409, detail=str(exc)[:300]) from None
     except HTTPException:
         raise
-    except Exception as exc:  # noqa: BLE001 - surface as a clear API error
+    except Exception as exc:
         raise HTTPException(
             status_code=502, detail=f"security probe failed: {type(exc).__name__}: {exc}"[:300]
         ) from None

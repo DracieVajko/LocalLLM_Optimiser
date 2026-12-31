@@ -5,16 +5,19 @@ import statistics
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+
 import typer
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
+
 from lm_optimizer.domain.models import BenchmarkCase, LoadConfiguration
-from lm_optimizer.services.sandbox_context import load_best_config as _load_best_config
 from lm_optimizer.logging_config import get_logger, setup_logging
 from lm_optimizer.services.benchmark import BenchmarkService
 from lm_optimizer.services.host.lm_studio import LMStudioClient
 from lm_optimizer.services.quality import QualityConfig, QualityEvaluator
+from lm_optimizer.services.sandbox_context import load_best_config as _load_best_config
+
 logger = get_logger(__name__)
 console = Console()
 @dataclass

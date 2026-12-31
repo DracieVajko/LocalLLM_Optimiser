@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import httpx
 
@@ -116,7 +117,7 @@ def html_to_text(html: str) -> str:
     try:
         parser.feed(html)
         parser.close()
-    except Exception:  # noqa: BLE001 - malformed pages must not abort research
+    except Exception:
         return ""
     return parser.text()
 
@@ -330,7 +331,7 @@ async def plan_queries(question: str, ask: Any, count: int = 4) -> list[str]:
     try:
         answer = await ask(plan_query_prompt(question, count))
         planned = parse_query_plan(answer, count)
-    except Exception:  # noqa: BLE001 - planning must never abort research
+    except Exception:
         planned = []
     if len(planned) >= 2:
         return planned

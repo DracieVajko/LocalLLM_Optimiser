@@ -198,7 +198,7 @@ class BenchmarkCase:
 
 
 def create_benchmark_cases(
-    context_length: int, 
+    context_length: int,
     seed: int = 42,
     include_categories: set[str] | None = None,
     reasoning_sweep: bool = False
@@ -215,7 +215,7 @@ def create_benchmark_cases(
             each at 5 levels (temperature off, low, medium, high, xhigh).
     """
     # Define reasoning temperature sweep levels
-    
+
     # If include_categories is None or empty, include all categories
     if not include_categories:
         include_categories = {"instruction", "reasoning", "context", "coding", "format", "recall"}
@@ -231,7 +231,7 @@ def create_benchmark_cases(
         # Skip if category not in include_categories
         if bp.category not in include_categories:
             continue
-            
+
         # For long context test, scale the prompt if context allows
         prompt = bp.prompt
         max_tokens = bp.max_tokens

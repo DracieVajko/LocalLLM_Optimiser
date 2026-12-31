@@ -113,8 +113,9 @@ class TestReportIntegrity:
         the smallest LLM to verify applied configs. A plan/review pass must not
         touch provider state, so discovery has to opt out explicitly.
         """
-        import lm_optimizer.cli.auto_run as ar
         from typer.testing import CliRunner
+
+        import lm_optimizer.cli.auto_run as ar
         from lm_optimizer.cli.main import app
 
         seen: dict = {}
@@ -199,7 +200,7 @@ class TestReportIntegrity:
 
 class TestModelEligibility:
     def test_embedding_model_excluded(self):
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         m = ModelIdentity(id="text-embedding-nomic-embed-text-v1.5",
                           name="Nomic Embed", architecture="bert",
@@ -221,20 +222,20 @@ class TestModelEligibility:
     )
     def test_embedding_names_excluded_without_metadata(self, model_id):
         """No provider type: name/architecture signals still exclude."""
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         v = check_model(ModelIdentity(id=model_id, name=model_id))
         assert v.eligibility is ModelEligibility.EXCLUDED, model_id
 
     def test_encoder_architecture_excluded(self):
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         v = check_model(ModelIdentity(id="some/model", name="some/model", architecture="BERT"))
         assert v.eligibility is ModelEligibility.EXCLUDED
         assert "encoder-only" in v.reason
 
     def test_generation_model_eligible(self):
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         for mid in ["qwen/qwen3-coder-30b", "mistralai/ministral-3-14b-reasoning"]:
             v = check_model(ModelIdentity(id=mid, name=mid, architecture="llama", model_type="llm"))
@@ -242,7 +243,7 @@ class TestModelEligibility:
 
     def test_unknown_capability_is_not_assumed_generative(self):
         """No type and no signal -> UNKNOWN, never silently eligible."""
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         v = check_model(ModelIdentity(id="acme/opaque-model-7b", name="acme/opaque-model-7b"))
         assert v.eligibility is ModelEligibility.UNKNOWN
@@ -250,7 +251,7 @@ class TestModelEligibility:
         assert "no model type" in v.reason
 
     def test_unrecognized_type_is_unknown_not_eligible(self):
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         v = check_model(ModelIdentity(id="x/y", name="x/y", model_type="quantum-diffusion"))
         assert v.eligibility is ModelEligibility.UNKNOWN
@@ -292,7 +293,7 @@ class TestModelEligibility:
         assert not hasattr(verdict, "error")
 
     def test_force_generation_opt_in(self):
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         unknown = ModelIdentity(id="acme/opaque", name="acme/opaque")
         assert check_model(unknown, force_generation=True).eligibility is ModelEligibility.UNKNOWN
@@ -302,14 +303,14 @@ class TestModelEligibility:
 
     def test_provider_metadata_beats_name_signal(self):
         """A model typed `llm` stays eligible even with an embed-ish name."""
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         v = check_model(ModelIdentity(id="vendor/embed-llm-7b", name="embed-llm", model_type="llm"))
         assert v.eligibility is ModelEligibility.ELIGIBLE
         assert v.source == "provider-metadata"
 
     def test_raw_provider_dict_supported(self):
-        from lm_optimizer.services.model_eligibility import check_model, ModelEligibility
+        from lm_optimizer.services.model_eligibility import ModelEligibility, check_model
 
         v = check_model({"key": "x/embed-model", "type": "embedding", "architecture": "bert"})
         assert v.eligibility is ModelEligibility.EXCLUDED
@@ -329,14 +330,16 @@ class TestModelEligibility:
 class TestProviderFailure:
     def _run_cli(self, argv):
         from typer.testing import CliRunner
+
         from lm_optimizer.cli.main import app
 
         return CliRunner().invoke(app, argv)
 
     def test_empty_inventory_is_not_a_failure(self, tmp_path, monkeypatch):
         """Zero models is a clean, explained no-op (exit 0, no report)."""
-        import lm_optimizer.cli.auto_run as ar
         from typer.testing import CliRunner
+
+        import lm_optimizer.cli.auto_run as ar
         from lm_optimizer.cli.main import app
 
         async def _empty(self, *a, **k):
@@ -360,8 +363,9 @@ class TestProviderFailure:
 
     def test_provider_failure_exits_nonzero_via_client(self, tmp_path, monkeypatch):
         """Discovery raising is a failure, not an empty inventory."""
-        import lm_optimizer.cli.auto_run as ar
         from typer.testing import CliRunner
+
+        import lm_optimizer.cli.auto_run as ar
         from lm_optimizer.cli.main import app
 
         async def _boom(self, *a, **k):
@@ -394,12 +398,13 @@ class TestAutoRunLock:
 
         acquire_lock("auto-run:other", lock_dir=tmp_path)
         try:
-            from typer.testing import CliRunner
-            from lm_optimizer.cli.main import app
             from pathlib import Path as _P
+
+            from typer.testing import CliRunner
 
             # Point the command at the temporary lock dir.
             import lm_optimizer.services.joblock as jl
+            from lm_optimizer.cli.main import app
             orig = jl._default_lock_path
             jl._default_lock_path = lambda: tmp_path / jl.LOCK_NAME
             try:
@@ -744,7 +749,7 @@ class TestNoWinnerWording:
 
 class TestActionSemantics:
     def test_all_actions_are_documented(self):
-        from lm_optimizer.cli.auto_run import ACTIONS, _ACTION_ICONS
+        from lm_optimizer.cli.auto_run import _ACTION_ICONS, ACTIONS
 
         assert set(ACTIONS) == {"FULL", "SKIP", "RESUME", "RESUME_REVALIDATE", "RE_RUN", "FAILED"}
         for a in ACTIONS:

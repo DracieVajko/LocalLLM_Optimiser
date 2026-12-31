@@ -67,7 +67,6 @@ def test_remote_client_with_the_token_is_allowed(monkeypatch):
 def test_websocket_from_a_remote_client_without_the_token_is_rejected(monkeypatch):
     monkeypatch.setenv("LM_OPTIMIZER_API_TOKEN", "secret")
     run_id = uuid4()
-    with TestClient(app) as client:
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(f"/ws/optimize/{run_id}"):
-                pass
+    with TestClient(app) as client, pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/ws/optimize/{run_id}"):
+            pass

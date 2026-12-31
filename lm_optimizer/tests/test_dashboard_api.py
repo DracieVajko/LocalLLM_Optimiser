@@ -157,8 +157,8 @@ class TestDashboardRenders:
         """CI has no LM Studio: unreachable server must be JSON 503, never raise."""
         from fastapi.testclient import TestClient
 
-        from lm_optimizer.api.main import app
         import lm_optimizer.api.routes as routes_mod
+        from lm_optimizer.api.main import app
 
         async def _raise(*args, **kwargs):
             raise ConnectionError("LM Studio unreachable")

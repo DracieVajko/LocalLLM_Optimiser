@@ -27,8 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from lm_optimizer.services.component_paths import configured_path, store_path, stored_path
 from lm_optimizer.paths import which
+from lm_optimizer.services.component_paths import configured_path, store_path, stored_path
 
 SELF_ID = "llmoptimiser"
 INSTALL_TIMEOUT_S = 1800
@@ -288,7 +288,7 @@ def _version_in(text: str) -> str:
 
 
 def _run(command: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 - fixed argument lists, no shell
+    return subprocess.run(
         command,
         capture_output=True,
         text=True,
@@ -334,10 +334,10 @@ def is_newer(latest: str, installed: str) -> bool:
 
 
 def _http_json(url: str) -> Any:
-    request = urllib.request.Request(  # noqa: S310 - https constants only
+    request = urllib.request.Request(
         url, headers={"Accept": "application/json", "User-Agent": "llmoptimiser"}
     )
-    with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
+    with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read(8 * 1024 * 1024).decode("utf-8", errors="replace"))
 
 
@@ -489,7 +489,7 @@ def check_updates() -> dict[str, Any]:
                 latest, error = info.latest or "", info.error or ""
             else:
                 latest, error = _latest_version(component), ""
-        except Exception as exc:  # noqa: BLE001 - one source must not hide the rest
+        except Exception as exc:
             latest, error = "", f"Update check failed: {type(exc).__name__}"
         _state.latest[component.id] = latest
         _state.check_errors[component.id] = error
@@ -584,7 +584,7 @@ def _work(job: dict[str, Any], command: list[str] | None) -> None:
                 message = f"The installer stopped with code {done.returncode}."
     except subprocess.TimeoutExpired:
         ok, message = False, "The installer took longer than 30 minutes and was stopped."
-    except Exception as exc:  # noqa: BLE001 - report instead of losing the thread
+    except Exception as exc:
         ok, message = False, f"{type(exc).__name__}: {exc}"[:300]
     job["message"] = message
     job["status"] = "completed" if ok else "failed"

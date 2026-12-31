@@ -40,7 +40,7 @@ class TestResolveModels:
 
     def test_empty_spec_falls_back_to_all(self):
         # "all" hits LM Studio; monkeypatch the lister to keep this offline.
-        import lm_optimizer.cli.lab as lab
+        from lm_optimizer.cli import lab
 
         original = lab._available_model_ids
         lab._available_model_ids = lambda: ["m1", "m2"]

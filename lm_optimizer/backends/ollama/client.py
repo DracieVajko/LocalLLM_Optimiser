@@ -110,7 +110,7 @@ class OllamaClient:
         self._models_cache: list[ModelIdentity] = []
         self._running_models: set[str] = set()
 
-    async def __aenter__(self) -> "OllamaClient":
+    async def __aenter__(self) -> OllamaClient:
         await self.connect()
         return self
 

@@ -77,7 +77,7 @@ async def verify_defaults(
                     "unloaded": False,
                     "error": None,
                 }
-    except Exception as exc:  # noqa: BLE001 - report any failure
+    except Exception as exc:
         result = {
             "verified": False,
             "checked": {},
@@ -93,7 +93,7 @@ async def verify_defaults(
             try:
                 await client.unload_model(identifier=identifier)
                 unloaded = True
-            except Exception:  # noqa: BLE001
+            except Exception:
                 unloaded = False
         if result is not None:
             result["unloaded"] = unloaded

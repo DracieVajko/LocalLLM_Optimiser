@@ -29,8 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from lm_optimizer.services.blender_mcp_client import MCPProbe, MCPReply
 from lm_optimizer.paths import which
+from lm_optimizer.services.blender_mcp_client import MCPProbe, MCPReply
 
 #: MCP protocol revision the plugin worker and mcp-for-blender negotiate.
 MCP_PROTOCOL_VERSION = "2025-03-26"
@@ -203,7 +203,7 @@ class BlenderMcpStdioClient:
         if sys.platform == "win32":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            proc = subprocess.Popen([exe, *self.command_args], **kwargs)  # noqa: S603 - resolved local exe
+            proc = subprocess.Popen([exe, *self.command_args], **kwargs)
         except OSError as exc:
             raise BlenderMcpStdioError(f"could not start mcp-for-blender ({exe}): {exc}") from exc
         self._proc = proc
@@ -298,15 +298,15 @@ class BlenderMcpStdioClient:
                 except psutil.Error:
                     pass
             return
-        except Exception:  # noqa: BLE001 - fall back to the direct child
+        except Exception:
             pass
         try:
             proc.terminate()
             proc.wait(timeout=3)
-        except Exception:  # noqa: BLE001
+        except Exception:
             try:
                 proc.kill()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
     def close(self) -> None:
@@ -562,7 +562,7 @@ class BlenderMcpStdioClient:
         started = time.perf_counter()
         try:
             status = self.call_tool("get_addon_status", {}, timeout=timeout)
-        except Exception as exc:  # noqa: BLE001 - probe must not raise
+        except Exception as exc:
             return MCPProbe(
                 ok=False,
                 status="BACKEND_UNAVAILABLE",
@@ -595,7 +595,7 @@ class BlenderMcpStdioClient:
             info = self.call_tool("get_scene_info", {}, timeout=timeout)
             if info.ok and isinstance(info.result, dict):
                 scene = {"summary": str(info.result.get("text") or "")[:2000]}
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         detail = "connected via mcp-for-blender stdio"
         if isinstance(parsed, dict) and parsed.get("blender_version"):

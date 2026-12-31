@@ -67,7 +67,7 @@ def load_mtp_support() -> dict[str, bool]:
                     found[str(gguf_path)] = bool(metadata["supportsMtp"])
             if found:
                 return found
-        except Exception:  # noqa: BLE001 - cache is best effort
+        except Exception:
             continue
     return {}
 
@@ -77,7 +77,7 @@ def collect_reports() -> dict[str, dict[str, Any]]:
     for path in sorted((ROOT / "results").glob("mtp-ab-*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 - report is best effort
+        except Exception:
             continue
         model = data.get("model")
         if not model:
@@ -122,7 +122,7 @@ def resolve_config(model_id: str) -> Path | None:
             (model_id,),
         ).fetchall()
         conn.close()
-    except Exception:  # noqa: BLE001 - DB is best effort
+    except Exception:
         return None
     for (raw,) in rows:
         try:
@@ -138,7 +138,7 @@ def resolve_config(model_id: str) -> Path | None:
             path = OUT_DIR / f"{safe}.json"
             path.write_text(json.dumps(data, indent=2), encoding="utf-8")
             return path
-        except Exception:  # noqa: BLE001 - config emission is best effort
+        except Exception:
             return None
     return None
 

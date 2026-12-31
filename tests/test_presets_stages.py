@@ -19,7 +19,7 @@ from lm_optimizer.services.orchestration.optimizer import (
 
 
 def test_documented_presets_exist():
-    assert VALID_PRESETS == {"quick", "standard", "thorough", "custom"}
+    assert {"quick", "standard", "thorough", "custom"} == VALID_PRESETS
     for name in ("quick", "standard", "thorough"):
         p = PRESET_DEFINITIONS[name]
         assert p["max_speed_probes"] > 0

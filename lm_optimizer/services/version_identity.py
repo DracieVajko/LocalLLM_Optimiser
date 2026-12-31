@@ -69,7 +69,7 @@ class VersionIdentity:
         }
 
     @classmethod
-    def from_dict(cls, data: dict | None) -> "VersionIdentity | None":
+    def from_dict(cls, data: dict | None) -> VersionIdentity | None:
         if not isinstance(data, dict):
             return None
         try:

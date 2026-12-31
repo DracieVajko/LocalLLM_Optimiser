@@ -37,10 +37,13 @@ def _best(outer_ctx=32768, nested_ctx=32768, score=0.9):
 
 
 def _optimizer_with_best(best):
-    from lm_optimizer.services.orchestration import optimizer as _opt
     from lm_optimizer.domain.models import (
-        HardwareInfo, ModelIdentity, OptimizationProfile, OptimizationRun,
+        HardwareInfo,
+        ModelIdentity,
+        OptimizationProfile,
+        OptimizationRun,
     )
+    from lm_optimizer.services.orchestration import optimizer as _opt
 
     opt = _opt.AdaptiveOptimizer.__new__(_opt.AdaptiveOptimizer)
     run = OptimizationRun(

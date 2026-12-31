@@ -124,8 +124,9 @@ def test_auto_respects_global_skip_matrix():
 def test_auto_command_exposes_model_detail_option():
     import inspect
 
-    from lm_optimizer.cli.main import app, auto
     from typer.testing import CliRunner
+
+    from lm_optimizer.cli.main import app, auto
 
     # 1. The option is registered on the function with the exact name --model-detail.
     sig = inspect.signature(auto)

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+
 @dataclass
 class QualityScore:
     """Correctness / quality assessment result.

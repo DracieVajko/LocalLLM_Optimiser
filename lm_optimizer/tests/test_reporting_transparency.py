@@ -157,7 +157,6 @@ class TestFailedReport:
 
         def _fake(run, out_dir="results", host=None):
             called["run"] = run
-            return None
 
         monkeypatch.setattr(_cli, "save_failed_report", _fake)
         run = _failed_run()
@@ -388,7 +387,10 @@ class TestPerTestSection:
         import asyncio
         from unittest.mock import AsyncMock, MagicMock
 
-        from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer, OptimizationState
+        from lm_optimizer.services.orchestration.optimizer import (
+            AdaptiveOptimizer,
+            OptimizationState,
+        )
         from lm_optimizer.services.search_space import SearchSpace
 
         bench_result = _result()

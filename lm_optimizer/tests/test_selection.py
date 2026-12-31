@@ -60,7 +60,7 @@ def _result(gen=40.0, ctx=8192, score=0.5, quality=0.98, cid=None):
 
 class TestThreshold:
     def test_default_is_five_percent(self):
-        assert DEFAULT_PREFERENCE_THRESHOLD == pytest.approx(0.05)
+        assert pytest.approx(0.05) == DEFAULT_PREFERENCE_THRESHOLD
         assert SelectionConfig().preference_threshold == pytest.approx(0.05)
 
     def test_configurable(self):
@@ -177,14 +177,17 @@ class TestPairwise:
 
 class TestOptimizerIntegration:
     def test_update_best_uses_band(self):
-        from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer, OptimizationState
-        from lm_optimizer.services.search_space import SearchSpace
         from lm_optimizer.domain.models import (
             HardwareInfo,
             ModelIdentity,
             OptimizationProfile,
             OptimizationRun,
         )
+        from lm_optimizer.services.orchestration.optimizer import (
+            AdaptiveOptimizer,
+            OptimizationState,
+        )
+        from lm_optimizer.services.search_space import SearchSpace
 
         hw = HardwareInfo(
             os="T",

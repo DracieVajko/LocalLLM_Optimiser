@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 def _client_no_lm(monkeypatch):
     """Make every get_lm_client() raise like an unreachable LM Studio."""
-    import lm_optimizer.api.routes as routes
+    from lm_optimizer.api import routes
 
     async def _raise():
         raise ConnectionError("LM Studio unreachable")
@@ -52,7 +52,7 @@ class TestOfflineDegradation:
 class TestReadEndpointsAreLoadFree:
     def test_status_models_getmodel_never_echo_load(self, monkeypatch):
         """Read endpoints must not load any model (echo probe >> UI timeout)."""
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         seen: list = []
@@ -85,7 +85,7 @@ class TestReadEndpointsAreLoadFree:
 
 class TestListEndpointsSurviveCorruptRows:
     def test_runs_skips_unreadable_row(self, monkeypatch):
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         monkeypatch.setattr(routes.run_repo, "list_all", lambda *a, **k: [object(), object()])
@@ -97,7 +97,7 @@ class TestListEndpointsSurviveCorruptRows:
     def test_configurations_skips_unreadable_row(self, monkeypatch):
         from types import SimpleNamespace
 
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         monkeypatch.setattr(
@@ -112,14 +112,14 @@ class TestListEndpointsSurviveCorruptRows:
 class TestScorelessRowsPassThrough:
     def test_score_none_accepted(self):
         """Scoreless configs (speed probes, quality_failed) must serialize."""
+        from uuid import uuid4
+
         from lm_optimizer.api.routes import _convert_config_result
         from lm_optimizer.domain.models import (
             ConfigurationResult,
             ConfigurationStatus,
             LoadConfiguration,
         )
-
-        from uuid import uuid4
 
         r = ConfigurationResult(
             config=LoadConfiguration(context_length=2048),
@@ -149,7 +149,7 @@ class TestApplyValidation:
         """Apply must validate the model first (no blind load, no echo)."""
         from unittest.mock import MagicMock
 
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         loads: list = []
@@ -186,7 +186,7 @@ class TestRunListCounts:
         return OptimizationRun(status=status)
 
     def test_list_runs_carries_counts_and_stale(self, monkeypatch):
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
         from lm_optimizer.domain.models import RunStatus
 
@@ -201,7 +201,7 @@ class TestRunListCounts:
             assert row["stale"] is True, "running without checkpoint must be stale"
 
     def test_paused_and_success_never_stale(self, monkeypatch):
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
         from lm_optimizer.domain.models import RunStatus
 
@@ -374,7 +374,7 @@ class TestCapabilityCache:
 
 class TestStartupWarmup:
     def test_warmup_connects_load_free_and_never_raises(self, monkeypatch):
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
 
         calls: list = []
 
@@ -498,7 +498,10 @@ class TestFlashLessonPersists:
         from unittest.mock import MagicMock
 
         from lm_optimizer.domain.models import ModelIdentity, OptimizationRun
-        from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer, OptimizationState
+        from lm_optimizer.services.orchestration.optimizer import (
+            AdaptiveOptimizer,
+            OptimizationState,
+        )
         from lm_optimizer.services.search_space import SearchSpace
 
         opt = AdaptiveOptimizer.__new__(AdaptiveOptimizer)

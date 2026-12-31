@@ -9,8 +9,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 def _opt():
     from lm_optimizer.domain.models import (
-        HardwareInfo, ModelIdentity, OptimizationProfile, OptimizationRun,
-        OptimizationStage, RunStatus,
+        HardwareInfo,
+        ModelIdentity,
+        OptimizationProfile,
+        OptimizationRun,
+        OptimizationStage,
+        RunStatus,
     )
     from lm_optimizer.services.orchestration import optimizer as _opt
 

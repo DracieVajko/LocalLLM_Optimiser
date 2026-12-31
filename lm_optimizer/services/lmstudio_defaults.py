@@ -27,7 +27,7 @@ import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 
@@ -429,7 +429,7 @@ def _read_document(path: Path) -> tuple[DefaultsDocument, bool]:
         raise DefaultsError(
             f"Refusing to overwrite non-object LM Studio defaults file: {path}"
         )
-    return cast(DefaultsDocument, payload), True
+    return cast("DefaultsDocument", payload), True
 
 
 def _field_list(document: DefaultsDocument) -> list[DefaultsField]:
@@ -439,7 +439,7 @@ def _field_list(document: DefaultsDocument) -> list[DefaultsField]:
     fields = load.setdefault("fields", [])
     if not isinstance(fields, list):
         raise DefaultsError("LM Studio defaults file has a non-list 'load.fields'")
-    return cast(list[DefaultsField], fields)
+    return cast("list[DefaultsField]", fields)
 
 
 def _existing_keys(fields: list[DefaultsField]) -> set[str]:
@@ -585,11 +585,11 @@ def create_backup(
     if not path.exists():
         return None
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
     if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
+        now = now.replace(tzinfo=UTC)
     else:
-        now = now.astimezone(timezone.utc)
+        now = now.astimezone(UTC)
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
     directory = path.parent
     directory.mkdir(parents=True, exist_ok=True)

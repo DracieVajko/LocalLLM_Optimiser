@@ -142,10 +142,9 @@ class TestDuelHistoryApi:
     def test_list_and_delete_duel(self, tmp_path, monkeypatch):
         from fastapi.testclient import TestClient
 
+        import lm_optimizer.services.sandbox as sandbox_mod
         from lm_optimizer.api.main import app
         from lm_optimizer.database.repositories import duel_repo
-
-        import lm_optimizer.services.sandbox as sandbox_mod
 
         monkeypatch.setattr(sandbox_mod, "DEFAULT_SANDBOX_ROOT", tmp_path / "sandbox")
         (tmp_path / "sandbox" / "del1" / "A").mkdir(parents=True)
@@ -169,7 +168,7 @@ class TestDuelHistoryApi:
 
         from fastapi.testclient import TestClient
 
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         with TestClient(app, raise_server_exceptions=False) as c:
@@ -190,7 +189,7 @@ class TestAbandonRun:
 
         from fastapi.testclient import TestClient
 
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         saved: list = []
@@ -209,7 +208,7 @@ class TestAbandonRun:
 
         from fastapi.testclient import TestClient
 
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         run_id = "33333333-3333-3333-3333-333333333333"
@@ -225,7 +224,7 @@ class TestAbandonRun:
 
         from fastapi.testclient import TestClient
 
-        import lm_optimizer.api.routes as routes
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
 
         run_id = "44444444-4444-4444-4444-444444444444"
@@ -252,7 +251,9 @@ class TestStartOptimization:
         """POST /api/optimize must return the prepared run, never 500."""
         from unittest.mock import AsyncMock
 
-        import lm_optimizer.api.routes as routes
+        from fastapi.testclient import TestClient
+
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
         from lm_optimizer.domain.models import (
             ModelIdentity,
@@ -260,7 +261,6 @@ class TestStartOptimization:
             OptimizationRun,
             RunStatus,
         )
-        from fastapi.testclient import TestClient
 
         run = OptimizationRun(
             model=ModelIdentity(id="m", name="m"), profile=OptimizationProfile.BALANCED,
@@ -304,10 +304,11 @@ class TestOptimizeDirtyHost:
     def test_dirty_host_rejected_409(self, monkeypatch):
         """A resident model must refuse new web optimizations (fail-closed)."""
 
-        import lm_optimizer.api.routes as routes
+        from fastapi.testclient import TestClient
+
+        from lm_optimizer.api import routes
         from lm_optimizer.api.main import app
         from lm_optimizer.domain.models import ModelIdentity
-        from fastapi.testclient import TestClient
 
         class StubbornClient:
             async def get_model(self, model_id):

@@ -9,7 +9,7 @@ disables the watchdog entirely.
 from __future__ import annotations
 
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import psutil
 
@@ -19,7 +19,7 @@ class RamWatchdog:
         self,
         threshold_pct: float = 0.95,
         enabled: bool = True,
-        on_trigger: Optional[Callable[[], None]] = None,
+        on_trigger: Callable[[], None] | None = None,
         interval_s: float = 1.0,
     ) -> None:
         self.threshold = max(0.0, min(1.0, float(threshold_pct)))
@@ -27,7 +27,7 @@ class RamWatchdog:
         self.on_trigger = on_trigger
         self.interval = max(0.1, float(interval_s))
         self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self.triggered = False
         self.last_pct: float = 0.0
 
@@ -54,10 +54,10 @@ class RamWatchdog:
                     if self.on_trigger is not None:
                         try:
                             self.on_trigger()
-                        except Exception:  # noqa: BLE001 - never crash the watchdog
+                        except Exception:
                             pass
                     break
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             self._stop.wait(self.interval)
 

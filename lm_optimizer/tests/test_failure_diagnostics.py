@@ -7,7 +7,9 @@ from datetime import datetime
 
 def _cfg(ctx=4096, flash=True, error=None, status="failed", duration_ms=0.0, score=None):
     from lm_optimizer.domain.models import (
-        ConfigurationResult, ConfigurationStatus, LoadConfiguration,
+        ConfigurationResult,
+        ConfigurationStatus,
+        LoadConfiguration,
     )
 
     return ConfigurationResult(

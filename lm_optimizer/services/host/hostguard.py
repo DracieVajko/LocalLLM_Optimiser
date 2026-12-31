@@ -14,8 +14,8 @@ import time
 from typing import Any
 
 from lm_optimizer.logging_config import get_logger
-from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.paths import which
+from lm_optimizer.services.best_effort import log_best_effort
 
 logger = get_logger(__name__)
 

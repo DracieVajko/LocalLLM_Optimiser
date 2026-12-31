@@ -73,7 +73,7 @@ def apply_saved_settings(target: Config | None = None) -> None:
     target = target or config
     try:
         saved = {key: item["value"] for key, item in settings_repo.get_all().items()}
-    except Exception as exc:  # noqa: BLE001 - defaults must keep working without a database
+    except Exception as exc:
         log_best_effort("read saved settings", exc)
         return
     before = (target.hardware.gpu_vram_gb, target.hardware.system_ram_gb, target.hardware.gpu_name)

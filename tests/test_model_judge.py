@@ -3,19 +3,19 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 import httpx
+import pytest
 
+from lm_optimizer.domain.models import LoadConfiguration, QualityScore
 from lm_optimizer.services.model_judge import (
-    HeuristicJudge,
-    LocalJudge,
     APIJudge,
-    JudgeConfig,
+    HeuristicJudge,
     JudgeBackend,
+    JudgeConfig,
     JudgeVerdict,
+    LocalJudge,
     ModelComparison,
 )
-from lm_optimizer.domain.models import QualityScore, LoadConfiguration
 
 
 def _make_quality_score(overall=0.95):

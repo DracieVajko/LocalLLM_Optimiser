@@ -135,7 +135,7 @@ def search_gguf_models(query: str, limit: int = 20, timeout_s: float = 20.0) -> 
         response = httpx.get(HF_API, params=params, timeout=timeout_s)
         response.raise_for_status()
         payload = response.json()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise RuntimeError(f"HuggingFace search failed: {e}") from e
     ids: list[str] = []
     for item in payload if isinstance(payload, list) else []:

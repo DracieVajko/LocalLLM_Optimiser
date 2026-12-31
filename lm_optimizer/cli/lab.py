@@ -11,21 +11,24 @@ All commands are read-only against the database except the duel, which
 only measures.
 """
 from __future__ import annotations
+
 import asyncio
 import json
 import statistics
-from datetime import datetime
-from typing import Any
 import sys
+from datetime import datetime
 from pathlib import Path
+from typing import Any
+
 import typer
 from rich.console import Console
 from rich.table import Table
+
 from lm_optimizer.database.repositories import run_repo
 from lm_optimizer.domain.configuration import LoadConfiguration
 from lm_optimizer.logging_config import get_logger, setup_logging
-from lm_optimizer.services.mtp_ab import run_mtp_ab
 from lm_optimizer.services import mtp_models as mtp_models_svc
+from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.context_explorer import (
     NEEDLE_KEY,
     ContextPoint,
@@ -39,12 +42,13 @@ from lm_optimizer.services.context_explorer import (
     geometric_contexts,
     score_retrieval,
 )
+from lm_optimizer.services.mtp_ab import run_mtp_ab
 from lm_optimizer.services.quality_lab import (
     default_tasks,
     run_task_with_seeds,
 )
-from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.sandbox_lab import SandboxTask
+
 logger = get_logger(__name__)
 console = Console()
 app = typer.Typer(
@@ -71,7 +75,7 @@ def _output_override(cli_value: int) -> int:
         from lm_optimizer.database.repositories import settings_repo
 
         return int(settings_repo.get("sandbox_max_output_tokens", 0) or 0)
-    except Exception:  # noqa: BLE001 - a missing setting is not an error
+    except Exception:
         return 0
 def _report_dir() -> Path:
     base = Path("results")
@@ -303,7 +307,7 @@ def context_explorer(
                                     f"({len(text.split())} words back) "
                                     f"{'retrieved' if passed else 'NOT retrieved'}"
                                 )
-                            except Exception as e:  # noqa: BLE001
+                            except Exception as e:
                                 console.print(
                                     f"  fill {ratio:.0%} @ ctx {best.ctx}: "
                                     f"[red]error {str(e)[:80]}[/red]"
@@ -333,7 +337,7 @@ def context_explorer(
                                 f"  retrieval @ {best.ctx}: "
                                 f"{'PASS' if best.retrieval_passed else 'FAIL'}"
                             )
-                        except Exception as e:  # noqa: BLE001
+                        except Exception as e:
                             console.print(f"[yellow]retrieval failed: {e}[/yellow]")
                         try:
                             await svc.ensure_unloaded(model)
@@ -474,7 +478,9 @@ def recall_probe(
     import asyncio
     setup_logging()
     from lm_optimizer.services.recall_probe import (
-        RecallProbeSpec, run_recall_probe, run_recall_probe_deep,
+        RecallProbeSpec,
+        run_recall_probe,
+        run_recall_probe_deep,
     )
     depths = None
     if depth_set:
@@ -1025,7 +1031,7 @@ def duel_matrix(
                 else:
                     draws += 1
                 console.print(f"[dim]winner: {winner}[/dim]")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 failures += 1
                 entry["error"] = str(exc)[:300]
                 console.print(f"[red]pair failed: {exc}[/red]")
@@ -1065,7 +1071,7 @@ def _available_model_ids() -> list[str]:
 
     try:
         return asyncio.run(_list())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         console.print(f"[red]Cannot list models from LM Studio: {exc}[/red]")
         return []
 
@@ -1203,7 +1209,7 @@ def _run_sandbox_one(
     min_speed: float = 1.0,
     max_output_tokens: int = 0,
     cad_engine: str = "",
-    definition_override: "SandboxTask | None" = None,
+    definition_override: SandboxTask | None = None,
 ) -> dict:
     """Execute one sandbox task for one model and return the result dict."""
     from dataclasses import replace as _replace
@@ -1280,8 +1286,8 @@ def _run_sandbox_one(
     if custom_prompt and task_id != "company_website" and not image_description:
         definition = _apply_custom_prompt(definition, custom_prompt)
 
-    from datetime import datetime
     import time
+    from datetime import datetime
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     model_slug = (model or "none").replace("/", "_").replace(":", "_").replace(" ", "_")
@@ -1388,8 +1394,8 @@ def _run_sandbox_one(
                     prompt = feedback + "\n\n" + definition.prompt
                 images = None
                 if getattr(definition, "image_path", ""):
-                    from pathlib import Path
                     import base64
+                    from pathlib import Path
                     img_path = Path(definition.image_path)
                     if img_path.exists():
                         mime = (
@@ -2149,7 +2155,7 @@ def sandbox_all(
                 max_output_tokens=_output_override(max_output_tokens),
                 cad_engine=cad_engine,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             failed += 1
             console.print(f"[red]{task_id} failed: {exc}[/red]")
             continue
@@ -2289,7 +2295,7 @@ def sandbox_matrix(
                             "workdir": payload.get("workdir"),
                         }
                     )
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     entry.update({"ok": False, "error": str(exc)[:300]})
                 with summary_path.open("a", encoding="utf-8") as handle:
                     handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -2486,9 +2492,8 @@ def research(
     thinking: bool = typer.Option(False, "--thinking/--no-thinking"),
 ):
     """Online deep research: the model calls real search/fetch tools and writes a report."""
-    from datetime import datetime
-
     import asyncio
+    from datetime import datetime
 
     from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
     from lm_optimizer.services.web_research import (
@@ -2620,7 +2625,7 @@ def community_import(
     try:
         payload = load_json_file(file)
         merged, warnings = import_records(payload, existing=COMMUNITY_BENCHMARKS)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         console.print(f"[red]Import failed: {e}[/red]")
         sys.exit(1)
     added = len(merged) - len(COMMUNITY_BENCHMARKS)
@@ -2637,6 +2642,7 @@ def community_export(
     """Export the shipped community benchmark database to JSON."""
     setup_logging()
     import json as _json
+
     from lm_optimizer.services.community_benchmarks import COMMUNITY_BENCHMARKS
     from lm_optimizer.services.community_import import export_records
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -2732,6 +2738,7 @@ def hash_all() -> dict[str, Any]:
     """Hash every model currently listed by LM Studio."""
     setup_logging()
     import asyncio as _asyncio
+
     from lm_optimizer.services.model_hash import hash_all_models
     client = _client()
     async def _list():
@@ -2767,10 +2774,11 @@ def catalogue_sync(
     """
     setup_logging()
     import json as _json
+
     from lm_optimizer.services.hf_catalog import sync_catalogue
     try:
         result = sync_catalogue(query=query, existing=_default_catalog(), limit=limit)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         console.print(f"[red]Discovery failed: {e}[/red]")
         sys.exit(1)
     for error in result.errors[:10]:
@@ -3076,6 +3084,7 @@ def verify_default(
     the model is unloaded again in every case.
     """
     import asyncio
+
     from lm_optimizer.api import routes
     from lm_optimizer.database.repositories import run_repo
     from lm_optimizer.services.lmstudio_default_verify import verify_defaults
@@ -3260,15 +3269,14 @@ def clean_tests(
             console.print(f"[yellow]Dry run: would delete {len(to_delete)} failed run(s)[/yellow]")
             for run_id in sorted(to_delete):
                 console.print(f"  - {run_id}")
+    elif not to_delete:
+        console.print("[green]No failed runs to clean[/green]")
     else:
-        if not to_delete:
-            console.print("[green]No failed runs to clean[/green]")
-        else:
-            deleted = 0
-            for run_id in to_delete:
-                if run_repo.delete(run_id):
-                    deleted += 1
-            console.print(f"[green]Removed {deleted} failed run(s)[/green]")
+        deleted = 0
+        for run_id in to_delete:
+            if run_repo.delete(run_id):
+                deleted += 1
+        console.print(f"[green]Removed {deleted} failed run(s)[/green]")
 
 @app.command("mtp")
 def mtp(

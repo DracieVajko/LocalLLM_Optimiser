@@ -25,13 +25,13 @@ from pathlib import Path
 
 from lm_optimizer.domain.models import LoadConfiguration
 from lm_optimizer.paths import resource_root
+from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
 from lm_optimizer.services.sandbox_history import (
     dedupe_written_rows,
     fingerprint,
     normalize_settings,
     record_run,
 )
-from lm_optimizer.services.model_gate import ModelGate, ModelGateTimeout
 from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, SandboxPolicy
 from lm_optimizer.services.sandbox_runner import (
     SandboxRunner,
@@ -250,8 +250,8 @@ async def _run_task(
         started = time.perf_counter()
         images = None
         if getattr(definition, "image_path", ""):
-            from pathlib import Path
             import base64
+            from pathlib import Path
             img_path = Path(definition.image_path)
             if img_path.exists():
                 mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
@@ -438,7 +438,7 @@ async def _run_model(
                                 flush=True,
                             )
                             continue
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         print(f"[task] eligibility check failed: {exc}", flush=True)
                 print(f"[task] {lease.model} :: {task_id}", flush=True)
                 row = await _run_task(
@@ -571,7 +571,7 @@ def _write_summary(rows: list[dict], root: Path) -> Path:
             from lm_optimizer.services.model_eligibility import has_vision
 
             vision_flag = "yes" if has_vision(model) else "no"
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         lines.append(
             f"| {model} | {toks} | {vision_flag} | "
@@ -659,8 +659,8 @@ async def run_bakeoff(
                 (Path("results") / "SCOREBOARD_AUTO.md").write_text(
                     sb_text, encoding="utf-8"
                 )
-                print(f"scoreboard: results/SCOREBOARD_AUTO.md")
-    except Exception as exc:  # noqa: BLE001 - a failed report never fails a sweep
+                print("scoreboard: results/SCOREBOARD_AUTO.md")
+    except Exception as exc:
         print(f"scoreboard refresh skipped: {exc}")
 
     return 0

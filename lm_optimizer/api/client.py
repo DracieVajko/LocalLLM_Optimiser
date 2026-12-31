@@ -16,13 +16,6 @@ from enum import Enum
 from typing import Any, ClassVar
 
 import httpx
-
-from lm_optimizer.services.host.lmstudio_errors import (
-    error_message as _error_message,
-    is_no_reasoning_error as _is_no_reasoning_error,
-    is_reasoning_error as _is_reasoning_error,
-    is_unrecognized_key_error as _is_unrecognized_key_error,
-)
 from pydantic import BaseModel, Field, model_validator
 from tenacity import (
     AsyncRetrying,
@@ -34,6 +27,18 @@ from tenacity import (
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.host.lmstudio_errors import (
+    error_message as _error_message,
+)
+from lm_optimizer.services.host.lmstudio_errors import (
+    is_no_reasoning_error as _is_no_reasoning_error,
+)
+from lm_optimizer.services.host.lmstudio_errors import (
+    is_reasoning_error as _is_reasoning_error,
+)
+from lm_optimizer.services.host.lmstudio_errors import (
+    is_unrecognized_key_error as _is_unrecognized_key_error,
+)
 
 logger = get_logger(__name__)
 

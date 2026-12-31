@@ -2,6 +2,7 @@
 
 from enum import Enum
 
+
 class OptimizationProfile(str, Enum):
     """Optimization profile types."""
 

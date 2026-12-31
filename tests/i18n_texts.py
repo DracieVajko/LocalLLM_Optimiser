@@ -95,8 +95,8 @@ def _readable(text: str) -> bool:
 
 def markup_texts(markup: str) -> set[str]:
     """Texts and spoken attributes of a piece of HTML; code samples are left out."""
-    markup = re.sub(r"<!--.*?-->", "", markup, flags=re.S)
-    markup = re.sub(r"<(script|style|code|pre)\b.*?</\1>", "<x>", markup, flags=re.S)
+    markup = re.sub(r"<!--.*?-->", "", markup, flags=re.DOTALL)
+    markup = re.sub(r"<(script|style|code|pre)\b.*?</\1>", "<x>", markup, flags=re.DOTALL)
     found = {_tidy(m) for m in re.findall(rf'\b{ATTRIBUTES}="([^"]*)"', markup)}
     found |= {_tidy(part) for part in re.split(r"<[^<>]*>", markup)}
     return {text for text in found if _readable(text)}
@@ -104,7 +104,7 @@ def markup_texts(markup: str) -> set[str]:
 
 def texts(page: str) -> set[str]:
     """Every text of the page a person can read (and a few that only look so)."""
-    scripts = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
+    scripts = re.findall(r"<script>(.*?)</script>", page, flags=re.DOTALL)
     result = markup_texts(page)
     pieces: list[tuple[str, str]] = []
     for script in scripts:

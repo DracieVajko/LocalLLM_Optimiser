@@ -15,9 +15,9 @@ from rich.table import Table
 from lm_optimizer.logging_config import setup_logging
 from lm_optimizer.services.model_security import (
     SEVERITY_ORDER,
-    static_security_scan,
-    scan_machine_indicators,
     probe_model,
+    scan_machine_indicators,
+    static_security_scan,
 )
 
 console = Console()
@@ -238,7 +238,7 @@ def probe(
     setup_logging()
     try:
         report = asyncio.run(_probe_async(model, backend, max_output_tokens, temperature, None))
-    except Exception as exc:  # noqa: BLE001 - CLI error surface
+    except Exception as exc:
         console.print(f"[red]Probe failed: {type(exc).__name__}: {exc}[/red]")
         raise typer.Exit(code=1) from None
     if json_output:
@@ -278,7 +278,7 @@ def check(
 
     try:
         probe_report = asyncio.run(_probe_async(model, backend, 64, 0.0, None))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         probe_report = {"status": "SKIPPED", "error": f"{type(exc).__name__}: {exc}"}
     if json_output:
         payload["probe"] = probe_report

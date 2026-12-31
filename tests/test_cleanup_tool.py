@@ -9,7 +9,6 @@ import pytest
 
 from tools import cleanup as cleanup_mod
 
-
 RUN_DB = "optimizer.db"
 
 

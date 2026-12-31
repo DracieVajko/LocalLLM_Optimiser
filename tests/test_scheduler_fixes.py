@@ -2,11 +2,12 @@
 from datetime import datetime
 from types import SimpleNamespace
 
+from fastapi.testclient import TestClient
+
 from lm_optimizer.api import schedule_routes
 from lm_optimizer.api.main import app
 from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer
 from lm_optimizer.services.scheduler_daemon import apply_post_action, poll_running, run_once
-from fastapi.testclient import TestClient
 
 
 def _job(**kw):

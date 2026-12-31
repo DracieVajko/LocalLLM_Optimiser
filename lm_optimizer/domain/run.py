@@ -5,13 +5,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
 
+from lm_optimizer import __version__
+
 from .benchmark import BenchmarkMetrics
 from .configuration import LoadConfiguration
 from .enums import ConfigurationStatus, OptimizationProfile, OptimizationStage, RunStatus
 from .hardware import HardwareInfo
 from .model import ModelIdentity
 from .quality import QualityScore
-from lm_optimizer import __version__
+
 
 @dataclass
 class ConfigurationResult:

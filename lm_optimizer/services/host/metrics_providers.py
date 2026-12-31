@@ -102,7 +102,7 @@ def _run(cmd: list[str], timeout: float = 8.0) -> str | None:
         if proc.returncode != 0:
             return None
         return proc.stdout
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -164,7 +164,7 @@ def _ram_metrics() -> MemoryMetrics:
             swap_free_gb=round(swap.free / 1024**3, 2),
             swap_total_gb=round(swap.total / 1024**3, 2),
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         return MemoryMetrics()
 
 
@@ -176,7 +176,7 @@ def _power_metrics() -> PowerMetrics:
         if battery is None:
             return PowerMetrics(on_ac=True) if platform.system() == "Windows" else PowerMetrics()
         return PowerMetrics(on_ac=bool(battery.power_plugged), battery_pct=float(battery.percent))
-    except Exception:  # noqa: BLE001
+    except Exception:
         return PowerMetrics()
 
 

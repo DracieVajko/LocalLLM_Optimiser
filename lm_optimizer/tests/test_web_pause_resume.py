@@ -1,7 +1,8 @@
 """Tests for Web UI Pause/Resume functionality."""
-import pytest
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
+
+import pytest
 from fastapi.testclient import TestClient
 
 from lm_optimizer.api.main import app

@@ -11,7 +11,9 @@ optional assistant endpoint — all within this repo, never leaking outside.
 """
 
 from __future__ import annotations
+
 from typing import TYPE_CHECKING, Any
+
 from lm_optimizer.services.best_effort import log_best_effort
 
 if TYPE_CHECKING:
@@ -130,10 +132,10 @@ class TestManager:
             }
         return self._kv_cache_config
 
-    def order_models(self, models: list["ModelInfo"]) -> list[str]:
+    def order_models(self, models: list[ModelInfo]) -> list[str]:
         """Ascending size; MoE before dense in same band; dense last."""
 
-        def sort_key(m: "ModelInfo") -> tuple:
+        def sort_key(m: ModelInfo) -> tuple:
             size = getattr(m, "size_bytes", 0) or 0
             is_moe = "moe" in (getattr(m, "architecture", "") or "").lower()
             return (size, 0 if is_moe else 1)
@@ -188,8 +190,8 @@ class TestManager:
         self, model_id: str = "nvidia-nemotron-3.5-bolt-74b-a9b-24gb", dry_run: bool = True
     ) -> dict:
         """Prepare quick default/test for new Nemotron Bolt models (no live load)."""
-        from lm_optimizer.services.lmstudio_defaults import resolve_defaults_path, apply_defaults
         from lm_optimizer.domain.models import LoadConfiguration
+        from lm_optimizer.services.lmstudio_defaults import apply_defaults, resolve_defaults_path
 
         result = {
             "model_id": model_id,
@@ -277,15 +279,14 @@ class TestManager:
             result["pending_reason"] = "gpu_or_cpu_busy"
             import datetime as dt
 
-            result["pending_timestamp_utc"] = dt.datetime.now(dt.timezone.utc).strftime(
+            result["pending_timestamp_utc"] = dt.datetime.now(dt.UTC).strftime(
                 "%Y%m%dT%H%M%SZ"
             )
             result["next_check_after_15min_calm"] = True
             if interactive:
                 result["interactive_paused"] = True
             return result
-        else:
-            result["pending"] = False
-            result["pending_reason"] = None
-            result["pending_timestamp_utc"] = None
+        result["pending"] = False
+        result["pending_reason"] = None
+        result["pending_timestamp_utc"] = None
         return result

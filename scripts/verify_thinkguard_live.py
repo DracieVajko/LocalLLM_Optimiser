@@ -43,7 +43,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lm_optimizer.services.host.unsloth import UnslothClient  # noqa: E402
+from lm_optimizer.services.host.unsloth import UnslothClient
 
 LONG_PROMPT = (
     "Count from 1 to 3000, one number per line. Do not stop, do not summarise, "

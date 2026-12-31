@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Awaitable, Callable
 
 import httpx
 
@@ -83,7 +83,7 @@ class Watchdog:
             self._task.cancel()
             try:
                 await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            except (asyncio.CancelledError, Exception):
                 pass
             self._task = None
 
@@ -91,7 +91,7 @@ class Watchdog:
         while self._running:
             try:
                 await self._check()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("watchdog check failed", error=str(exc)[:160])
             await asyncio.sleep(self.config.poll_interval_s)
 
@@ -148,7 +148,7 @@ class Watchdog:
                 r = await client.get(f"{self.base_url}/api/v1/models")
                 r.raise_for_status()
                 data = r.json()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return []
         out: list[str] = []
         for item in data.get("models", []):
@@ -174,5 +174,5 @@ class Watchdog:
                                 f"{self.base_url}/api/v1/models/unload",
                                 json={"instance_id": iid},
                             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("watchdog unload failed", model=model, error=str(exc)[:120])

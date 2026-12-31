@@ -2,8 +2,8 @@
 
 import json
 import sqlite3
-from contextlib import closing
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,8 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lm_optimizer.api.main import app
-from lm_optimizer.database.manager import DatabaseManager
 from lm_optimizer.config import config as cfg
+from lm_optimizer.database.manager import DatabaseManager
 
 
 @pytest.fixture

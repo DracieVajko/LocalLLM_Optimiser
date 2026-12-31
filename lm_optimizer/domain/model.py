@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+
 @dataclass
 class ModelIdentity:
     """Unique model identifier."""

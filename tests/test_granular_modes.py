@@ -163,8 +163,7 @@ def test_granular_quality_frontier_variants():
 # --- Suite semantics: reasoning-only battery ---
 
 def test_reasoning_only_suite_is_levels_only():
-    from lm_optimizer.benchmark.suite import BENCHMARK_SUITE
-    from lm_optimizer.benchmark.suite import create_benchmark_cases
+    from lm_optimizer.benchmark.suite import BENCHMARK_SUITE, create_benchmark_cases
 
     reasoning_names = [
         bp.name for bp in BENCHMARK_SUITE if bp.category == "reasoning"

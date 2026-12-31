@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from lm_optimizer.database.repositories import _safe_enum
-from lm_optimizer.domain.enums import OptimizationStage, RunStatus, SUCCESS_STATES
+from lm_optimizer.domain.enums import SUCCESS_STATES, OptimizationStage, RunStatus
 from lm_optimizer.services import sandbox_history
 
 

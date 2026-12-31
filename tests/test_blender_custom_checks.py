@@ -10,7 +10,6 @@ from lm_optimizer.services.sandbox_lab import (
     SandboxTaskKind,
 )
 
-
 _NAMES = (
     "blend_has_camera",
     "blend_has_light",

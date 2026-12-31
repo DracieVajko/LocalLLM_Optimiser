@@ -64,7 +64,7 @@ def _read_ollama_document(path: Path) -> tuple[dict, bool]:
     if not path.exists():
         return {"model": "", "config": {}}, False
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (json.JSONDecodeError, OSError) as e:
         raise DefaultsError(f"Unreadable Ollama defaults file: {path}") from e
@@ -204,7 +204,7 @@ def restore_ollama_defaults(
             raise DefaultsError(f"Unknown backup '{backup}'")
     # Validate backup JSON
     try:
-        with open(selected.path, "r", encoding="utf-8") as f:
+        with open(selected.path, encoding="utf-8") as f:
             backup_data = json.load(f)
     except (json.JSONDecodeError, OSError) as e:
         raise DefaultsError(f"Invalid backup: {selected.name}") from e

@@ -113,8 +113,8 @@ def test_restore_default_bad_backup_exits_1(monkeypatch, tmp_path):
 
 def test_verify_default_verified(monkeypatch, tmp_path):
     from lm_optimizer.api import routes
-    from lm_optimizer.database.repositories import run_repo
     from lm_optimizer.api.client import LoadConfig, LoadModelResponse, UnloadModelResponse
+    from lm_optimizer.database.repositories import run_repo
     home = _home(tmp_path)
     monkeypatch.setattr(run_repo, "get", lambda _run_id: _run())
     monkeypatch.setenv("LM_OPTIMIZER_LMSTUDIO_HOME", str(home))

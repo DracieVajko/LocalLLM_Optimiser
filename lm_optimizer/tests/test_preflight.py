@@ -120,8 +120,9 @@ def test_auto_dry_run_summary_no_connect(monkeypatch):
 
 
 def test_preflight_auto_pure_no_server_call():
-    from lm_optimizer.cli.main import _preflight_auto
     from pathlib import Path
+
+    from lm_optimizer.cli.main import _preflight_auto
 
     effective, explicit = _preflight_auto(
         ["m1"], "balanced", "balanced", 0.97, 2,

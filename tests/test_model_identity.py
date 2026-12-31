@@ -14,7 +14,6 @@ import pytest
 
 from lm_optimizer.services.host.lm_studio import LMStudioClient
 
-
 API_MODELS = {
     "models": [
         {

@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+
 from lm_optimizer.services.best_effort import log_best_effort
 
 
@@ -56,7 +57,7 @@ class PromptBuilder:
             from lm_optimizer.services.host.hardware import hardware_detector
 
             info = hardware_detector.detect()
-        except Exception:  # noqa: BLE001 - the judge works without hardware
+        except Exception:
             return "unknown hardware"
         parts: list[str] = []
         if getattr(info, "gpus", None):

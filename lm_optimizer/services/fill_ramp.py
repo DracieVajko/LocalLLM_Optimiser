@@ -10,7 +10,7 @@ This module is pure (no I/O) so it can be unit tested offline.
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 
 def fill_ramp_ratios(step: float = 0.1, max_ratio: float = 1.0) -> list[float]:

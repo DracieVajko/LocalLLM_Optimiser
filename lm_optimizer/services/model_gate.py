@@ -17,13 +17,15 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 import httpx
 
-from lm_optimizer.config import ModelGateConfig, config as default_config
+from lm_optimizer.config import ModelGateConfig
+from lm_optimizer.config import config as default_config
 from lm_optimizer.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -222,7 +224,7 @@ async def probe_backends(
                         if isinstance(inst, dict) and inst.get("model")
                     ]
                     probes.append(BackendProbe(backend, url, True, loaded))
-                except Exception as exc:  # noqa: BLE001 - probe must never crash
+                except Exception as exc:
                     probes.append(
                         BackendProbe(
                             backend, url, False,
@@ -242,7 +244,7 @@ async def probe_backends(
                     loaded = _parse_llamacpp(payload)
                 probes.append(BackendProbe(backend, url, True, loaded))
                 continue
-            except Exception as exc:  # noqa: BLE001 - probe must never crash
+            except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"[:160]
 
             if kind == "llamacpp":
@@ -259,7 +261,7 @@ async def probe_backends(
                             )
                         )
                         continue
-                except Exception:  # noqa: BLE001 - health is best effort
+                except Exception:
                     pass
             probes.append(BackendProbe(backend, url, False, error=error))
     finally:
@@ -344,7 +346,7 @@ class ModelGate:
     async def _try_load(self, model_id: str, load_config: Any) -> Any:
         try:
             return await self.client.load_model(model_id, load_config)
-        except Exception as exc:  # noqa: BLE001 - surface as a gate error
+        except Exception as exc:
             raise ModelGateTimeout(
                 f"load failed for {model_id!r}: {type(exc).__name__}: {exc}"
             ) from exc
@@ -377,7 +379,7 @@ class ModelGate:
             if callable(unload):
                 try:
                     await unload(model_id)
-                except Exception as exc:  # noqa: BLE001 - best effort
+                except Exception as exc:
                     logger.warning(
                         "model gate: pre-reload unload failed",
                         model=model_id,
@@ -400,7 +402,7 @@ class ModelGate:
                 if callable(unload):
                     try:
                         await unload(model_id)
-                    except Exception as exc:  # noqa: BLE001 - best effort
+                    except Exception as exc:
                         logger.warning(
                             "model gate: post-mismatch unload failed",
                             model=model_id,
@@ -525,7 +527,7 @@ class ModelGate:
                 ok = await self.client.ensure_unloaded(lease.model)
             else:
                 ok = await self.client.unload(lease.model)
-        except Exception as exc:  # noqa: BLE001 - release must not mask the job
+        except Exception as exc:
             logger.warning(
                 "model gate: release failed", model=lease.model, error=str(exc)
             )

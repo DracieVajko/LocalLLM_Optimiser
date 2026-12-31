@@ -1,9 +1,9 @@
 """Tests for the ollama endpoint control probe (mocked transport)."""
 
+import json as _json
+
 import httpx
 import pytest
-
-import json as _json
 
 from lm_optimizer.backends.ollama.client import OllamaClient
 from lm_optimizer.backends.ollama.probe import probe_model

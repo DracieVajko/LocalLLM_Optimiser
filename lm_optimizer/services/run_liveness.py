@@ -32,5 +32,5 @@ def is_stale_run(run_id: str, status_value: str) -> bool:
         if not path.exists():
             return True
         return (time.time() - path.stat().st_mtime) > STALE_AFTER_SECONDS
-    except Exception:  # noqa: BLE001 - unknown liveness is not "stale"
+    except Exception:
         return False

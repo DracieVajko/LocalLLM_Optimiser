@@ -151,7 +151,7 @@ def test_cli_run_lock_refuses_second_job():
 
 def test_web_optimize_refuses_with_holder_409():
     """POST /optimize while locked: 409 carrying holder pid/purpose."""
-    import lm_optimizer.api.routes as routes
+    from lm_optimizer.api import routes
     from lm_optimizer.api.main import app
 
     assert routes.registry.optimizer is None
@@ -172,7 +172,7 @@ async def test_web_run_task_releases_lock():
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
 
-    import lm_optimizer.api.routes as routes
+    from lm_optimizer.api import routes
 
     run = SimpleNamespace(
         id="run-1",

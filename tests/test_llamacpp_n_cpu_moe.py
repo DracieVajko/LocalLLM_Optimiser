@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from lm_optimizer.domain.configuration import LoadConfiguration, LMStudioCapabilities
-from lm_optimizer.domain.model import ModelIdentity
-from lm_optimizer.domain.hardware import HardwareInfo, GPUInfo
 from lm_optimizer.backends.llamacpp.config import moe_n_cpu_moe_recommendation
+from lm_optimizer.domain.configuration import LMStudioCapabilities, LoadConfiguration
+from lm_optimizer.domain.hardware import GPUInfo, HardwareInfo
+from lm_optimizer.domain.model import ModelIdentity
 
 
 def test_moe_recommendation_fits_in_vram():

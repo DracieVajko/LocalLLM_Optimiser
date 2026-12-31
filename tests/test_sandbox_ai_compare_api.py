@@ -3,11 +3,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from lm_optimizer.api.main import app
-import lm_optimizer.api.routes as routes
 import lm_optimizer.services.sandbox_ai_compare as compare
 import lm_optimizer.services.sandbox_ai_judge as judge_module
 import lm_optimizer.services.sandbox_history as history
+from lm_optimizer.api import routes
+from lm_optimizer.api.main import app
 
 
 class _FakeJudge:

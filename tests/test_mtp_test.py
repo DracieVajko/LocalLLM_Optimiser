@@ -2,7 +2,6 @@
 from pathlib import Path
 
 
-
 def test_mtp_test_help():
     """The script exists and is importable as a module."""
     import importlib.util

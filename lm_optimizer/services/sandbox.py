@@ -123,7 +123,7 @@ async def _run_side(
 
             try:
                 response = await asyncio.wait_for(_gen(), timeout=timeout_s)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 side.error = f"generation timed out after {timeout_s:.0f}s"
                 return side
             choices = (response.get("choices") or [{}])[0]

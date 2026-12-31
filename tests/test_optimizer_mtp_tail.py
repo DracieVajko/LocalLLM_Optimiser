@@ -1,8 +1,8 @@
 """Post-winner MTP A/B tail: additive, never changes the run outcome."""
 import asyncio
+from unittest.mock import MagicMock
 
 import pytest
-from unittest.mock import MagicMock
 
 from lm_optimizer.domain.configuration import LoadConfiguration
 from lm_optimizer.domain.enums import ConfigurationStatus

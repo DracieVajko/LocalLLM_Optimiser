@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 
-
 from lm_optimizer.api.client import LoadConfig, LoadModelResponse, UnloadModelResponse
 from lm_optimizer.domain.models import LoadConfiguration
 from lm_optimizer.services.lmstudio_default_verify import verify_defaults

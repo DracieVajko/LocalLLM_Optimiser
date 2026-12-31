@@ -7,7 +7,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -68,14 +68,14 @@ def _new_job(kind, models, delay, at, daily, weekly, days, force, action, params
 def add(
     kind: str = typer.Option(..., "--kind"),
     models: list[str] = typer.Option(..., "--models"),
-    delay: Optional[str] = typer.Option(None, "--delay"),
-    at: Optional[str] = typer.Option(None, "--at"),
-    daily: Optional[str] = typer.Option(None, "--daily"),
-    weekly: Optional[str] = typer.Option(None, "--weekly"),
+    delay: str | None = typer.Option(None, "--delay"),
+    at: str | None = typer.Option(None, "--at"),
+    daily: str | None = typer.Option(None, "--daily"),
+    weekly: str | None = typer.Option(None, "--weekly"),
     days: str = typer.Option("", "--days", help="mon,tue,... for weekly"),
     force_during_quiet: bool = typer.Option(False, "--force-during-quiet"),
     action: str = typer.Option("continue", "--post-action"),
-    param: Optional[list[str]] = typer.Option(None, "--param", help="key=value"),
+    param: list[str] | None = typer.Option(None, "--param", help="key=value"),
 ):
     """Add a scheduled job."""
     jobs = load_jobs(JOBS_PATH)

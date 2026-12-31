@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from lm_optimizer.services.recall_probe import (
-    FILLER_PARAGRAPHS,
     DISTRACTORS,
+    FILLER_PARAGRAPHS,
     NEEDLE,
     NEEDLE_KEY,
+    RecallProbeSpec,
     build_recall_prompt,
+    estimate_cost_s,
     grade_answer,
     normalise_answer,
-    estimate_cost_s,
-    RecallProbeSpec,
 )
 
 

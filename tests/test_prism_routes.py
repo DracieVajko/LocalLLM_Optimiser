@@ -1,7 +1,7 @@
 """Prism API routes: real request shapes, honest errors and saved outputs."""
 
-from fastapi.testclient import TestClient
 import httpx
+from fastapi.testclient import TestClient
 
 from lm_optimizer.api import prism_routes
 from lm_optimizer.api.main import app

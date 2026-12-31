@@ -271,10 +271,13 @@ class TestExperimentalDetail:
         assert run.is_experimental is True
 
     def test_legacy_run_without_detail_loads(self):
-        from lm_optimizer.services.reporting import _experimental_detail_rows
         from lm_optimizer.domain.models import (
-            HardwareInfo, ModelIdentity, OptimizationProfile, OptimizationRun,
+            HardwareInfo,
+            ModelIdentity,
+            OptimizationProfile,
+            OptimizationRun,
         )
+        from lm_optimizer.services.reporting import _experimental_detail_rows
 
         run = OptimizationRun(
             model=ModelIdentity(id="m", name="m"),

@@ -7,7 +7,7 @@ Default is dry run; pass --confirm to delete.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from typer.testing import CliRunner
@@ -30,7 +30,7 @@ def _make_run(model_id: str, status: str = "failed", run_id: str | None = None) 
     )
     run.id = run_id or str(uuid4())
     run.status = ConfigurationStatus(status)
-    run.created_at = datetime.now(timezone.utc)
+    run.created_at = datetime.now(UTC)
     return run
 
 

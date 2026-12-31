@@ -2,17 +2,19 @@
 
 import hmac
 import os
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlsplit
-from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+
+from lm_optimizer import __version__
 from lm_optimizer.api.routes import router as api_router
 from lm_optimizer.api.state import registry
 from lm_optimizer.api.websocket import ws_router
-from lm_optimizer import __version__
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger, setup_logging
 from lm_optimizer.paths import package_dir
@@ -273,7 +275,9 @@ async def experiments_page(request: Request) -> dict[str, Any]:
 async def config_json_page(request: Request, run_id: str, config_id: str) -> dict[str, Any]:
     """Clean pretty-printed JSON of one tested configuration."""
     import json as _json
+
     from fastapi import HTTPException as _HE
+
     from lm_optimizer.api.routes import (
         _present_config_detail,
         config_repo,
@@ -309,6 +313,7 @@ async def sandbox_page(request: Request) -> dict[str, Any]:
 async def sandbox_file(job_id: str, side: str) -> dict[str, Any]:
     """Serve a duel-generated index.html. Fixed name + A/B only: no traversal."""
     import re
+
     from fastapi.responses import Response
 
     if side not in ("A", "B"):

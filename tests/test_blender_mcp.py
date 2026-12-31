@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import ast
+import asyncio
 import json
 import re
 import socket
@@ -12,15 +12,15 @@ from pathlib import Path
 
 import pytest
 
-from lm_optimizer.services.blender_mcp_client import (
-    BlenderMCPClient,
-    MCPProbe,
-    MCPReply,
-)
 from lm_optimizer.services.blender_mcp_agent import (
     mass_deletion_reason,
     parse_action,
     run_mcp_session,
+)
+from lm_optimizer.services.blender_mcp_client import (
+    BlenderMCPClient,
+    MCPProbe,
+    MCPReply,
 )
 
 

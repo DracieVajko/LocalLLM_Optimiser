@@ -1,18 +1,21 @@
 """`host-watch` - inspect and clear foreign model loads on a local backend."""
 from __future__ import annotations
+
 import asyncio
 from pathlib import Path
-from typing import Optional
+
 import typer
 from rich.console import Console
+
 from lm_optimizer.logging_config import get_logger, setup_logging
+from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.host.foreign_watchdog import (
     BACKEND_LMSTUDIO,
     BACKEND_OLLAMA,
     ForeignModelWatchdog,
     build_watchdog,
 )
-from lm_optimizer.services.best_effort import log_best_effort
+
 logger = get_logger(__name__)
 console = Console()
 def _echo_probe_candidates(models) -> list:
@@ -30,10 +33,10 @@ def host_watch(
     backend: str = typer.Option(
         "lm-studio", "--backend", "-b", help="Backend to inspect: lm-studio or ollama"
     ),
-    expect: Optional[str] = typer.Option(
+    expect: str | None = typer.Option(
         None, "--expect", help="Model expected to be loaded (protected from unload)"
     ),
-    protect: Optional[str] = typer.Option(
+    protect: str | None = typer.Option(
         None, "--protect", help="Comma-separated extra models to protect, never unloaded"
     ),
     unload_foreign: bool = typer.Option(
@@ -48,7 +51,7 @@ def host_watch(
     fail_on_foreign: bool = typer.Option(
         False, "--fail-on-foreign", help="Exit nonzero when a foreign model is found"
     ),
-    json_out: Optional[Path] = typer.Option(
+    json_out: Path | None = typer.Option(
         None, "--json", help="Write findings to this JSON file"
     ),
 ):

@@ -65,7 +65,9 @@ class TestReconcile:
 
     def test_quality_failed_restored_as_completed(self):
         from lm_optimizer.domain.models import (
-            ConfigurationResult, ConfigurationStatus, LoadConfiguration,
+            ConfigurationResult,
+            ConfigurationStatus,
+            LoadConfiguration,
         )
         from lm_optimizer.services.orchestration import optimizer as _opt
 
@@ -145,8 +147,12 @@ class TestResumeMenuListing:
         from datetime import datetime
 
         from lm_optimizer.domain.models import (
-            HardwareInfo, ModelIdentity, OptimizationProfile, OptimizationRun,
-            OptimizationStage, RunStatus,
+            HardwareInfo,
+            ModelIdentity,
+            OptimizationProfile,
+            OptimizationRun,
+            OptimizationStage,
+            RunStatus,
         )
 
         run = OptimizationRun(
@@ -232,7 +238,9 @@ class TestResumeLoopSkipsCompleted:
         from unittest.mock import AsyncMock, MagicMock
 
         from lm_optimizer.domain.models import (
-            ConfigurationResult, ConfigurationStatus, LoadConfiguration,
+            ConfigurationResult,
+            ConfigurationStatus,
+            LoadConfiguration,
         )
         from lm_optimizer.services.orchestration import optimizer as _opt
 
@@ -283,6 +291,8 @@ class TestPhaseTransitionCrashRecovery:
 
     def _make_quality_candidate(self, config_id: str, speed: float) -> ConfigurationResult:
         """Create a quality-passed candidate at quality_context."""
+        from uuid import UUID
+
         from lm_optimizer.domain.models import (
             BenchmarkMetrics,
             ConfigurationResult,
@@ -290,7 +300,6 @@ class TestPhaseTransitionCrashRecovery:
             LoadConfiguration,
             QualityScore,
         )
-        from uuid import UUID
 
         cfg = LoadConfiguration(
             context_length=32768,
@@ -349,13 +358,14 @@ class TestPhaseTransitionCrashRecovery:
 
     def _make_speed_finalist(self, config_id: str, speed: float) -> ConfigurationResult:
         """Create a speed-phase finalist at speed_context."""
+        from uuid import UUID
+
         from lm_optimizer.domain.models import (
             BenchmarkMetrics,
             ConfigurationResult,
             ConfigurationStatus,
             LoadConfiguration,
         )
-        from uuid import UUID
 
         cfg = LoadConfiguration(
             context_length=4096,
@@ -402,6 +412,7 @@ class TestPhaseTransitionCrashRecovery:
             * NOT re-run quality candidate
         """
         from unittest.mock import AsyncMock, MagicMock
+        from uuid import uuid4
 
         from lm_optimizer.domain.models import (
             ConfigurationStatus,
@@ -414,7 +425,6 @@ class TestPhaseTransitionCrashRecovery:
         )
         from lm_optimizer.services.orchestration import optimizer as _opt
         from lm_optimizer.storage import run_checkpoint as _rc
-        from uuid import uuid4
 
         # --- Build test fixtures ---
 
@@ -543,7 +553,7 @@ class TestPhaseTransitionCrashRecovery:
 
         async def mock_test_config(cfg, ctx, **kw):
             test_calls.append((cfg, ctx))
-            return None  # We won't actually run anything
+            # We won't actually run anything
 
         opt._test_config = mock_test_config
 
@@ -599,18 +609,19 @@ class TestPhaseTransitionCrashRecovery:
         This can happen if checkpoint write succeeds but DB save fails.
         Should adopt checkpoint phase but keep DB completed work.
         """
+        from uuid import uuid4
+
         from lm_optimizer.domain.models import (
+            GPUInfo,
             HardwareInfo,
             ModelIdentity,
             OptimizationProfile,
             OptimizationRun,
             OptimizationStage,
             RunStatus,
-            GPUInfo,
         )
         from lm_optimizer.services.orchestration import optimizer as _opt
         from lm_optimizer.services.search_space import SearchSpace
-        from uuid import uuid4
 
         model = ModelIdentity(id="test-model", name="test-model", context_limit=32768)
         hw = HardwareInfo(
@@ -642,17 +653,18 @@ class TestPhaseTransitionCrashRecovery:
 
     def test_idempotent_reconcile(self, tmp_path, monkeypatch):
         """Running reconcile twice should be idempotent."""
+        from uuid import uuid4
+
         from lm_optimizer.domain.models import (
+            GPUInfo,
             HardwareInfo,
             ModelIdentity,
             OptimizationProfile,
             OptimizationRun,
             OptimizationStage,
-            GPUInfo,
         )
         from lm_optimizer.services.orchestration import optimizer as _opt
         from lm_optimizer.services.search_space import SearchSpace
-        from uuid import uuid4
 
         model = ModelIdentity(id="m", name="m", context_limit=32768)
         hw = HardwareInfo(
@@ -688,6 +700,7 @@ class TestPhaseTransitionCrashRecovery:
         all have checkpoint(:start) before run_repo.save().
         """
         import inspect
+
         from lm_optimizer.services.orchestration import optimizer as _opt
 
         for method_name in ["_phase_speed", "_phase_quality", "_run_recovery",

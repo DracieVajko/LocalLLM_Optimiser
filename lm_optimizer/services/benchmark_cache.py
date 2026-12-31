@@ -12,7 +12,7 @@ import hashlib
 import json
 import os
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -102,12 +102,12 @@ def get_cached(model_id: str, case: Any, context_length: int, reasoning: str | N
         # Check TTL
         created_at = data.get("_created_at")
         if created_at:
-            from datetime import datetime, timezone
+            from datetime import datetime
             try:
                 created = datetime.fromisoformat(created_at)
                 if created.tzinfo is None:
-                    created = created.replace(tzinfo=timezone.utc)
-                age_days = (datetime.now(timezone.utc) - created).days
+                    created = created.replace(tzinfo=UTC)
+                age_days = (datetime.now(UTC) - created).days
                 if age_days > _CACHE_TTL_DAYS:
                     logger.debug("Benchmark cache expired", age_days=age_days, path=str(path))
                     return None
@@ -125,7 +125,7 @@ def store_cached(model_id: str, case: Any, context_length: int, reasoning: str |
         root.mkdir(parents=True, exist_ok=True)
         path = root / f"{_key(model_id, case, context_length, reasoning, config)}.json"
         data = asdict(metrics)
-        data["_created_at"] = datetime.now(timezone.utc).isoformat()
+        data["_created_at"] = datetime.now(UTC).isoformat()
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     except Exception as e:
         logger.debug("Benchmark cache write failed", error=str(e)[:120])

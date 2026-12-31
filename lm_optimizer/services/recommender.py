@@ -484,7 +484,7 @@ class ModelRecommender:
                 )
 
                 self.community = list(COMMUNITY_BENCHMARKS)
-            except Exception:  # noqa: BLE001 - the database is optional
+            except Exception:
                 self.community = []
         else:
             self.community = list(community)

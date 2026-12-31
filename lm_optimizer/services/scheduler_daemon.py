@@ -1,8 +1,9 @@
 """Scheduler daemon loop, driven by injected callbacks."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 from lm_optimizer.services.scheduler import (
     is_due,
@@ -56,7 +57,7 @@ def run_once(
                 job.pop("last_error", None)
                 continue
             ok, message = runner(command) if runner else (False, "no runner")
-        except Exception as exc:  # noqa: BLE001 - one bad job must not kill the loop
+        except Exception as exc:
             job["status"] = "failed"
             job["last_error"] = str(exc)
             continue

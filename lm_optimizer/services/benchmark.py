@@ -17,8 +17,8 @@ from lm_optimizer.domain.models import (
     LoadConfiguration,
 )
 from lm_optimizer.logging_config import get_logger
-from lm_optimizer.services.host.lm_studio import LMStudioClient
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.host.lm_studio import LMStudioClient
 
 logger = get_logger(__name__)
 
@@ -415,7 +415,7 @@ class BenchmarkService:
                         "stack a second instance",
                     )
                 self.last_unverified_unload = None
-            except Exception as e:  # noqa: BLE001 - a failed precheck must not crash the run
+            except Exception as e:
                 logger.warning("Pre-load unload check failed", model=model_id, error=str(e)[:160])
         else:
             # The backend owns loading (Unsloth): the resident model is reused
@@ -466,7 +466,7 @@ class BenchmarkService:
             return None
         try:
             served = await get_ctx()
-        except Exception as exc:  # noqa: BLE001 - informational, never fatal
+        except Exception as exc:
             logger.warning("Served context probe failed", error=str(exc)[:160])
             return None
         return int(served) if served else None
@@ -619,8 +619,8 @@ class BenchmarkService:
                     )
 
     def create_cases_for_context(
-        self, 
-        context_length: int, 
+        self,
+        context_length: int,
         style: str | None = None,
     ) -> list[BenchmarkCase]:
         """Create benchmark cases adapted for the given context length and style."""
@@ -633,12 +633,12 @@ class BenchmarkService:
         except (TypeError, ValueError):
             scale = 1.0
         scale = min(4.0, max(0.25, scale))
-        
+
         # Determine context length for speed_only mode
         effective_context = self.speed_context if self.speed_only and self.speed_context else context_length
-        
+
         cases = create_benchmark_cases(
-            effective_context, 
+            effective_context,
             include_categories=self.include_categories,
             reasoning_sweep=self.reasoning_sweep
         )
@@ -877,7 +877,7 @@ class BenchmarkService:
                         self.security_report = await run_canary_probes(
                             self.client, model_id
                         )
-                    except Exception as exc:  # noqa: BLE001 - guard must not crash the run
+                    except Exception as exc:
                         self.security_report = {
                             "status": "SKIPPED",
                             "alerts": [],
@@ -917,7 +917,7 @@ class BenchmarkService:
             generation["phase_timings_ms"]["total"] = sum(generation["phase_timings_ms"].values())
             # Run recall probe if context is large enough
             try:
-                from lm_optimizer.services.recall_probe import run_recall_probe, RecallProbeSpec
+                from lm_optimizer.services.recall_probe import RecallProbeSpec, run_recall_probe
                 if effective_context >= 4096:
                     spec = RecallProbeSpec(target_tokens=min(int(0.5 * effective_context), 8192))
                     recall_result = await run_recall_probe(self.client, model_id, effective_context, spec)

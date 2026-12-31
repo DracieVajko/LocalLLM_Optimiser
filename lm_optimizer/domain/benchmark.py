@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+
 @dataclass
 class BenchmarkCase:
     """A single benchmark test case."""

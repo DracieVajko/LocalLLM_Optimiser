@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from lm_optimizer.domain.configuration import LoadConfiguration, LMStudioCapabilities
 from lm_optimizer.backends.llamacpp.config import from_load_config, kv_quant_to_cache_type
+from lm_optimizer.domain.configuration import LMStudioCapabilities, LoadConfiguration
 
 
 def test_kv_quant_f16_default():

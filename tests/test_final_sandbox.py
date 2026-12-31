@@ -26,7 +26,6 @@ from lm_optimizer.services.sandbox_lab import (
     validate_custom_prompt,
 )
 
-
 # --- custom prompt schema ---------------------------------------------------
 
 def test_valid_custom_prompt_normalises_limits():

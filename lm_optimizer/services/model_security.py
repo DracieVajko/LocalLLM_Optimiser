@@ -1193,7 +1193,7 @@ async def run_canary_probes(
             else:
                 response = await client.chat_completion(**kwargs)
             outputs.append(_response_text(response))
-        except Exception as exc:  # noqa: BLE001 - one probe failure must not kill the check
+        except Exception as exc:
             errors.append(
                 {
                     "prompt_index": index,

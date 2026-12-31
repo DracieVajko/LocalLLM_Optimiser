@@ -11,13 +11,13 @@ import asyncio
 from unittest.mock import MagicMock
 
 from lm_optimizer.domain.models import (
-    LoadConfiguration,
     LMStudioCapabilities,
+    LoadConfiguration,
     ModelIdentity,
 )
 from lm_optimizer.services.orchestration.optimizer import (
-    AdaptiveOptimizer,
     VALID_CONTEXT_STRATEGIES,
+    AdaptiveOptimizer,
 )
 
 
@@ -38,12 +38,12 @@ def _build(opt, base, strategy):
 
 
 def test_strategy_names_are_the_documented_ones():
-    assert VALID_CONTEXT_STRATEGIES == {
+    assert {
         "winner",
         "gpu_resident",
         "model_first_kv_cpu",
         "system_spillover",
-    }
+    } == VALID_CONTEXT_STRATEGIES
 
 
 def test_winner_strategy_is_unchanged():

@@ -18,10 +18,11 @@ Pure helpers are offline-testable; only `fetch_sources` touches the network.
 from __future__ import annotations
 
 import re
-from lm_optimizer.services.best_effort import log_best_effort
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
+
+from lm_optimizer.services.best_effort import log_best_effort
 
 
 @dataclass
@@ -85,7 +86,7 @@ def html_to_text(html: str) -> tuple[str, str]:
     try:
         parser.feed(html or "")
         parser.close()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log_best_effort("HTML title parsing", exc)
     return parser.title.strip(), re.sub(r"\s+", " ", parser.text).strip()
 
@@ -105,7 +106,7 @@ async def fetch_sources(urls: list[str], timeout_s: float = 20.0) -> list[Source
                 response.raise_for_status()
                 title, text = html_to_text(response.text)
                 out.append(Source(url=url, title=title, text=text))
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 out.append(Source(url=url, error=f"{type(e).__name__}: {e}"[:160]))
     return out
 

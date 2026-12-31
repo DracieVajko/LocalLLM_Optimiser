@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import json
 
-from lm_optimizer.services import sandbox_history as sh
 from lm_optimizer.scoring.version import SCORING_VERSION
+from lm_optimizer.services import sandbox_history as sh
 
 
 def _result(score=1.0, status="measured", first_pass=None):

@@ -111,7 +111,7 @@ def test_web_sandbox_job_uses_the_resolved_sandbox_context(
     web_job, tmp_path, monkeypatch
 ):
     from lm_optimizer.domain.models import LoadConfiguration
-    import lm_optimizer.services.sandbox_context as sandbox_context
+    from lm_optimizer.services import sandbox_context
 
     monkeypatch.setattr(
         sandbox_context,

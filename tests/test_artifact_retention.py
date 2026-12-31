@@ -1,7 +1,6 @@
 """Artifact retention tests (spec §13.5)."""
 import time
 
-
 from lm_optimizer.services.sandbox_lab import SandboxPolicy
 from lm_optimizer.services.sandbox_runner import apply_retention
 

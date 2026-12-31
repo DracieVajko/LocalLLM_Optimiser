@@ -32,6 +32,7 @@ import random
 import re
 import shlex
 from dataclasses import dataclass, field, replace
+from datetime import UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -134,7 +135,7 @@ class SandboxCheck:
 MAX_OUTPUT_TOKENS_OVERRIDE = 65536
 
 
-def effective_max_output_tokens(task: "SandboxTask", override: int | None = None) -> int:
+def effective_max_output_tokens(task: SandboxTask, override: int | None = None) -> int:
     """Return the task's output cap, raised by an explicit user override.
 
     ``override`` of 0/None keeps the task's own budget. A positive value is
@@ -161,7 +162,7 @@ def sampling_temperature(task_id: str) -> float:
     return 0.7 if task_id in CREATIVE_TASKS else 0.0
 
 
-def with_output_cap(task: "SandboxTask", override: int | None = None) -> "SandboxTask":
+def with_output_cap(task: SandboxTask, override: int | None = None) -> SandboxTask:
     """Return the task with its effective output budget applied."""
     cap = effective_max_output_tokens(task, override)
     if cap == task.max_output_tokens:
@@ -298,7 +299,7 @@ Rules:
 """
 
 
-def mcp_task(task: "SandboxTask") -> "SandboxTask":
+def mcp_task(task: SandboxTask) -> SandboxTask:
     """Return a Blender task prepared for the live BlenderMCP session.
 
     Blender has exactly one backend: the MCP tool loop. The protocol is
@@ -315,7 +316,7 @@ def mcp_task(task: "SandboxTask") -> "SandboxTask":
     )
 
 
-def cad_variant(task: "SandboxTask", engine: str = "") -> "SandboxTask":
+def cad_variant(task: SandboxTask, engine: str = "") -> SandboxTask:
     """Return the CAD task configured for the requested engine.
 
     ``build123d`` is the default, matching the working LensWright CAD route:
@@ -349,7 +350,7 @@ def cad_variant(task: "SandboxTask", engine: str = "") -> "SandboxTask":
     )
 
 
-def no_reasoning_check() -> "SandboxCheck":
+def no_reasoning_check() -> SandboxCheck:
     """Reject planning/reasoning prose at the start of a final artifact."""
     return SandboxCheck(
         "no_reasoning_leak",
@@ -381,7 +382,7 @@ def resolve_sandbox_context(
     return max(floor, int(best_context or 0))
 
 
-def compute_sandbox_timeout(task: "SandboxTask", min_speed: float = 1.0) -> float:
+def compute_sandbox_timeout(task: SandboxTask, min_speed: float = 1.0) -> float:
     """Timeout for one sandbox task.
 
     A positive *min_speed* (tok/s) gives the task enough time to emit
@@ -2277,8 +2278,7 @@ def _normalize_executable(name: str) -> str:
     ``pip``/``pip3`` and ``node``/``nodejs``.
     """
     value = str(name or "").strip().lower()
-    if value.endswith(".exe"):
-        value = value[: -len(".exe")]
+    value = value.removesuffix(".exe")
     for base in ("python", "pip", "pypy"):
         if value == base:
             return base
@@ -2722,7 +2722,7 @@ def evaluate_attempt(
                 # Europe/Bratislava is CET (+1) on 2026-11-10, so 10:00 local
                 # is 09:00 UTC. A naive datetime is read as local time.
                 cet = timezone(timedelta(hours=1))
-                expected = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
+                expected = datetime(2026, 11, 10, 9, 0, tzinfo=UTC)
                 start = parse(data.get("start"), cet)
                 end = parse(data.get("end"), cet)
                 attendees = {
@@ -2740,7 +2740,7 @@ def evaluate_attempt(
                     problems.append("location must be Meet")
                 ok = not problems
                 detail = "; ".join(problems) or "correct instant, duration, attendees and location"
-            except Exception as exc:  # noqa: BLE001 - a bad artifact is a failed check
+            except Exception as exc:
                 ok = False
                 detail = f"cannot parse calendar JSON: {exc}"[:200]
         elif check.name == "stl_geometry":
@@ -2824,9 +2824,9 @@ def evaluate_attempt(
                         detail += f" | quality {quality}/100"
                         if notes:
                             detail += " (" + "; ".join(notes)[:220] + ")"
-                    except Exception:  # noqa: BLE001 - the score is informational
+                    except Exception:
                         pass
-                except Exception as exc:  # noqa: BLE001 - a bad mesh is a failed check
+                except Exception as exc:
                     ok, detail = False, f"cannot measure STL: {exc}"[:200]
                 finally:
                     try:
@@ -2890,7 +2890,7 @@ def evaluate_attempt(
                     detail = f"bore radii [{radii}]" + (
                         "; " + "; ".join(problems) if problems else ""
                     )
-                except Exception as exc:  # noqa: BLE001 - a bad mesh is a failed check
+                except Exception as exc:
                     ok, detail = False, f"cannot measure STL: {exc}"[:200]
                 finally:
                     try:
@@ -3067,9 +3067,7 @@ class SandboxResult:
             )
         )
         thinking_chars = (
-            self.thinking_chars
-            if self.thinking_chars
-            else sum(a.thinking_chars or 0 for a in self.attempts)
+            self.thinking_chars or sum(a.thinking_chars or 0 for a in self.attempts)
         )
         return {
             "task_id": self.task_id,

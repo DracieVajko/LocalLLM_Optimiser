@@ -210,7 +210,6 @@ from lm_optimizer.services.sandbox_lab import (
     repair_penalty,
 )
 
-
 #: Sidecar files that hold model text not written into the artefact itself.
 #: ``thinking.log`` is the model's reasoning channel; ``model_output.txt`` is
 #: the complete raw reply, including any reasoning preamble that
@@ -231,7 +230,7 @@ class GeneratedText(str):
 
     def __new__(
         cls, content: str, thinking: str = "", stats: dict | None = None
-    ) -> "GeneratedText":
+    ) -> GeneratedText:
         obj = str.__new__(cls, content or "")
         obj.thinking = thinking or ""
         obj.stats = dict(stats or {})
@@ -272,19 +271,19 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
         for child in children:
             try:
                 child.kill()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         try:
             parent.kill()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         psutil.wait_procs(children + [parent], timeout=3)
         return
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     try:
         proc.kill()
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
 
 
@@ -376,7 +375,7 @@ def run_command(
             duration_s=time.perf_counter() - started,
             error=f"timeout after {timeout_s or policy.timeout_s:.0f}s",
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return ExecutionResult(
             ok=False,
             exit_code=None,
@@ -482,7 +481,7 @@ def read_workdir_files(workdir: Path, limit: int = 50) -> dict[str, str]:
                 out[rel] = path.read_bytes().decode("latin-1")
             else:
                 out[rel] = path.read_text(encoding="utf-8", errors="replace")
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         count += 1
     return out
@@ -514,13 +513,13 @@ def looks_like_blend(data: bytes) -> bool:
             header = zstandard.ZstdDecompressor().decompress(
                 data, max_output_size=7
             )
-        except Exception:  # noqa: BLE001 - corrupt/unsupported frame
+        except Exception:
             return False
         return header[:7] == _BLEND_MAGIC
     if data[:2] == _GZIP_MAGIC:
         try:
             return gzip.GzipFile(fileobj=io.BytesIO(data)).read(7) == _BLEND_MAGIC
-        except Exception:  # noqa: BLE001 - corrupt gzip stream
+        except Exception:
             return False
     return False
 
@@ -623,7 +622,7 @@ class SandboxRunner:
                 produced = generate(feedback)
                 if inspect.isawaitable(produced):
                     produced = await produced
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 result.error = f"{type(e).__name__}: {e}"[:200]
                 result.status = "not_measured"
                 # Even a crashed call has a real duration. Record it instead of
@@ -842,7 +841,7 @@ class SandboxRunner:
 
                     for check in validate_web_files(files):
                         custom[check.name] = (check.passed, check.detail)
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     logger.warning("Web validation failed", error=str(e)[:160])
 
             if self.task.kind.value == "blender":
@@ -1405,7 +1404,7 @@ class SandboxRunner:
                 custom["blender_command_failed"] = (False, detail[:300])
         return custom
 
-    def _write_text_sidecars(self, produced: "GeneratedText | str", attempt: int) -> None:
+    def _write_text_sidecars(self, produced: GeneratedText | str, attempt: int) -> None:
         """Retain model text that is not part of the generated artefact.
 
         Two files are written into the work directory (one set per attempt):
@@ -1599,7 +1598,7 @@ async def run_manual_prompt(
             choices = response.get("choices") or []
             if choices:
                 output = str((choices[0].get("message") or {}).get("content") or "")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         error = f"{type(e).__name__}: {e}"[:200]
     finally:
         try:
@@ -1704,7 +1703,7 @@ async def run_sandbox_task(
     client,
     model_id: str,
     load_config,
-    task: "SandboxTask",
+    task: SandboxTask,
     run_id: str = "",
     base_dir: Path | None = None,
     max_output_tokens: int = 4096,
@@ -1725,9 +1724,8 @@ async def run_sandbox_task(
     Returns a JSON-serializable dict (never raises for task-level failures).
     """
     import time as _time
-    from datetime import datetime as _dt
-
     from dataclasses import replace as _replace_task
+    from datetime import datetime as _dt
 
     from lm_optimizer.services.sandbox_lab import SandboxPolicy, compute_sandbox_timeout
 
@@ -1867,7 +1865,7 @@ async def run_sandbox_task(
                 "run_id": str(run_id or ""),
                 "workdir": str(workdir),
             }
-    except Exception as e:  # noqa: BLE001 - task failure must not kill the run
+    except Exception as e:
         out = {
             "task_id": task.id,
             "task_kind": task.kind.value,

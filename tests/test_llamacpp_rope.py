@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from lm_optimizer.domain.configuration import LoadConfiguration
 from lm_optimizer.backends.llamacpp.config import from_load_config
+from lm_optimizer.domain.configuration import LoadConfiguration
 
 
 def test_rope_scaling_when_context_exceeds_native():

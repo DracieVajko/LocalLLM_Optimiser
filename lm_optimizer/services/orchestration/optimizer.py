@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
+
 from lm_optimizer.config import config
 from lm_optimizer.database.repositories import (
     config_repo,
@@ -40,17 +41,17 @@ from lm_optimizer.scoring.normalization import (
 )
 from lm_optimizer.services.advanced_settings import AdvancedSettings
 from lm_optimizer.services.benchmark import BenchmarkService
-from lm_optimizer.services.host.foreign_watchdog import BACKEND_LMSTUDIO, ForeignModelWatchdog
+from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.fingerprint import (
     compute_fingerprint,
+    filter_configs_for_revalidation,
     fingerprint_diff,
     hardware_fingerprint,
-    filter_configs_for_revalidation,
 )
+from lm_optimizer.services.host.foreign_watchdog import BACKEND_LMSTUDIO, ForeignModelWatchdog
 from lm_optimizer.services.host.lm_studio import LMStudioClient
 from lm_optimizer.services.quality import QualityEvaluator
 from lm_optimizer.services.search_space import SearchSpace, SearchSpaceGenerator
-from lm_optimizer.services.best_effort import log_best_effort
 
 logger = get_logger(__name__)
 
@@ -1050,8 +1051,8 @@ class AdaptiveOptimizer:
         # Freeze every resolved setting for resume/reporting (spec §9).
         run.benchmark_params["resolved_settings"] = build_resolved_settings(run)
         # Compute and store fingerprint for this run
-        from lm_optimizer.services.host import lms_cli as _lms_cli
         from lm_optimizer.benchmark.suite_version import BENCHMARK_SUITE_VERSION
+        from lm_optimizer.services.host import lms_cli as _lms_cli
 
         lms_version = "unknown"
         try:
@@ -3496,6 +3497,7 @@ class AdaptiveOptimizer:
 
         """
         import statistics as _stats
+
         from lm_optimizer.services.quality_lab import default_tasks, run_task
 
         async def _chat(prompt: str, max_tokens: int) -> str:
@@ -3515,7 +3517,7 @@ class AdaptiveOptimizer:
         for task in default_tasks():
             try:
                 outcome = await run_task(task, _chat)
-            except Exception as e:  # noqa: BLE001 - one task must not abort the suite
+            except Exception as e:
                 logger.warning("Quality Lab task failed", task=task.id, error=str(e)[:160])
                 continue
             outcomes.append(outcome.as_dict())
@@ -3897,6 +3899,7 @@ class AdaptiveOptimizer:
     ) -> ConfigurationResult | None:
         """One rollback probe: recheck failed tests, admit on recovery."""
         from dataclasses import asdict
+
         from lm_optimizer.services.orchestration.recovery import RecoveryAttempt
 
         old_value = getattr(last_good, suspect, None)
@@ -4439,6 +4442,7 @@ class AdaptiveOptimizer:
         """Pause-flag file for cross-process pause requests (same machine)."""
         try:
             from pathlib import Path as _Path
+
             from lm_optimizer.storage.run_checkpoint import checkpoint_dir
 
             rid = str(run_id or "")
@@ -4460,8 +4464,9 @@ class AdaptiveOptimizer:
                 return True
             # The scheduler cannot know the optimizer's generated run ID, so it
             # writes one shared flag for quiet hours.
-            from lm_optimizer.storage.run_checkpoint import checkpoint_dir
             from pathlib import Path as _Path
+
+            from lm_optimizer.storage.run_checkpoint import checkpoint_dir
 
             return (_Path(str(checkpoint_dir())) / "scheduler_pause.flag").exists()
         except Exception:
@@ -4655,8 +4660,8 @@ class AdaptiveOptimizer:
         self._restore_tested_state(full, ckpt)
         # Fingerprint-based revalidation: if fingerprint changed, revalidate affected configs
         if revalidate_fingerprint:
-            from lm_optimizer.services.host import lms_cli as _lms_cli
             from lm_optimizer.benchmark.suite_version import BENCHMARK_SUITE_VERSION
+            from lm_optimizer.services.host import lms_cli as _lms_cli
 
             lms_version = "unknown"
             try:
@@ -5362,7 +5367,7 @@ class AdaptiveOptimizer:
                 context=winner.context_length,
             )
             payload = report.to_dict()
-        except Exception as exc:  # noqa: BLE001 - tail is additive
+        except Exception as exc:
             logger.warning("MTP A/B failed", error=str(exc))
             payload = {"error": str(exc)}
         params = dict(self.state.run.benchmark_params or {})
@@ -5376,7 +5381,7 @@ class AdaptiveOptimizer:
             safe = "".join(ch if ch.isalnum() or ch in ".-_" else "-" for ch in model_id)
             path = out_dir / f"mtp-ab-{safe}-{self.state.run.id}.json"
             path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        except Exception as exc:  # noqa: BLE001 - artifact is best effort
+        except Exception as exc:
             logger.warning("MTP A/B artifact write failed", error=str(exc))
         self._log_event(
             "MTP_AB",
@@ -5475,7 +5480,7 @@ class AdaptiveOptimizer:
                 "duration_s": result.get("duration_s"),
                 "error": result.get("error"),
             }
-        except Exception as e:  # noqa: BLE001 - artifact failure is contained
+        except Exception as e:
             logger.error("Artifact test failed", task=task.id, error=str(e))
             entry = {
                 "task_id": task.id,
@@ -5497,8 +5502,8 @@ class AdaptiveOptimizer:
     async def _run_final_sandbox(self, winner: ConfigurationResult) -> None:
         """Run sandbox tasks against the actual optimizer winner config (spec §6)."""
         from lm_optimizer.services.sandbox_lab import (
-            SandboxTask,
             BUILTIN_TASKS,
+            SandboxTask,
             get_task_by_id,
             validate_custom_prompt,
         )

@@ -317,9 +317,9 @@ def _vision_model_dir(model_id: str):
     candidates = []
     try:
         entries = _model_data(home)
-    except Exception:  # noqa: BLE001
+    except Exception:
         entries = []
-    needle = model_id.split("/")[-1].split("@")[0].lower()
+    needle = model_id.rsplit("/", maxsplit=1)[-1].split("@", maxsplit=1)[0].lower()
     model_tokens = _vision_tokens(needle)
     for concrete, meta in entries:
         ui = str(meta.get("uiIdentifier") or "")

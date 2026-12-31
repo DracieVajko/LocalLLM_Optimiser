@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-import lm_optimizer.api.routes as routes
+from lm_optimizer.api import routes
 from lm_optimizer.api.main import app
 
 

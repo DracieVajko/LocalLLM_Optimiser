@@ -19,7 +19,7 @@ def error_message(exc: httpx.HTTPStatusError) -> str:
         if isinstance(err, dict):
             return str(err.get("message", err))
         return str(err)
-    except Exception:  # noqa: BLE001 - a non-JSON body still needs a message
+    except Exception:
         return f"HTTP {exc.response.status_code}"
 
 
@@ -32,7 +32,7 @@ def is_reasoning_error(exc: httpx.HTTPStatusError) -> bool:
         return err.get("code") == "invalid_value" and "reasoning" in str(
             err.get("message", "")
         ).lower()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 
@@ -50,7 +50,7 @@ def is_no_reasoning_error(exc: httpx.HTTPStatusError) -> bool:
         return err.get("code") == "invalid_value" and "does not expose reasoning" in str(
             err.get("message", "")
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 
@@ -61,5 +61,5 @@ def is_unrecognized_key_error(exc: httpx.HTTPStatusError, key: str) -> bool:
     try:
         err = exc.response.json().get("error", {})
         return err.get("code") == "unrecognized_keys" and key in str(err.get("message", ""))
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False

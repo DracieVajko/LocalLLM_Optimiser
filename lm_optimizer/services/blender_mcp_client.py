@@ -166,7 +166,7 @@ class BlenderMCPClient:
                     reply = _decode_reply(b"".join(chunks))
                     if reply is not None:
                         break
-        except socket.timeout:
+        except TimeoutError:
             return MCPReply(
                 ok=False,
                 status="timeout",

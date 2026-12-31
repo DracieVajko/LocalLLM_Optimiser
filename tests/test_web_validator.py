@@ -7,7 +7,6 @@ from lm_optimizer.services.web_validator import (
     validate_web_files,
 )
 
-
 GOOD_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -125,7 +124,7 @@ def test_blank_scripts_are_nothing_to_validate():
 def test_missing_node_is_reported_as_unverified(monkeypatch):
     # Without Node the JavaScript cannot be validated. That must never read
     # as a successful validation.
-    import lm_optimizer.services.web_validator as web_validator
+    from lm_optimizer.services import web_validator
 
     monkeypatch.setattr(web_validator, "which", lambda exe: None)
     checks = _checks_by_name({"index.html": GOOD_HTML})

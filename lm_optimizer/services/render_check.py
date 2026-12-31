@@ -202,9 +202,10 @@ def vision_verify(
             # Ask the backend the run is actually using. The old code always
             # constructed an LM Studio client, so a vision check silently failed
             # (fail closed) on Ollama, llama.cpp and Unsloth.
+            import asyncio
+
             from lm_optimizer.config import config
             from lm_optimizer.services.backend_factory import create_backend_client
-            import asyncio
 
             async def _ask():
                 client = await create_backend_client(
@@ -229,5 +230,5 @@ def vision_verify(
                     await client.close()
 
             return asyncio.run(_ask())
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return False, f"vision check failed: {exc}"[:200]
