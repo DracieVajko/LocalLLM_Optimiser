@@ -4,7 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [1.11.2]
+## [1.11.3]
+
+### Added
+- More UI languages: Czech (full), plus German, Polish, Hungarian, Ukrainian, Spanish, French (language selection wired in web + desktop; translations fall back to English where a key is not translated yet).
 
 ### Fixed
 - Desktop window: Ctrl+C copy now also mirrors to the system clipboard when platform clipboard integration misses it (paste fallback kept).

@@ -3018,7 +3018,18 @@ impl NativeApp {
     fn settings_general(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         ui.columns(2, |cols| {
             panel(&mut cols[0], pal, tr("Appearance"), tr("Theme and size of the interface"), |ui| {
-                choices(ui, pal, tr("Language"), &mut self.lang, &[(None, tr("Like the system")), (Some(Lang::En), "English"), (Some(Lang::Sk), "Slovenčina")]);
+                choices(ui, pal, tr("Language"), &mut self.lang, &[
+                    (None, tr("Like the system")),
+                    (Some(Lang::En), Lang::En.label()),
+                    (Some(Lang::Sk), Lang::Sk.label()),
+                    (Some(Lang::Cs), Lang::Cs.label()),
+                    (Some(Lang::De), Lang::De.label()),
+                    (Some(Lang::Pl), Lang::Pl.label()),
+                    (Some(Lang::Hu), Lang::Hu.label()),
+                    (Some(Lang::Uk), Lang::Uk.label()),
+                    (Some(Lang::Es), Lang::Es.label()),
+                    (Some(Lang::Fr), Lang::Fr.label()),
+                ]);
                 choices(ui, pal, tr("Theme"), &mut self.theme, &[(None, tr("Like the system")), (Some(false), tr("Light")), (Some(true), tr("Dark"))]);
                 choices(ui, pal, tr("Motion"), &mut self.reduced_motion, &[(None, tr("Like the system")), (Some(false), tr("Full")), (Some(true), tr("Reduced"))]);
                 if !self.guide_visible() && ui.button(tr("Show the first steps on Overview")).clicked() {

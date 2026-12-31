@@ -1,9 +1,9 @@
 /*
- * Slovak and English for the browser page.
+ * UI language for the browser page.
  *
  * The page is written in English; this script replaces what is shown. The
- * dictionary (static/i18n/sk.json) is shared with the native window. A key may
- * contain `{}` for a value, and its Slovak may name them `{0}`, `{1}`.
+ * dictionaries (static/i18n/<lang>.json) are shared with the native window.
+ * A key may contain `{}` for a value, and a translation may name them `{0}`, `{1}`.
  * Code samples, model output and anything marked translate="no" stay as they are.
  */
 (() => {
@@ -11,15 +11,24 @@
   const KEY = 'llm-optimiser-language';
   const ATTRIBUTES = ['title', 'placeholder', 'aria-label', 'alt'];
   const SKIP = 'script, style, code, pre, textarea, iframe, [translate="no"]';
+  const KNOWN = ['en', 'sk', 'cs', 'de', 'pl', 'hu', 'uk', 'es', 'fr'];
 
   function choice() {
     try {
       const saved = localStorage.getItem(KEY);
-      return saved === 'sk' || saved === 'en' ? saved : 'system';
+      if (saved === 'system') return 'system';
+      if (KNOWN.includes(saved)) return saved;
+      return 'system';
     } catch (_) { return 'system'; }
   }
   const system = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase();
-  const lang = choice() === 'system' ? (/^sk\b/.test(system) ? 'sk' : 'en') : choice();
+  function systemLang() {
+    for (const code of KNOWN) {
+      if (code !== 'en' && new RegExp('^' + code + '\\b').test(system)) return code;
+    }
+    return 'en';
+  }
+  const lang = choice() === 'system' ? systemLang() : choice();
   document.documentElement.lang = lang;
 
   let words = {};

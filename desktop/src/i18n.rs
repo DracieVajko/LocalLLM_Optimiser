@@ -1,8 +1,8 @@
-//! Slovak and English texts of the window.
+//! UI language for the window.
 //!
-//! The English text in the source is the key; Slovak comes from the dictionary
-//! the browser page uses too, so both say the same thing. The tests refuse a
-//! visible text that is not wrapped in `tr`/`trf!` or has no Slovak.
+//! The English text in the source is the key; translations come from JSON
+//! dictionaries shared with the browser page (static/i18n/<lang>.json).
+//! The tests refuse a visible text that is not wrapped in `tr`/`trf!` or has no Slovak.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -11,6 +11,13 @@ use std::sync::OnceLock;
 pub enum Lang {
     En,
     Sk,
+    Cs,
+    De,
+    Pl,
+    Hu,
+    Uk,
+    Es,
+    Fr,
 }
 
 impl Lang {
@@ -18,22 +25,62 @@ impl Lang {
         match self {
             Lang::En => "en",
             Lang::Sk => "sk",
+            Lang::Cs => "cs",
+            Lang::De => "de",
+            Lang::Pl => "pl",
+            Lang::Hu => "hu",
+            Lang::Uk => "uk",
+            Lang::Es => "es",
+            Lang::Fr => "fr",
         }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Sk => "Slovenčina",
+            Lang::Cs => "Čeština",
+            Lang::De => "Deutsch",
+            Lang::Pl => "Polski",
+            Lang::Hu => "Magyar",
+            Lang::Uk => "Українська",
+            Lang::Es => "Español",
+            Lang::Fr => "Français",
+        }
+    }
+
+    pub fn all() -> &'static [Lang] {
+        &[Lang::En, Lang::Sk, Lang::Cs, Lang::De, Lang::Pl, Lang::Hu, Lang::Uk, Lang::Es, Lang::Fr]
     }
 
     pub fn from_code(code: &str) -> Option<Self> {
         match code {
             "en" => Some(Lang::En),
             "sk" => Some(Lang::Sk),
+            "cs" => Some(Lang::Cs),
+            "de" => Some(Lang::De),
+            "pl" => Some(Lang::Pl),
+            "hu" => Some(Lang::Hu),
+            "uk" => Some(Lang::Uk),
+            "es" => Some(Lang::Es),
+            "fr" => Some(Lang::Fr),
             _ => None,
         }
     }
 
-    /// The language of the system: Slovak for a Slovak system, else English.
+    /// The language of the system.
     pub fn system() -> Self {
         static SYSTEM: OnceLock<Lang> = OnceLock::new();
         *SYSTEM.get_or_init(|| match sys_locale::get_locale() {
-            Some(locale) if locale.to_ascii_lowercase().starts_with("sk") => Lang::Sk,
+            Some(locale) => {
+                let l = locale.to_ascii_lowercase();
+                for lang in [Lang::Sk, Lang::Cs, Lang::De, Lang::Pl, Lang::Hu, Lang::Uk, Lang::Es, Lang::Fr] {
+                    if l.starts_with(lang.code()) {
+                        return lang;
+                    }
+                }
+                Lang::En
+            }
             _ => Lang::En,
         })
     }
@@ -41,54 +88,89 @@ impl Lang {
 
 #[cfg(not(test))]
 mod current {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static SLOVAK: AtomicBool = AtomicBool::new(false);
-    pub fn set(slovak: bool) {
-        SLOVAK.store(slovak, Ordering::Relaxed);
+    use super::Lang;
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static LANG: AtomicU8 = AtomicU8::new(0);
+    fn to_u8(lang: Lang) -> u8 {
+        match lang {
+            Lang::En => 0, Lang::Sk => 1, Lang::Cs => 2, Lang::De => 3, Lang::Pl => 4,
+            Lang::Hu => 5, Lang::Uk => 6, Lang::Es => 7, Lang::Fr => 8,
+        }
     }
-    pub fn slovak() -> bool {
-        SLOVAK.load(Ordering::Relaxed)
+    fn from_u8(v: u8) -> Lang {
+        match v {
+            1 => Lang::Sk, 2 => Lang::Cs, 3 => Lang::De, 4 => Lang::Pl,
+            5 => Lang::Hu, 6 => Lang::Uk, 7 => Lang::Es, 8 => Lang::Fr,
+            _ => Lang::En,
+        }
     }
+    pub fn set(lang: Lang) { LANG.store(to_u8(lang), Ordering::Relaxed); }
+    pub fn get() -> Lang { from_u8(LANG.load(Ordering::Relaxed)) }
 }
 
 /// Tests run side by side, so each has a language of its own.
 #[cfg(test)]
 mod current {
+    use super::Lang;
     use std::cell::Cell;
-    thread_local!(static SLOVAK: Cell<bool> = const { Cell::new(false) });
-    pub fn set(slovak: bool) {
-        SLOVAK.with(|cell| cell.set(slovak));
-    }
-    pub fn slovak() -> bool {
-        SLOVAK.with(Cell::get)
-    }
+    thread_local!(static LANG: Cell<Lang> = const { Cell::new(Lang::En) });
+    pub fn set(lang: Lang) { LANG.with(|c| c.set(lang)); }
+    pub fn get() -> Lang { LANG.with(Cell::get) }
 }
 
 pub fn set(lang: Lang) {
-    current::set(lang == Lang::Sk);
+    current::set(lang);
 }
 
+fn load_dict(json: &str) -> HashMap<String, String> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+fn dict_for(lang: Lang) -> &'static HashMap<String, String> {
+    static SK: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static CS: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static DE: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static PL: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static HU: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static UK: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static ES: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static FR: OnceLock<HashMap<String, String>> = OnceLock::new();
+    match lang {
+        Lang::En => {
+            static EN: OnceLock<HashMap<String, String>> = OnceLock::new();
+            EN.get_or_init(HashMap::new)
+        }
+        Lang::Sk => SK.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/sk.json"))),
+        Lang::Cs => CS.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/cs.json"))),
+        Lang::De => DE.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/de.json"))),
+        Lang::Pl => PL.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/pl.json"))),
+        Lang::Hu => HU.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/hu.json"))),
+        Lang::Uk => UK.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/uk.json"))),
+        Lang::Es => ES.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/es.json"))),
+        Lang::Fr => FR.get_or_init(|| load_dict(include_str!("../../lm_optimizer/ui/static/i18n/fr.json"))),
+    }
+}
+
+/// Slovak dictionary (used by tests/coverage checks).
 pub fn dictionary() -> &'static HashMap<String, String> {
-    static WORDS: OnceLock<HashMap<String, String>> = OnceLock::new();
-    WORDS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../lm_optimizer/ui/static/i18n/sk.json")).unwrap_or_default()
-    })
+    dict_for(Lang::Sk)
 }
 
 /// A text of the window in the chosen language.
 pub fn tr(text: &'static str) -> &'static str {
-    if current::slovak() {
-        dictionary().get(text).map_or(text, String::as_str)
-    } else {
-        text
+    let lang = current::get();
+    if lang == Lang::En {
+        return text;
     }
+    dict_for(lang).get(text).map_or(text, String::as_str)
 }
 
 /// A word that comes from the engine (a state, a name of a test). Unknown words
 /// are shown as they are; an underscore is never shown.
 pub fn tr_any(text: &str) -> String {
-    if current::slovak() {
-        if let Some(found) = dictionary().get(text) {
+    let lang = current::get();
+    if lang != Lang::En {
+        if let Some(found) = dict_for(lang).get(text) {
             return found.clone();
         }
     }
