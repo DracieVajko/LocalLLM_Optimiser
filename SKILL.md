@@ -24,6 +24,11 @@ lm-optimizer-web                  # local web UI (FastAPI backend + static UI)
 
 The package is `lm_optimizer`; the web UI lives under `lm_optimizer/ui/static`.
 
+## Tools over MCP
+
+`python -m lm_optimizer agent doctor` checks this computer; `agent integrate <program> --write`
+registers the MCP server. Prefer its tools over the command line: see `docs/AI_AGENTS.md`.
+
 ## Cautions
 
 - It changes nothing inside the model server by itself, but a sweep loads and

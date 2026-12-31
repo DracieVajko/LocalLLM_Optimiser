@@ -82,6 +82,9 @@ app.add_typer(_security.app, name="security")
 from lm_optimizer.cli.components import app as _components_app
 
 app.add_typer(_components_app, name="components")
+from lm_optimizer.cli.agent import app as _agent_app
+
+app.add_typer(_agent_app, name="agent")
 # A redirected Windows console cannot print every character; never crash on it.
 make_output_safe()
 console = Console()
@@ -176,6 +179,10 @@ def get_backend_client(
         from lm_optimizer.services.host.unsloth_managed import UnslothManagedClient
 
         return UnslothManagedClient()
+    if resolved == "api":
+        from lm_optimizer.services import api_connections
+
+        return api_connections.client(config.api_connection)
     if resolved in OPENAI_COMPAT_ENGINES:
         from lm_optimizer.backends.openai_compat import OpenAICompatClient
 

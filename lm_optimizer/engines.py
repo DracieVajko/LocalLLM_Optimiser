@@ -107,6 +107,13 @@ ENGINE_PRESETS: dict[str, EnginePreset] = {
             family="sglang",
             note="SGLang OpenAI server (default port 30000)",
         ),
+        EnginePreset(
+            key="api",
+            label="API connection",
+            default_url="",
+            family="api",
+            note="Named server from `agent providers add`; choose it with API_CONNECTION",
+        ),
     )
 }
 

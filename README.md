@@ -67,6 +67,17 @@ computer. The program contacts the internet for update and component version
 checks, to install a component, to look up models on Hugging Face, and in tasks
 that need web research.
 
+### Let an AI agent do it
+
+Claude, OpenCode, Codex and other AI programs can set up LLMOptimiser, test your models and
+explain the results. Give your agent this:
+
+> Set up LLMOptimiser on this computer. Follow the section "For the agent" in
+> https://github.com/DracieVajko/LocalLLM_Optimiser/blob/main/docs/AI_AGENTS.md
+> Tell me what you found and ask me before you change the settings of a program.
+
+What it can and cannot do: [`docs/AI_AGENTS.md`](docs/AI_AGENTS.md).
+
 ### Virus scanners
 
 New programs without a paid signature are sometimes flagged by mistake. Do not turn
@@ -168,6 +179,7 @@ machine.
 | understand a score or a failure | [Reading the numbers](#16-reading-the-numbers) · [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md) |
 | see real outputs | [`docs/EXAMPLE_RESULTS.md`](docs/EXAMPLE_RESULTS.md) · [`SCOREBOARD.md`](SCOREBOARD.md) · [`docs/benchmarks/previews/`](docs/benchmarks/previews/README.md) |
 | work on the code | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| let an AI agent test my models | [`docs/AI_AGENTS.md`](docs/AI_AGENTS.md) |
 | fix a problem | [Troubleshooting](#17-troubleshooting) · [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) |
 
 ## 2. Main capabilities
