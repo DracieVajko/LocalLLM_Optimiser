@@ -576,10 +576,22 @@ def _work(job: dict[str, Any], command: list[str] | None) -> None:
                 done.returncode in _WINGET_UP_TO_DATE
             )
             ok = done.returncode == 0 or up_to_date
+            combined = (done.stdout + "\n" + done.stderr).lower()
             if up_to_date:
                 message = f"{job['name']} is already up to date."
             elif ok:
                 message = f"{job['name']} is ready."
+            elif job.get("component") == "uv" and "self-update is only available" in combined:
+                message = (
+                    "This uv was not installed by the standalone installer, so uv self-update cannot be used. "
+                    "Update uv with the same package manager you used to install it (e.g. winget upgrade astral-sh.uv, "
+                    "or pip install --upgrade uv), then click Refresh."
+                )
+            elif "os error 32" in combined or "being used by another process" in combined:
+                message = (
+                    f"{job['name']} could not be updated because its file is in use. "
+                    "Close the running program (or stop the MCP server using it) and try Update again."
+                )
             else:
                 message = f"The installer stopped with code {done.returncode}."
     except subprocess.TimeoutExpired:

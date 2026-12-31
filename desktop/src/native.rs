@@ -3461,10 +3461,32 @@ impl Drop for NativeApp {
     }
 }
 
-/// Fallback clipboard paste for setups where the platform clipboard
-/// integration fails to deliver Ctrl+V to egui TextEdit.
-/// Only injects a paste when no Paste event is already queued (avoids double paste).
+/// Fallback clipboard paste/copy for setups where the platform clipboard
+/// integration fails to deliver Ctrl+V/C to egui TextEdit.
+/// Paste: only injects when no Paste event is already queued (avoids double paste).
+/// Copy: mirrors egui's CopyText output command to the system clipboard.
 fn handle_clipboard_shortcuts(ctx: &egui::Context) {
+    // Copy fallback: if egui produced a CopyText command, mirror it to system clipboard.
+    let copied: Vec<String> = ctx.output_mut(|o| {
+        o.commands
+            .iter()
+            .filter_map(|cmd| {
+                if let egui::OutputCommand::CopyText(text) = cmd {
+                    Some(text.clone())
+                } else {
+                    None
+                }
+            })
+            .collect()
+    });
+    if let Some(text) = copied.last() {
+        if !text.is_empty() {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let _ = cb.set_text(text.clone());
+            }
+        }
+    }
+
     let wants_keyboard = ctx.egui_wants_keyboard_input();
     let (command, v_pressed) = ctx.input(|i| (i.modifiers.command, i.key_pressed(egui::Key::V)));
     if !command || !wants_keyboard || !v_pressed {

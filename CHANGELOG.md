@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.11.2]
+
+### Fixed
+- Desktop window: Ctrl+C copy now also mirrors to the system clipboard when platform clipboard integration misses it (paste fallback kept).
+- Components: clearer update errors for uv (self-update not available for non-standalone installs) and for in-use tool files (Windows "file is being used by another process").
+
 ## [1.11.1]
 
 ### Fixed
