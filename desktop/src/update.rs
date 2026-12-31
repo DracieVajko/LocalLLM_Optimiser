@@ -235,13 +235,17 @@ pub fn swap(from: &Path, to: &Path) -> Result<(), String> {
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
             let target = to.join(entry.file_name());
-            let old = with_old(&target);
+            let mut old = with_old(&target);
             remove(&old);
+            if old.exists() {
+                // Still in use by another window; it goes at a later start.
+                old.as_mut_os_string().push(format!("-{}", std::process::id()));
+            }
             if target.exists() {
-                std::fs::rename(&target, &old)?;
+                rename(&target, &old)?;
             }
             done.push((target.clone(), old));
-            std::fs::rename(entry.path(), &target)?;
+            rename(&entry.path(), &target)?;
         }
         Ok(())
     })();
@@ -254,6 +258,19 @@ pub fn swap(from: &Path, to: &Path) -> Result<(), String> {
         }
         trf!("The update was not installed; the previous version stays. {}", error)
     })
+}
+
+/// Windows frees the files of a stopped program, or of a virus scan, a moment later.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..20 {
+        match std::fs::rename(from, to) {
+            Err(error) if cfg!(windows) && error.kind() == std::io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            other => return other,
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 fn remove(path: &Path) {
@@ -290,11 +307,20 @@ const PARTS: &[&str] = if cfg!(target_os = "macos") {
 
 /// Remove the previous version left behind by [`swap`].
 pub fn clean_old() {
+    if let Ok(exe) = std::env::current_exe() {
+        remove(&with_old(&exe));
+    }
     let Some(root) = install_root().filter(|root| install_kind(root) == InstallKind::Release) else {
         return;
     };
-    for part in PARTS {
-        remove(&with_old(&root.join(part)));
+    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let old = PARTS.iter().any(|part| name.strip_prefix(part).is_some_and(|rest| rest.starts_with(".old")));
+        // The number is the process of an update that was interrupted.
+        let work = name.strip_prefix(".update-").is_some_and(|id| id.parse::<u32>().is_ok());
+        if old || work {
+            remove(&entry.path());
+        }
     }
 }
 
@@ -312,6 +338,14 @@ pub fn install(release: &Release, root: &Path, before_swap: impl FnOnce()) -> Re
     if install_kind(root) != InstallKind::Release {
         return Err(tr("Only a copy unpacked from a release can be updated this way.").into());
     }
+    with_release(release, root, |top| {
+        before_swap();
+        swap(top, root)
+    })
+}
+
+/// Download, verify and unpack `release`, then hand its folder to `then`.
+fn with_release(release: &Release, root: &Path, then: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     if release.archive_url.is_empty() || release.checksum_url.is_empty() {
         return Err(tr("This release has no download for your system.").into());
     }
@@ -337,35 +371,60 @@ pub fn install(release: &Release, root: &Path, before_swap: impl FnOnce()) -> Re
         if !marker_of(&top).is_file() || has_link(&top).map_err(|e| e.to_string())? {
             return Err(tr("The update has an unexpected layout; nothing was installed.").into());
         }
-        before_swap();
-        swap(&top, root)
+        then(&top)
     })();
     remove(&work);
     result
 }
 
-/// Update a git checkout. Refuses when tracked files were changed locally.
-pub fn git_pull(root: &Path) -> Result<String, String> {
+/// Update a git checkout to `release`: its files, its Python packages and the
+/// window. Refuses when tracked files were changed locally.
+pub fn update_checkout(release: &Release, root: &Path, exe: &Path, before_swap: impl FnOnce()) -> Result<(), String> {
     let name = if cfg!(windows) { "git.exe" } else { "git" };
     let program = find_on_path(&[name]).into_iter().next().ok_or(tr("git is not installed."))?;
-    let git = |args: &[&str]| {
-        quiet(&program)
-            .arg("-C")
-            .arg(root)
+    let run = |program: &Path, args: &[&str]| -> Result<String, String> {
+        let result = quiet(program)
+            .current_dir(root)
             .args(args)
             .output()
-            .map_err(|exc| trf!("git is not available: {}", exc))
+            .map_err(|exc| trf!("{} could not be started: {}", program.display(), exc))?;
+        if result.status.success() {
+            Ok(String::from_utf8_lossy(&result.stdout).trim().to_string())
+        } else {
+            let text = String::from_utf8_lossy(&result.stderr).trim().to_string();
+            Err(text.lines().last().unwrap_or_default().to_string())
+        }
     };
-    let status = git(&["status", "--porcelain", "--untracked-files=no"])?;
-    if !status.status.success() || !status.stdout.is_empty() {
+    if !run(&program, &["status", "--porcelain", "--untracked-files=no"])?.is_empty() {
         return Err(tr("This copy has local changes, so it was not updated.").to_string());
     }
-    let pull = git(&["pull", "--ff-only"])?;
-    if pull.status.success() {
-        Ok(String::from_utf8_lossy(&pull.stdout).trim().to_string())
+    let built = if cfg!(target_os = "macos") {
+        "Contents/MacOS/LLMOptimiser"
+    } else if cfg!(windows) {
+        "LLMOptimiser.exe"
     } else {
-        Err(String::from_utf8_lossy(&pull.stderr).trim().to_string())
-    }
+        "llmoptimiser"
+    };
+    // The new window is downloaded and checked before anything changes.
+    with_release(release, root, |top| {
+        let window = top.join(built);
+        if !window.is_file() {
+            return Err(tr("The update has an unexpected layout; nothing was installed.").into());
+        }
+        let tag = format!("refs/tags/v{}", release.version);
+        run(&program, &["fetch", "origin", &format!("{tag}:{tag}")])?;
+        before_swap();
+        run(&program, &["merge", "--ff-only", &tag])?;
+        let python = root.join(if cfg!(windows) { ".venv/Scripts/python.exe" } else { ".venv/bin/python" });
+        if python.is_file() {
+            run(&python, &["-m", "pip", "install", "--quiet", "-e", "."])?;
+        }
+        let old = with_old(exe);
+        remove(&old);
+        rename(exe, &old)
+            .and_then(|()| rename(&window, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))))
+            .map_err(|error| trf!("The update was not installed; the previous version stays. {}", error))
+    })
 }
 
 #[cfg(test)]
@@ -439,6 +498,47 @@ mod tests {
         assert!(!to.join("engine/stale").exists());
         assert!(to.join("engine.old/stale").is_file());
         assert_eq!(std::fs::read_to_string(to.join("notes.txt")).unwrap(), "mine");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Needs the internet: `cargo test --release -- --ignored update`.
+    #[test]
+    #[ignore = "downloads the latest release from GitHub"]
+    fn the_latest_release_replaces_an_older_copy() {
+        let dir = temp("real");
+        std::fs::create_dir_all(dir.join("engine")).unwrap();
+        std::fs::create_dir_all(marker_of(&dir).parent().unwrap()).unwrap();
+        std::fs::write(marker_of(&dir), "0.0.1").unwrap();
+        std::fs::write(dir.join("engine/stale"), "old").unwrap();
+        std::fs::write(dir.join("mine.txt"), "mine").unwrap();
+        let release = check().unwrap();
+        assert!(is_newer(&release.version, "0.0.1"));
+        let mut stopped = false;
+        install(&release, &dir, || stopped = true).unwrap();
+        assert!(stopped);
+        assert_eq!(std::fs::read_to_string(marker_of(&dir)).unwrap().trim().trim_start_matches('v'), release.version);
+        assert!(!dir.join("engine/stale").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("mine.txt")).unwrap(), "mine");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    #[ignore = "downloads the latest release from GitHub"]
+    fn the_latest_release_updates_a_git_checkout() {
+        let dir = temp("git");
+        let git = |args: &[&str]| assert!(Command::new("git").current_dir(&dir).args(args).status().unwrap().success(), "{args:?}");
+        let release = check().unwrap();
+        git(&["clone", "--quiet", &format!("https://github.com/{REPOSITORY}"), "."]);
+        git(&["checkout", "--quiet", "-B", "old", &format!("v{}~1", release.version)]);
+        let exe = dir.join("window.exe");
+        std::fs::write(&exe, "old").unwrap();
+        update_checkout(&release, &dir, &exe, || ()).unwrap();
+        assert!(std::fs::metadata(&exe).unwrap().len() > 1_000_000);
+        let source = std::fs::read_to_string(dir.join("lm_optimizer/__init__.py")).unwrap();
+        assert!(source.contains(&format!("\"{}\"", release.version)));
+        // Work of the owner is never overwritten.
+        std::fs::write(dir.join("README.md"), "mine").unwrap();
+        assert!(update_checkout(&release, &dir, &exe, || panic!("changed")).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 

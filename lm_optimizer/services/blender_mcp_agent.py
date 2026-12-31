@@ -677,6 +677,12 @@ async def run_mcp_session(
             harness=True,
         )
     )
+    if not backup_reply.ok or "MCP_BACKUP_FAILED" in str(backup_reply.result):
+        # Never clear somebody's scene that could not be saved first.
+        result.connected = False
+        result.connection_status = "SCENE_NOT_SAVED"
+        result.error = "The open Blender scene could not be saved, so the test did not start."
+        return result
     reset_reply = mcp.execute_code(_RESET_SCENE_CODE, timeout=call_timeout)
     result.tool_calls.append(
         MCPCall(

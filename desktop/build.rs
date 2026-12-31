@@ -9,7 +9,10 @@ fn main() {
         resource
             .set_icon("../assets/llmoptimiser.ico")
             .set("ProductName", "LLMOptimiser")
-            .set("FileDescription", "LLMOptimiser");
+            .set("FileDescription", "LLMOptimiser")
+            .set("CompanyName", "LLMOptimiser project")
+            .set("LegalCopyright", "MIT License")
+            .set("OriginalFilename", "LLMOptimiser.exe");
         if let Err(error) = resource.compile() {
             // The program works without it, e.g. with a toolchain without rc.exe.
             println!("cargo:warning=the program has no icon: {error}");

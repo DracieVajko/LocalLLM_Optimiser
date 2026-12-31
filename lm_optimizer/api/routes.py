@@ -85,7 +85,9 @@ from lm_optimizer.storage.run_checkpoint import checkpoint_dir, load_checkpoint
 from pathlib import Path
 from datetime import datetime
 from lm_optimizer.services.orchestration.optimizer import AdaptiveOptimizer
+from lm_optimizer.services import live_output
 from lm_optimizer.services.best_effort import log_best_effort
+from lm_optimizer.services.live_output import LiveRun
 from lm_optimizer.api.state import registry
 
 router = APIRouter()
@@ -1394,6 +1396,7 @@ def update_settings(settings: SettingsUpdate) -> dict[str, Any]:
     return {"success": True}
 
 
+
 # ============================================================
 # Export/Import
 # ============================================================
@@ -1900,6 +1903,37 @@ def get_sandbox_task_run_by_id(run_identifier: str) -> dict[str, Any]:
     if row is None:
         raise HTTPException(status_code=404, detail="Sandbox run not found")
     return _filter_existing_artifacts(row)
+
+
+@router.get("/sandbox/run-detail/{run_identifier}")
+def get_sandbox_run_detail(run_identifier: str) -> dict[str, Any]:
+    """One run with its reply, thinking, attempts, checks and files."""
+    from lm_optimizer.services.run_detail import run_detail
+    from lm_optimizer.services.sandbox_history import find_run
+
+    row = find_run(run_identifier)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Sandbox run not found")
+    return run_detail(_filter_existing_artifacts(row))
+
+
+@router.get("/sandbox/preview")
+def get_sandbox_preview(file_path: str) -> Response:
+    """A picture of a generated page or 3D part, for a window without a browser.
+
+    The page is model output: it is drawn by a separate headless browser with
+    the same network limits as the checks, never inside this program.
+    """
+    from lm_optimizer.services.html_shot import ScreenshotError
+    from lm_optimizer.services.run_preview import preview_png
+
+    try:
+        picture = preview_png(file_path)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Sandbox file not found")
+    except (ScreenshotError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"No preview: {exc}"[:200])
+    return Response(picture, media_type="image/png", headers={"X-Content-Type-Options": "nosniff"})
 
 
 #: AI compare jobs (mirrors the judge job pattern).
@@ -2783,6 +2817,15 @@ def lab_duel_types() -> dict[str, Any]:
     return {"types": [{"id": t.value, "tasks": list(DUEL_TASKS[t])} for t in DuelType]}
 
 
+@router.get("/model-names")
+def model_names() -> dict[str, str]:
+    """Names of every model used so far, also of those no program offers now."""
+    from lm_optimizer.database.repositories import ModelRepository
+
+    models = ModelRepository().list_all()
+    return {model.id: model.name for model in models if model.name and model.name != model.id}
+
+
 @router.get("/lab/sandbox-tasks")
 def lab_sandbox_tasks() -> dict[str, Any]:
     """Sandbox task definitions with their acceptance criteria (P4)."""
@@ -3273,6 +3316,7 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
         "max_output_tokens": max_output_tokens,
         "cad_engine": cad_engine,
     }
+    _live_runs[job_id] = LiveRun(job_id, task_id, model)
     background.add_task(
         _run_sandbox_job,
         job_id,
@@ -3286,6 +3330,30 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
 
 
+@router.get("/lab/sandbox-live")
+def lab_sandbox_live() -> dict[str, Any]:
+    """Tests started from this program since its start, newest first.
+
+    A running one has the text the model has written so far, so a window can
+    show the answer and the thinking while they appear.
+    """
+    jobs = []
+    for job_id, live in reversed(list(_live_runs.items())):
+        job = _sandbox_jobs.get(job_id) or {}
+        active = job.get("status") in ("pending", "running")
+        jobs.append(
+            {
+                "job_id": job_id,
+                "task": live.task,
+                "model": live.model,
+                "status": job.get("status"),
+                "error": job.get("error"),
+                **live.as_dict(text=active),
+            }
+        )
+    return {"jobs": jobs[:20]}
+
+
 @router.get("/lab/sandbox-run/{job_id}")
 def lab_sandbox_status(job_id: str) -> dict[str, Any]:
     """Poll a sandbox job."""
@@ -3293,6 +3361,10 @@ def lab_sandbox_status(job_id: str) -> dict[str, Any]:
     if job is None:
         raise HTTPException(status_code=404, detail="Unknown job id")
     return {"job_id": job_id, **job}
+
+
+#: What each started test is doing now (same lifetime as ``_sandbox_jobs``).
+_live_runs: dict[str, LiveRun] = {}
 
 
 async def _run_sandbox_job(
@@ -3357,8 +3429,11 @@ async def _run_sandbox_job(
     client = None
     lease = None
     launch_command = ""
+    live = _live_runs.setdefault(job_id, LiveRun(job_id, task_id, model))
+    attempts_started = 0
     try:
         _sandbox_jobs[job_id]["status"] = "running"
+        live.phase = "loading"
         client = await get_lm_client(echo_probe=False)
         # A model without vision cannot run a vision task. The UI never offers
         # one, but an API caller can still ask; refuse before paying the load
@@ -3398,6 +3473,9 @@ async def _run_sandbox_job(
             return
 
         async def _generate(feedback: str) -> str:
+            nonlocal attempts_started
+            live.begin_attempt(attempts_started)
+            attempts_started += 1
             prompt = definition.prompt
             if feedback:
                 prompt = feedback + "\n\n" + definition.prompt
@@ -3437,11 +3515,13 @@ async def _run_sandbox_job(
             else:
                 thinking = getattr(response, "thinking_text", "") or ""
             stats = response.get("_stats") if isinstance(response, dict) else None
+            live.finish_attempt(content, thinking)
             return GeneratedText(content, thinking=thinking, stats=stats or {})
 
         started = time.perf_counter()
         # run() wraps asyncio.run and cannot be called from this running loop.
-        result = await runner.run_async(_generate)
+        with live_output.listen(live.add):
+            result = await runner.run_async(_generate)
         result.load_s = load_s
         duration_s = time.perf_counter() - started
         apply_retention(base_dir, policy)

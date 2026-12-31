@@ -54,6 +54,40 @@ analysis = Analysis(  # noqa: F821
     excludes=[*sorted(SKIPPED - {"this", "antigravity"}), "pytest", "setuptools", "wheel"],
     noarchive=False,
 )
+
+
+def version_resource():
+    """Name, maker and version in the file properties; files without them look suspicious."""
+    if sys.platform != "win32":
+        return None
+    import re
+
+    from PyInstaller.utils.win32 import versioninfo as info
+
+    source = (ROOT / "lm_optimizer" / "__init__.py").read_text(encoding="utf-8")
+    version = re.search(r'__version__ = "(.*?)"', source).group(1)
+    numbers = tuple(int(part) for part in version.split(".")[:3]) + (0,)
+    texts = {
+        "CompanyName": "LLMOptimiser project",
+        "FileDescription": "LLMOptimiser engine",
+        "FileVersion": version,
+        "InternalName": "llmoptimiser-engine",
+        "LegalCopyright": "MIT License",
+        "OriginalFilename": "llmoptimiser-engine.exe",
+        "ProductName": "LLMOptimiser",
+        "ProductVersion": version,
+    }
+    return info.VSVersionInfo(
+        ffi=info.FixedFileInfo(filevers=numbers, prodvers=numbers),
+        kids=[
+            info.StringFileInfo(
+                [info.StringTable("040904B0", [info.StringStruct(*item) for item in texts.items()])]
+            ),
+            info.VarFileInfo([info.VarStruct("Translation", [1033, 1200])]),
+        ],
+    )
+
+
 pyz = PYZ(analysis.pure)  # noqa: F821
 exe = EXE(  # noqa: F821
     pyz,
@@ -62,6 +96,7 @@ exe = EXE(  # noqa: F821
     exclude_binaries=True,
     name="llmoptimiser-engine",
     icon=str(ROOT / "assets" / "llmoptimiser.ico") if sys.platform == "win32" else None,
+    version=version_resource(),
     console=True,
     upx=False,
 )

@@ -91,7 +91,7 @@ fn can_search(model: &Value) -> bool {
 }
 
 /// Ask the engine; its refusal becomes the error text.
-fn ask(port: u16, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+pub(super) fn ask(port: u16, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
     let value = api::send_json(&api::component_agent(), port, method, path, body)?;
     match refusal(&value) {
         Some(reason) => Err(tr_any(&reason)),
@@ -366,7 +366,9 @@ impl NativeApp {
             }
             ui.add_space(6.0);
             if ui.button(tr("Show details")).clicked() {
-                self.run_detail = Some(run.clone());
+                self.clear_filters();
+                self.results.select(jstr(&run, "id").to_string());
+                self.view = View::Results;
             }
         });
     }

@@ -6,10 +6,10 @@ its own process and the finished ``part`` exported by the harness.
 
 Two runtimes are supported, in this order:
 
-1. the ``cad`` CLI (``uv tool install cad --python 3.13`` / text-to-cad) which
-   ships build123d in its own environment - it runs locally without a server;
-2. a direct ``build123d`` import in the current Python interpreter, when
-   installed (``requirements-cad.txt``).
+1. a direct ``build123d`` import in the current Python interpreter, when
+   installed (``requirements-cad.txt``);
+2. ``uv``, which fetches build123d into its own cache on the first run. No
+   server and no other program is needed.
 
 Without either runtime the caller gets an honest unavailable reason instead of
 a scored zero.
@@ -18,7 +18,6 @@ a scored zero.
 from __future__ import annotations
 
 import importlib.util
-import os
 import re
 import subprocess
 import sys
@@ -26,8 +25,6 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-
-from lm_optimizer.paths import which
 
 # build123d exporters we can write, mapped to file extensions.
 FORMATS = {
@@ -51,30 +48,20 @@ User request: {prompt}
 Return ONLY the Python script, no explanation."""
 
 
-def find_cad_cli() -> str | None:
-    """Locate the text-to-cad ``cad`` CLI without starting its server."""
-    from lm_optimizer.services.component_paths import configured_path
+#: Fixed, so a run gives the same part today and next month.
+_BUILD123D = "build123d==0.15.0"
+#: The first run downloads about 50 packages.
+_PREPARE_TIMEOUT_S = 900
 
-    explicit = configured_path("cad") or os.environ.get("CAD_CLI", "").strip()
-    candidates: list[str] = []
-    if explicit:
-        candidates.append(explicit)
-    for name in ("cad", "cad.exe"):
-        found = which(name)
-        if found:
-            candidates.append(found)
-    home = Path.home()
-    candidates.extend(
-        [
-            str(home / ".local" / "bin" / "cad"),
-            str(home / ".local" / "bin" / "cad.exe"),
-        ]
-    )
-    for raw in candidates:
-        path = Path(raw).expanduser()
-        if path.is_file():
-            return str(path)
-    return None
+
+def _uv_python() -> list[str] | None:
+    """``uv`` with build123d in an environment of its own, kept in uv's cache."""
+    from lm_optimizer.services.components import find_uv
+
+    uv = find_uv()
+    if not uv:
+        return None
+    return [uv, "run", "--no-project", "--quiet", "--python", "3.13", "--with", _BUILD123D, "python"]
 
 
 def _has_build123d() -> bool:
@@ -86,13 +73,25 @@ def _has_build123d() -> bool:
 
 def runtime_error() -> str | None:
     """None when the CAD stack is usable, otherwise a user-facing reason."""
-    if find_cad_cli() or _has_build123d():
+    if _has_build123d() or _uv_python():
         return None
-    return (
-        "CAD runtime unavailable: install the text-to-cad CLI "
-        "(`uv tool install cad --python 3.13`) or the optional build123d stack "
-        "(`pip install -r requirements-cad.txt`)."
-    )
+    return "CAD needs uv. Install it in Settings > Components."
+
+
+def prepare() -> str:
+    """Download build123d when needed. Returns a reason when CAD cannot run.
+
+    Done before the model is asked, so a slow or failed download never counts
+    as a failure of the model.
+    """
+    reason = runtime_error()
+    if reason or _has_build123d():
+        return reason or ""
+    command = [*(_uv_python() or []), "-c", "import build123d"]
+    done = _run_process(command, Path.cwd(), _PREPARE_TIMEOUT_S, time.perf_counter(), "uv")
+    if done.ok:
+        return ""
+    return f"build123d could not be prepared: {done.error or done.stderr[-300:]}"
 
 
 def build_prompt(user_prompt: str) -> str:
@@ -140,13 +139,6 @@ if not os.path.isfile(out) or os.path.getsize(out) <= 0:
 print("OK")
 """
 
-_PEP723_HEADER = (
-    "# /// script\n"
-    '# dependencies = ["cad[build123d]"]\n'
-    "# ///\n"
-)
-
-
 @dataclass
 class CadRunResult:
     ok: bool
@@ -183,9 +175,7 @@ def run_script_detailed(
 ) -> CadRunResult:
     """Execute one build123d script in its own process and export ``out``.
 
-    Prefers the ``cad`` CLI when present (so build123d lives in the CLI's own
-    environment, exactly like LensWright), falling back to the current
-    interpreter when build123d is importable there.
+    Uses build123d of this Python when it is there, otherwise uv's.
     """
     started = time.perf_counter()
     out = Path(out).resolve()
@@ -204,15 +194,13 @@ def run_script_detailed(
             "",
         )
     wrapper = _wrapper_source(code, out, fmt, model_path=model_path)
-    cad_cli = find_cad_cli()
-    if cad_cli:
-        command = [cad_cli, "run"]
+    uv_python = None if _has_build123d() else _uv_python()
+    if uv_python:
+        # A file, not ``-c``: Windows limits the length of a command line.
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             script_path = Path(tmp) / "cad_model.py"
-            script_path.write_text(_PEP723_HEADER + wrapper, encoding="utf-8")
-            command.append(str(script_path))
-            runner = "cad-cli"
-            return _run_process(command, workdir, timeout, started, runner)
+            script_path.write_text(wrapper, encoding="utf-8")
+            return _run_process([*uv_python, str(script_path)], workdir, timeout, started, "uv")
     if _has_build123d():
         command = [sys.executable, "-c", wrapper]
         return _run_process(command, workdir, timeout, started, "build123d")
@@ -236,6 +224,8 @@ def _run_process(
             errors="replace",
             timeout=timeout,
             encoding="utf-8",
+            stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired:
         return CadRunResult(

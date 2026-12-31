@@ -19,6 +19,8 @@
         { id: 'cad_mounting_plate', kind: 'cad', artifacts: ['model.py', 'part.stl'] },
         { id: 'cad_shovel_handle', kind: 'cad', artifacts: ['model.py', 'part.stl'] },
         { id: 'cad_text_plate', kind: 'cad', artifacts: ['model.py', 'part.stl'] },
+        { id: 'fusion_mounting_plate', kind: 'cad', artifacts: ['cad_session.txt', 'part.stl'] },
+        { id: 'fusion_shovel_handle', kind: 'cad', artifacts: ['cad_session.txt', 'part.stl'] },
         { id: 'email_write', kind: 'text', artifacts: ['email.txt'] },
         { id: 'calendar_event', kind: 'text', artifacts: ['calendar.json'] },
         { id: 'minecraft_world', kind: 'web', artifacts: ['index.html'] },

@@ -75,10 +75,16 @@ def test_a_different_program_is_refused(tmp_path):
 
 
 def test_commands_are_fixed_argument_lists(monkeypatch):
-    monkeypatch.setattr(components, "_find_uv", lambda: "/tools/uv")
+    monkeypatch.setattr(components, "find_uv", lambda: "/tools/uv")
     monkeypatch.setattr(components, "_which", lambda *names: f"/tools/{names[0]}")
     get = components.get_component
-    assert components.build_command(get("cad"), "install") == ["/tools/uv", "tool", "install", "cad"]
+    assert components.build_command(get("blender-mcp"), "install") == [
+        "/tools/uv", "tool", "install", "mcp-for-blender",
+    ]
+    # Installing again repairs a damaged copy, which an upgrade does not.
+    assert components.build_command(get("blender-mcp"), "update") == [
+        "/tools/uv", "tool", "install", "--reinstall", "--upgrade", "mcp-for-blender",
+    ]
     assert components.build_command(get("sculta"), "update") == [
         "/tools/npm", "install", "-g", "--ignore-scripts", "sculta-3d@latest",
     ]
@@ -106,7 +112,7 @@ def test_job_reports_the_installer_result(monkeypatch, code, status):
     monkeypatch.setattr(
         components, "_run", lambda command, _t: subprocess.CompletedProcess(command, code, "out", "")
     )
-    components.start_job("cad", "install")
+    components.start_job("blender-mcp", "install")
     job = _wait()
     assert job["status"] == status
     assert job["log"] == "out"
@@ -115,7 +121,7 @@ def test_job_reports_the_installer_result(monkeypatch, code, status):
 def test_only_one_job_runs_at_a_time():
     components._state.job = {"status": "running", "name": "Blender"}
     with pytest.raises(components.ComponentError, match="Blender"):
-        components.start_job("cad", "install") if components._find_uv() else components.start_job(
+        components.start_job("blender-mcp", "install") if components.find_uv() else components.start_job(
             components.SELF_ID, "update"
         )
 

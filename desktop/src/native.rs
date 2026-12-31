@@ -26,8 +26,12 @@ use crate::i18n::{self, tr, tr_any, Lang};
 use crate::trf;
 use crate::update::{self, InstallKind, Release};
 
+mod connections;
+mod results;
 mod search;
 
+use connections::Connections;
+use results::{Results, ResultsMsg};
 use search::{profile_label, Search, SearchMsg};
 
 /// Display family (Georgia / Palatino on Windows, system serif elsewhere).
@@ -42,14 +46,11 @@ fn display_text(text: impl Into<String>, size: f32) -> egui::RichText {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Icon {
     Grid,
-    List,
-    Flask,
     Layers,
     Chart,
     Compare,
     Ladder,
     Image,
-    Folder,
     Terminal,
     Cube,
     Calendar,
@@ -72,37 +73,31 @@ enum Icon {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
     Overview,
+    Results,
     Search,
-    Runs,
-    Sandbox,
     Models,
-    Summaries,
     Compare,
-    Ladder,
     Prism,
-    Artifacts,
-    Cli,
+    Ladder,
     Mtp,
     Schedule,
+    Cli,
     System,
     Settings,
 }
 
 impl View {
-    const ALL: [View; 15] = [
+    const ALL: [View; 12] = [
         View::Overview,
+        View::Results,
         View::Search,
-        View::Runs,
-        View::Sandbox,
         View::Models,
-        View::Summaries,
         View::Compare,
-        View::Ladder,
         View::Prism,
-        View::Artifacts,
-        View::Cli,
+        View::Ladder,
         View::Mtp,
         View::Schedule,
+        View::Cli,
         View::System,
         View::Settings,
     ];
@@ -111,14 +106,11 @@ impl View {
         match self {
             View::Overview => tr("Overview"),
             View::Search => tr("Best settings"),
-            View::Runs => tr("Runs"),
-            View::Sandbox => tr("Sandbox"),
+            View::Results => tr("Results"),
             View::Models => tr("Models"),
-            View::Summaries => tr("Summaries"),
             View::Compare => tr("Compare"),
             View::Ladder => tr("Ladder"),
             View::Prism => tr("Image endpoint"),
-            View::Artifacts => tr("Artifacts"),
             View::Cli => tr("CLI & scripts"),
             View::Mtp => tr("MTP models"),
             View::Schedule => tr("Schedule"),
@@ -131,14 +123,11 @@ impl View {
         match self {
             View::Overview => Icon::Grid,
             View::Search => Icon::Sliders,
-            View::Runs => Icon::List,
-            View::Sandbox => Icon::Flask,
+            View::Results => Icon::Chart,
             View::Models => Icon::Layers,
-            View::Summaries => Icon::Chart,
             View::Compare => Icon::Compare,
             View::Ladder => Icon::Ladder,
             View::Prism => Icon::Image,
-            View::Artifacts => Icon::Folder,
             View::Cli => Icon::Terminal,
             View::Mtp => Icon::Cube,
             View::Schedule => Icon::Calendar,
@@ -149,29 +138,8 @@ impl View {
 
     fn section(self) -> &'static str {
         match self {
-            View::Overview | View::Search | View::Runs | View::Sandbox | View::Models | View::Summaries
-            | View::Compare | View::Ladder => tr("WORKSPACE"),
-            _ => tr("MACHINE"),
-        }
-    }
-
-    fn eyebrow(self) -> &'static str {
-        match self {
-            View::Overview => tr("WORKSPACE"),
-            View::Search => tr("OPTIMISATION"),
-            View::Runs => tr("HISTORY"),
-            View::Sandbox => tr("EXPERIMENTS"),
-            View::Models => tr("INVENTORY"),
-            View::Summaries => tr("INSIGHTS"),
-            View::Compare => tr("COMPARISON"),
-            View::Ladder => tr("CONTEXT"),
-            View::Prism => tr("MACHINE"),
-            View::Artifacts => tr("OUTPUTS"),
-            View::Cli => tr("TOOLING"),
-            View::Mtp => tr("HARDWARE"),
-            View::Schedule => tr("AUTOMATION"),
-            View::System => tr("MACHINE"),
-            View::Settings => tr("CONFIGURATION"),
+            View::Overview | View::Results | View::Search | View::Models | View::Compare => tr("WORKSPACE"),
+            _ => tr("TOOLS"),
         }
     }
 }
@@ -261,27 +229,6 @@ impl Palette {
         }
     }
 
-    fn chart(&self, index: usize) -> Color32 {
-        const LIGHT: [Color32; 5] = [
-            Color32::from_rgb(0x24, 0x52, 0xe0),
-            Color32::from_rgb(0x0c, 0x7c, 0x79),
-            Color32::from_rgb(0xc2, 0x74, 0x0c),
-            Color32::from_rgb(0xbe, 0x18, 0x5d),
-            Color32::from_rgb(0x6d, 0x4b, 0xd8),
-        ];
-        const DARK: [Color32; 5] = [
-            Color32::from_rgb(0xa9, 0xc1, 0xff),
-            Color32::from_rgb(0x2d, 0xd4, 0xbf),
-            Color32::from_rgb(0xfb, 0xbf, 0x24),
-            Color32::from_rgb(0xfb, 0x71, 0x85),
-            Color32::from_rgb(0xc4, 0xb5, 0xfd),
-        ];
-        if self.dark {
-            DARK[index % DARK.len()]
-        } else {
-            LIGHT[index % LIGHT.len()]
-        }
-    }
 }
 
 fn install_fonts(ctx: &egui::Context) {
@@ -455,19 +402,6 @@ fn fmt_num(value: Option<f64>, decimals: usize) -> String {
     }
 }
 
-fn fmt_ms(value: Option<f64>) -> String {
-    match value {
-        Some(v) if v.is_finite() => {
-            if v >= 1000.0 {
-                format!("{:.2} s", v / 1000.0)
-            } else {
-                format!("{v:.0} ms")
-            }
-        }
-        _ => "—".into(),
-    }
-}
-
 fn fmt_bytes(value: Option<f64>) -> String {
     match value {
         Some(v) if v > 0.0 => {
@@ -501,6 +435,11 @@ fn path_of(value: &Value, keys: &[&str]) -> String {
 
 fn model_short(id: &str) -> String {
     let id = id.rsplit('/').next().unwrap_or(id);
+    // Some programs name a model by the hash of its download.
+    let (hash, rest) = id.split_once('@').unwrap_or((id, ""));
+    if hash.len() == 40 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return trf!("Model {} {}", &hash[..8], rest).trim_end().to_string();
+    }
     truncate(id, 26)
 }
 
@@ -625,7 +564,6 @@ struct RunRow {
     status: String,
     score: Option<f64>,
     decode_tps: Option<f64>,
-    prefill_tps: Option<f64>,
     latency_s: Option<f64>,
     context: Option<i64>,
     created_at: String,
@@ -676,7 +614,7 @@ pub struct NativeApp {
     probe_refreshing: bool,
     settings_saving: bool,
     prism_running: Option<String>,
-    toast: Option<(String, Instant)>,
+    toast: Option<(String, Instant, bool)>,
     errors: Vec<String>,
     info: String,
     models: Vec<Value>,
@@ -699,7 +637,9 @@ pub struct NativeApp {
     schedule_quiet: Value,
     ladder: Vec<Value>,
     tasks: Vec<Value>,
+    model_names: Value,
     update: UpdateState,
+    restart_wanted: bool,
     components: Value,
     components_busy: bool,
     component_paths: std::collections::HashMap<String, String>,
@@ -707,12 +647,9 @@ pub struct NativeApp {
     model_filter: String,
     status_filter: String,
     range_filter: String,
-    sort_filter: String,
-    sandbox_model_filter: String,
-    sandbox_by_test: bool,
+    task_filter: String,
+    results: Results,
     settings_tab: usize,
-    run_detail: Option<Value>,
-    sandbox_detail: Option<Value>,
     model_detail: Option<String>,
     model_detail_data: Option<Value>,
     compare_a: Option<String>,
@@ -721,12 +658,17 @@ pub struct NativeApp {
     new_run_model: String,
     new_run_task: String,
     new_run_reasoning: String,
+    new_run_cad: String,
+    connections: Connections,
+    /// Set when an update waits for the person to agree to stop a test.
+    update_waits: Option<Release>,
+    auto_update: Option<bool>,
     new_run_message: String,
-    expanded_models: HashSet<String>,
 }
 
 struct RefreshData {
     version: String,
+    model_names: Value,
     models: Vec<Value>,
     runs: Vec<Value>,
     sandbox_runs: Vec<Value>,
@@ -746,6 +688,8 @@ struct RefreshData {
 
 enum WorkerMsg {
     Search(SearchMsg),
+    Results(ResultsMsg),
+    Connections(Result<Value, String>),
     Engine(Result<u16, String>),
     SettingsSaved {
         sent: Box<SettingsForm>,
@@ -815,9 +759,11 @@ fn fetch_all(port: u16) -> RefreshData {
     let quiet = get_or_err(&agent, port, "/api/schedule/quiet", &mut errors);
     let ladder = get_or_err(&agent, port, "/api/lab/ladder", &mut errors);
     let tasks = get_or_err(&agent, port, "/api/lab/sandbox-tasks", &mut errors);
+    let names = get_or_err(&agent, port, "/api/model-names", &mut errors);
     RefreshData {
         version,
         models: arr(&models, "models").to_vec(),
+        model_names: names,
         runs: arr(&runs, "runs").to_vec(),
         sandbox_runs: arr(&sandbox, "runs").to_vec(),
         status,
@@ -851,6 +797,7 @@ struct Prefs {
     lang: Option<Lang>,
     reduced_motion: Option<bool>,
     guide: Option<bool>,
+    updates: Option<bool>,
 }
 
 impl Prefs {
@@ -864,15 +811,30 @@ impl Prefs {
             lang: Lang::from_code(jstr(&value, "language")),
             reduced_motion: choice("reduced_motion"),
             guide: choice("guide"),
+            updates: choice("updates"),
         }
     }
 
     fn to_json(&self) -> Value {
         json!({
             "scale": self.scale, "dark": self.dark, "language": self.lang.map(Lang::code),
-            "reduced_motion": self.reduced_motion, "guide": self.guide,
+            "reduced_motion": self.reduced_motion, "guide": self.guide, "updates": self.updates,
         })
     }
+}
+
+/// At most one automatic question to GitHub a day.
+fn update_check_due() -> bool {
+    let file = ui_prefs_path().with_file_name("last-update-check");
+    let recent = std::fs::metadata(&file)
+        .and_then(|data| data.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < Duration::from_secs(86_400)));
+    !cfg!(test) && !recent && std::fs::write(file, "").is_ok()
+}
+
+fn update_possible() -> bool {
+    static KIND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *KIND.get_or_init(|| update::install_root().is_some_and(|root| update::install_kind(&root) != InstallKind::Other))
 }
 
 /// True when the system asks programs for less motion.
@@ -961,6 +923,7 @@ impl NativeApp {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
         let prefs = Prefs::parse(&std::fs::read_to_string(ui_prefs_path()).unwrap_or_default());
+        let auto_update = prefs.updates;
         Self {
             agent: api::agent(),
             tx,
@@ -1009,7 +972,9 @@ impl NativeApp {
             schedule_quiet: Value::Null,
             ladder: Vec::new(),
             tasks: Vec::new(),
+            model_names: Value::Null,
             update: UpdateState::Idle,
+            restart_wanted: false,
             components: Value::Null,
             components_busy: false,
             component_paths: std::collections::HashMap::new(),
@@ -1017,12 +982,9 @@ impl NativeApp {
             model_filter: "all".into(),
             status_filter: "all".into(),
             range_filter: "all".into(),
-            sort_filter: "recent".into(),
-            sandbox_model_filter: "all".into(),
-            sandbox_by_test: false,
+            task_filter: "all".into(),
+            results: Results::default(),
             settings_tab: 0,
-            run_detail: None,
-            sandbox_detail: None,
             model_detail: None,
             model_detail_data: None,
             compare_a: None,
@@ -1031,8 +993,11 @@ impl NativeApp {
             new_run_model: String::new(),
             new_run_task: String::new(),
             new_run_reasoning: "off".into(),
+            new_run_cad: "build123d".into(),
+            connections: Connections::default(),
+            update_waits: None,
+            auto_update,
             new_run_message: String::new(),
-            expanded_models: HashSet::new(),
         }
     }
 
@@ -1091,6 +1056,7 @@ impl NativeApp {
             lang: self.lang,
             reduced_motion: self.reduced_motion,
             guide: self.guide,
+            updates: self.auto_update,
         };
         if prefs == self.saved_prefs {
             return;
@@ -1110,11 +1076,17 @@ impl NativeApp {
             lang: self.lang,
             reduced_motion: self.reduced_motion,
             guide: self.guide,
+            updates: self.auto_update,
         };
     }
 
     fn push_toast(&mut self, message: impl Into<String>) {
-        self.toast = Some((message.into(), Instant::now()));
+        self.toast = Some((message.into(), Instant::now(), false));
+    }
+
+    /// A message about a problem: marked as one and shown longer.
+    fn push_error(&mut self, message: impl Into<String>) {
+        self.toast = Some((message.into(), Instant::now(), true));
     }
 
     fn unsaved(&self) -> bool {
@@ -1128,6 +1100,7 @@ impl NativeApp {
             self.version = data.version;
         }
         self.models = data.models;
+        self.model_names = data.model_names;
         self.runs = data.runs;
         self.sandbox_runs = data.sandbox_runs;
         self.status = data.status;
@@ -1150,6 +1123,7 @@ impl NativeApp {
         self.ladder = data.ladder;
         self.tasks = data.tasks;
         self.search_refreshed();
+        self.results_refreshed();
         if self.new_run_model.is_empty() {
             if let Some(first) = self.models.iter().find(|m| {
                 let id = jstr(m, "id").to_ascii_lowercase();
@@ -1370,6 +1344,57 @@ impl NativeApp {
         ui.add_space(8.0);
     }
 
+    fn measuring(&self) -> bool {
+        self.results.running() > 0 || self.results.starting || self.search_run.active() || self.prism_running.is_some()
+    }
+
+    /// Install now, or ask first when that would stop a measurement.
+    fn update_now(&mut self, release: Release) {
+        if self.measuring() {
+            self.update_waits = Some(release);
+        } else {
+            self.install_update(release);
+        }
+    }
+
+    /// The button on every page: one click updates and starts again.
+    fn update_button(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        match &self.update {
+            UpdateState::Available(release) if update_possible() => {
+                let release = (**release).clone();
+                if primary_button(ui, pal, Some(Icon::Refresh), &trf!("Update to {}", release.version)) {
+                    self.update_now(release);
+                }
+            }
+            UpdateState::Installing => {
+                ui.label(egui::RichText::new(tr("Updating…")).size(13.0).color(pal.muted));
+                ui.spinner();
+            }
+            _ => {}
+        }
+    }
+
+    fn update_question(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        let Some(release) = self.update_waits.clone() else { return };
+        egui::Window::new(tr("Program update"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ui.ctx(), |ui| {
+                ui.label(tr("A measurement is running. The update stops it."));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if primary_button(ui, pal, None, tr("Stop it and update")) {
+                        self.update_waits = None;
+                        self.install_update(release);
+                    }
+                    if ui.button(tr("Later")).clicked() {
+                        self.update_waits = None;
+                    }
+                });
+            });
+    }
+
     fn check_update(&mut self) {
         self.update = UpdateState::Checking;
         let tx = self.tx.clone();
@@ -1385,7 +1410,9 @@ impl NativeApp {
         let child = self.child.clone();
         thread::spawn(move || {
             let result = if update::install_kind(&root) == InstallKind::Git {
-                update::git_pull(&root).map(|_| ())
+                std::env::current_exe()
+                    .map_err(|error| error.to_string())
+                    .and_then(|exe| update::update_checkout(&release, &root, &exe, || engine::stop(&child)))
             } else {
                 update::install(&release, &root, || engine::stop(&child))
             };
@@ -1440,9 +1467,8 @@ impl NativeApp {
                     if kind == InstallKind::Other {
                         ui.label(text(tr("Download the new package from that page and unpack it over this folder."), pal.muted));
                     } else {
-                        ui.label(text(tr("Installing stops the engine and any measurement that is running."), pal.muted));
-                        if ui.button(tr("Install update")).clicked() {
-                            self.install_update(*release);
+                        if ui.button(tr("Update and restart")).clicked() {
+                            self.update_now(*release);
                         }
                     }
                 }
@@ -1451,6 +1477,10 @@ impl NativeApp {
             let busy = matches!(self.update, UpdateState::Checking | UpdateState::Installing);
             if ui.add_enabled(!busy, egui::Button::new(tr("Check for updates"))).clicked() {
                 self.check_update();
+            }
+            let mut automatic = self.auto_update != Some(false);
+            if ui.checkbox(&mut automatic, tr("Look for a new version on GitHub once a day")).changed() {
+                self.auto_update = Some(automatic);
             }
         });
     }
@@ -1462,8 +1492,15 @@ impl NativeApp {
                 self.port = Some(port);
                 self.engine = EngineState::Ready;
                 self.refresh();
+                // The new version works, so the previous one is not needed.
+                thread::spawn(update::clean_old);
+                if self.auto_update != Some(false) && update_check_due() {
+                    self.check_update();
+                }
             }
             WorkerMsg::Search(message) => self.search_message(message),
+            WorkerMsg::Results(message) => self.results_message(message),
+            WorkerMsg::Connections(answer) => self.connections_message(answer),
             WorkerMsg::Engine(Err(reason)) => self.engine = EngineState::Failed(reason),
             WorkerMsg::SettingsSaved { sent, result } => self.settings_saved(*sent, result),
             WorkerMsg::UpdateChecked(result) => {
@@ -1478,8 +1515,12 @@ impl NativeApp {
             WorkerMsg::UpdateInstalled(result) => {
                 self.update = match result {
                     Ok(()) => UpdateState::Installed,
-                    Err(reason) => UpdateState::Failed(reason),
+                    Err(reason) => {
+                        self.push_error(reason.clone());
+                        UpdateState::Failed(reason)
+                    }
                 };
+                self.restart_wanted = matches!(self.update, UpdateState::Installed);
                 // The update stopped the engine; bring it back when it failed.
                 let gone = self.child.lock().is_ok_and(|child| child.is_none());
                 if matches!(self.update, UpdateState::Failed(_)) && gone {
@@ -1522,12 +1563,15 @@ impl NativeApp {
                 }
                 match result {
                     Ok(value) => {
+                        let failed = value.pointer("/job/status").and_then(Value::as_str) == Some("failed");
                         self.components = value;
-                        if let Some(toast) = toast {
-                            self.push_toast(toast);
+                        match toast {
+                            Some(toast) if failed => self.push_error(toast),
+                            Some(toast) => self.push_toast(toast),
+                            None => {}
                         }
                     }
-                    Err(error) => self.push_toast(error),
+                    Err(error) => self.push_error(error),
                 }
             }
             WorkerMsg::PrismDone {
@@ -1579,7 +1623,9 @@ impl NativeApp {
                 return name.to_string();
             }
         }
-        model_short(id)
+        // The model program is closed or no longer has it: the name from its last use.
+        let known = jstr(&self.model_names, id);
+        if known.is_empty() { model_short(id) } else { known.to_string() }
     }
 
     fn loaded_ids(&self) -> HashSet<String> {
@@ -1612,7 +1658,7 @@ impl NativeApp {
                     started.to_string()
                 }
             };
-            let name = format!("{} · {}", if profile.is_empty() { tr("run").to_string() } else { tr_any(&profile) }, model_id);
+            let name = if profile.is_empty() { tr("Best settings").to_string() } else { format!("{} · {}", tr("Best settings"), tr_any(&profile)) };
             rows.push(RunRow {
                 id,
                 name,
@@ -1623,7 +1669,6 @@ impl NativeApp {
                 status,
                 score: jf(run, "best_quality").map(|v| v * 100.0),
                 decode_tps: jf(run, "best_gen_tok_s"),
-                prefill_tps: None,
                 latency_s: jf(run, "duration_seconds"),
                 context: ji(run, "best_context_length"),
                 created_at: created,
@@ -1645,7 +1690,7 @@ impl NativeApp {
                     model_id,
                     jstr(run, "ts")
                 ),
-                name: task.clone(),
+                name: self.test_label(&task),
                 task: task.clone(),
                 model_id: model_id.clone(),
                 model_label: self.model_label(&model_id),
@@ -1653,7 +1698,6 @@ impl NativeApp {
                 status,
                 score,
                 decode_tps: jf(run, "generation_tok_s"),
-                prefill_tps: jf(run, "prefill_tok_s"),
                 latency_s: jf(run, "duration_s"),
                 context,
                 created_at: jstr(run, "ts").to_string(),
@@ -1672,7 +1716,7 @@ impl NativeApp {
             "30d" => Some(iso_day(30)),
             _ => None,
         };
-        let mut rows: Vec<RunRow> = self
+        let rows: Vec<RunRow> = self
             .all_runs()
             .into_iter()
             .filter(|row| {
@@ -1680,6 +1724,9 @@ impl NativeApp {
                     return false;
                 }
                 if self.model_filter != "all" && row.model_id != self.model_filter {
+                    return false;
+                }
+                if self.task_filter != "all" && row.task != self.task_filter {
                     return false;
                 }
                 if self.status_filter != "all" && row.status != self.status_filter {
@@ -1698,12 +1745,6 @@ impl NativeApp {
                 true
             })
             .collect();
-        match self.sort_filter.as_str() {
-            "score" => rows.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal)),
-            "decode" => rows.sort_by(|a, b| b.decode_tps.partial_cmp(&a.decode_tps).unwrap_or(std::cmp::Ordering::Equal)),
-            "latency" => rows.sort_by(|a, b| a.latency_s.partial_cmp(&b.latency_s).unwrap_or(std::cmp::Ordering::Equal)),
-            _ => {}
-        }
         rows
     }
 
@@ -1757,7 +1798,7 @@ impl NativeApp {
                     }
                     if view.section() != section {
                         section = view.section();
-                        if section == tr("MACHINE") {
+                        if section == tr("TOOLS") {
                             ui.add_space(10.0);
                         }
                         ui.add_space(4.0);
@@ -1769,7 +1810,7 @@ impl NativeApp {
                         );
                         ui.add_space(2.0);
                     }
-                    let badge = if view == View::Runs && runs_count > 0 {
+                    let badge = if view == View::Results && runs_count > 0 {
                         Some(runs_count.to_string())
                     } else {
                         None
@@ -1872,6 +1913,7 @@ impl NativeApp {
                 if icon_button(ui, pal, Icon::Refresh, tr("Refresh all data")) {
                     self.refresh();
                 }
+                self.update_button(ui, pal);
                 let picker = egui::ComboBox::from_id_salt("ui-scale-quick")
                     .width(68.0)
                     .selected_text(egui::RichText::new(format!("{:.0}%", self.ui_scale * 100.0)).size(13.0))
@@ -1896,19 +1938,20 @@ impl NativeApp {
                     .corner_radius(egui::CornerRadius::same(9))
                     .inner_margin(egui::Margin::symmetric(10, 7))
                     .show(ui, |ui| {
-                        ui.horizontal_centered(|ui| {
+                        ui.horizontal(|ui| {
                             let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                             paint_icon(ui.painter(), rect, Icon::Search, pal.muted, 1.75);
                             let response = ui.add(
                                 egui::TextEdit::singleline(&mut self.search)
                                     .frame(egui::Frame::NONE)
+                                    .align(egui::Align2::LEFT_CENTER)
                                     .hint_text(tr("Search runs…"))
                                     .desired_width(170.0),
                             );
                             if response.lost_focus()
                                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
                             {
-                                self.view = View::Runs;
+                                self.view = View::Results;
                                 self.model_detail = None;
                             }
                         });
@@ -1931,205 +1974,103 @@ impl NativeApp {
     // ------------------------------------------------------------------
 
     fn page_header(&mut self, ui: &mut egui::Ui, pal: &Palette, subtitle: &str) {
-        ui.label(
-            egui::RichText::new(self.view.eyebrow())
-                .size(13.0)
-                .strong()
-                .color(pal.accent),
-        );
-        ui.add_space(1.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                display_text(self.view.label(), 36.0)
-                    .strong()
-                    .color(pal.text),
-            );
-        });
+        ui.label(display_text(self.view.label(), 28.0).strong().color(pal.text));
         ui.label(egui::RichText::new(subtitle).size(13.0).color(pal.muted));
         ui.add_space(10.0);
     }
 
     fn overview(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(
-            ui,
-            pal,
-            tr("Decode and prefill are shown separately — they are different measurements on different parts of the request.")
-        );
+        ui.horizontal(|ui| {
+            ui.label(display_text(View::Overview.label(), 28.0).strong().color(pal.text));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.range_picker(ui));
+        });
+        ui.add_space(6.0);
         if self.guide_visible() {
             self.guide_panel(ui, pal);
             ui.add_space(10.0);
         }
-        notice(ui, pal, tr("Metric note: prefill = prompt processing tokens/s; decode = generated tokens/s"));
+        let running = self.results.live.iter().find(|job| matches!(jstr(job, "status"), "pending" | "running")).cloned();
+        if let Some(job) = running {
+            let test = trf!("{} is working on: {}", self.model_label(jstr(&job, "model")), self.test_label(jstr(&job, "task")));
+            panel(ui, pal, &test, "", |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    if ui.button(tr("Watch it live")).clicked() {
+                        self.results.selected = None;
+                        self.view = View::Results;
+                    }
+                });
+            });
+            ui.add_space(10.0);
+        }
+        // Only the time range counts here; the other filters belong to Results.
+        let oldest = match self.range_filter.as_str() {
+            "24h" => iso_day(1),
+            "7d" => iso_day(7),
+            "30d" => iso_day(30),
+            _ => String::new(),
+        };
+        let rows: Vec<RunRow> = self.all_runs().into_iter().filter(|row| row.created_at >= oldest).collect();
+        let scores = results::by_model(&rows, results::test_score, "");
+        let speeds = results::by_model(&rows, |row| row.decode_tps.filter(|value| *value > 0.0), "tok/s");
+        let passed = rows.iter().filter(|row| row.status == "success").count();
+        let count = |value: usize| value.to_string();
+        ui.columns(4, |cols| {
+            kpi_card(&mut cols[0], pal, tr("Runs"), &count(rows.len()), "", &trf!("{} passed", passed));
+            kpi_card(&mut cols[1], pal, tr("Models tested"), &count(rows.iter().map(|row| &row.model_id).collect::<HashSet<_>>().len()), "", &trf!("{} on this computer", self.models.len()));
+            let best = scores.first();
+            kpi_card(&mut cols[2], pal, tr("Best score"), &fmt_num(best.map(|bar| bar.value), 0), "/100", &truncate(best.map_or("", |bar| &bar.label), 30));
+            let fastest = speeds.first();
+            kpi_card(&mut cols[3], pal, tr("Fastest model"), &fmt_num(fastest.map(|bar| bar.value), 1), "tok/s", &truncate(fastest.map_or("", |bar| &bar.label), 30));
+        });
+        ui.add_space(10.0);
+        let mut model = None;
+        ui.columns(2, |cols| {
+            results::chart_card(&mut cols[0], pal, tr("Average test score"), tr("Out of 100. Click a model to see its runs."), |ui| {
+                model = results::bar_chart(ui, pal, &scores, 100.0, "", 8);
+            });
+            results::chart_card(&mut cols[1], pal, tr("Writing speed"), tr("Average number of generated tokens per second."), |ui| {
+                let max = speeds.first().map_or(1.0, |bar| bar.value);
+                if let Some(id) = results::bar_chart(ui, pal, &speeds, max, "t/s", 8) {
+                    model = Some(id);
+                }
+            });
+        });
+        if let Some(id) = model {
+            self.clear_filters();
+            self.model_filter = id;
+            self.results.selected = None;
+            self.view = View::Results;
+        }
+        ui.add_space(10.0);
+        ui.columns(2, |cols| {
+            panel(&mut cols[0], pal, tr("Score over time"), "", |ui| {
+                let points: Vec<f64> = rows.iter().rev().filter_map(results::test_score).collect();
+                line_chart(ui, pal, &points, 150.0);
+            });
+            panel(&mut cols[1], pal, tr("Latest runs"), "", |ui| {
+                if rows.is_empty() {
+                    empty_state(ui, pal, tr("No runs yet."));
+                }
+                for row in rows.iter().take(5) {
+                    let (icon, color, state) = results::state_of(pal, &row.status);
+                    ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                        paint_icon(ui.painter(), rect, icon, color, 2.0);
+                        let text = egui::RichText::new(truncate(&row.name, 34)).size(13.5).color(pal.text);
+                        if ui.add(egui::Button::new(text).frame(false)).on_hover_text(state).clicked() {
+                            self.results.select(row.id.clone());
+                            self.view = View::Results;
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(egui::RichText::new(truncate(&row.model_label, 26)).size(13.0).color(pal.muted));
+                        });
+                    });
+                }
+            });
+        });
         ui.add_space(10.0);
         self.system_snapshot(ui, pal);
-        ui.add_space(10.0);
-
-        let rows = self.filtered_rows();
-        ui.horizontal(|ui| {
-            let picker = egui::ComboBox::from_id_salt("range")
-                .selected_text(match self.range_filter.as_str() {
-                    "24h" => tr("Last 24 hours"),
-                    "7d" => tr("Last 7 days"),
-                    "30d" => tr("Last 30 days"),
-                    _ => tr("All time"),
-                })
-                .show_ui(ui, |ui| {
-                    for (value, label) in [
-                        ("24h", tr("Last 24 hours")),
-                        ("7d", tr("Last 7 days")),
-                        ("30d", tr("Last 30 days")),
-                        ("all", tr("All time")),
-                    ] {
-                        ui.selectable_value(&mut self.range_filter, value.to_string(), label);
-                    }
-                }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Time range")));
-            let picker = egui::ComboBox::from_id_salt("overview-model")
-                .selected_text(if self.model_filter == "all" {
-                    tr("All models").into()
-                } else {
-                    self.model_label(&self.model_filter)
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.model_filter, "all".into(), tr("All models"));
-                    let models: Vec<(String, String)> = self
-                        .models
-                        .iter()
-                        .map(|m| (jstr(m, "id").to_string(), self.model_label(jstr(m, "id"))))
-                        .collect();
-                    for (id, label) in models {
-                        ui.selectable_value(&mut self.model_filter, id, label);
-                    }
-                }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Model")));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(egui::RichText::new(trf!("{} runs in selection", rows.len())).size(13.0).color(pal.muted));
-            });
-        });
-        ui.add_space(8.0);
-
-        let scored: Vec<f64> = rows
-            .iter()
-            .filter_map(|r| r.score)
-            .filter(|score| *score > 0.0)
-            .collect();
-        let avg_score = if scored.is_empty() { None } else { Some(scored.iter().sum::<f64>() / scored.len() as f64) };
-        let lat: Vec<f64> = rows.iter().filter_map(|r| r.latency_s).collect();
-        let avg_lat = if lat.is_empty() { None } else { Some(lat.iter().sum::<f64>() / lat.len() as f64) };
-        let dec: Vec<f64> = rows.iter().filter_map(|r| r.decode_tps).collect();
-        let avg_dec = if dec.is_empty() { None } else { Some(dec.iter().sum::<f64>() / dec.len() as f64) };
-        let pre: Vec<f64> = rows.iter().filter_map(|r| r.prefill_tps).collect();
-        let avg_pre = if pre.is_empty() { None } else { Some(pre.iter().sum::<f64>() / pre.len() as f64) };
-
-        ui.columns(5, |cols| {
-            kpi_card(&mut cols[0], pal, tr("TOTAL RUNS"), &format!("{}", rows.len()), "", tr("in this selection"));
-            kpi_card(&mut cols[1], pal, tr("AVG QUALITY SCORE"), &fmt_num(avg_score, 1), "/100", tr("in this selection"));
-            kpi_card(&mut cols[2], pal, tr("AVG LATENCY"), &fmt_num(avg_lat, 2), "s", tr("in this selection"));
-            kpi_card(&mut cols[3], pal, tr("DECODE SPEED"), &fmt_num(avg_dec, 1), "tok/s", tr("generated tokens"));
-            kpi_card(&mut cols[4], pal, tr("PREFILL SPEED"), &fmt_num(avg_pre, 1), "tok/s", tr("prompt processing"));
-        });
-        ui.add_space(10.0);
-
-        ui.columns(2, |cols| {
-            panel(&mut cols[0], pal, tr("Quality score over time"), tr("Latest scored runs in the selection"), |ui| {
-                let mut scored: Vec<(String, f64)> = rows
-                    .iter()
-                    .filter_map(|r| {
-                        r.score
-                            .filter(|score| *score > 0.0)
-                            .map(|score| (r.created_at.clone(), score))
-                    })
-                    .collect();
-                scored.sort_by(|a, b| a.0.cmp(&b.0));
-                let points: Vec<f64> = scored.iter().map(|(_, score)| *score).collect();
-                line_chart(ui, pal, &points, 140.0);
-            });
-            panel(&mut cols[1], pal, tr("Model usage"), tr("Share of runs in the selection"), |ui| {
-                let mut counts: Vec<(String, usize)> = Vec::new();
-                for row in &rows {
-                    if let Some(entry) = counts.iter_mut().find(|(label, _)| label == &row.model_label) {
-                        entry.1 += 1;
-                    } else {
-                        counts.push((row.model_label.clone(), 1));
-                    }
-                }
-                counts.sort_by_key(|entry| std::cmp::Reverse(entry.1));
-                donut_chart(ui, pal, &counts, 150.0);
-            });
-        });
-        ui.add_space(10.0);
-        panel(ui, pal, tr("Decode speed by model"), tr("Generated tokens per second — not prompt processing"), |ui| {
-            let mut sums: Vec<(String, f64, f64)> = Vec::new();
-            for row in &rows {
-                if let Some(tps) = row.decode_tps {
-                    if let Some(entry) = sums.iter_mut().find(|entry| entry.0 == row.model_label) {
-                        entry.1 += tps;
-                        entry.2 += 1.0;
-                    } else {
-                        sums.push((row.model_label.clone(), tps, 1.0));
-                    }
-                }
-            }
-            let mut values: Vec<(String, f64)> =
-                sums.into_iter().map(|(label, sum, count)| (label, sum / count)).collect();
-            values.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            if values.is_empty() {
-                empty_state(ui, pal, tr("No measured decode speeds yet."));
-            }
-            let fastest = values.first().map_or(1.0, |entry| entry.1.max(0.1));
-            for (label, value) in values.iter().take(8) {
-                ui.horizontal(|ui| {
-                    ui.add_sized([170.0, 20.0], egui::Label::new(egui::RichText::new(truncate(label, 26)).size(13.0)));
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 70.0, 18.0), Sense::hover());
-                    let width = ((*value / fastest).clamp(0.02, 1.0) as f32) * rect.width();
-                    ui.painter().rect_filled(rect, egui::CornerRadius::same(4), pal.card_alt);
-                    let fill = Rect::from_min_size(rect.min, Vec2::new(width.max(4.0), rect.height()));
-                    ui.painter().rect_filled(fill, egui::CornerRadius::same(4), pal.accent);
-                    ui.label(egui::RichText::new(format!("{value:.1} t/s")).size(13.0).color(pal.text));
-                });
-            }
-        });
-        ui.add_space(10.0);
-        panel(ui, pal, tr("Runs by model"), tr("Expand a model to see its runs"), |ui| {
-            let mut grouped: Vec<(String, Vec<RunRow>)> = Vec::new();
-            for row in &rows {
-                if let Some(entry) = grouped.iter_mut().find(|(label, _)| label == &row.model_label) {
-                    entry.1.push(row.clone());
-                } else {
-                    grouped.push((row.model_label.clone(), vec![row.clone()]));
-                }
-            }
-            if grouped.is_empty() {
-                empty_state(ui, pal, tr("No runs in this selection."));
-            }
-            for (label, runs) in grouped {
-                let expanded = self.expanded_models.contains(&label);
-                let head = ui.horizontal(|ui| {
-                    let chevron = if expanded { "–" } else { "+" };
-                    if ui.add(egui::Button::new(egui::RichText::new(format!("{chevron} {label}")).strong()).frame(false)).clicked() {
-                        if expanded {
-                            self.expanded_models.remove(&label);
-                        } else {
-                            self.expanded_models.insert(label.clone());
-                        }
-                    }
-                    ui.label(egui::RichText::new(trf!("{} runs", runs.len())).size(13.0).color(pal.muted));
-                });
-                let _ = head;
-                if self.expanded_models.contains(&label) {
-                    ui.add_space(2.0);
-                    for run in runs.iter().take(8) {
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(truncate(&run.name, 36)).size(13.0));
-                            status_pill(ui, pal, &run.status);
-                            score_pill(ui, pal, run.score);
-                            ui.label(egui::RichText::new(format!("{} t/s", fmt_num(run.decode_tps, 1))).size(13.0).color(pal.muted));
-                        });
-                    }
-                }
-                ui.separator();
-            }
-        });
     }
 
     fn system_snapshot(&self, ui: &mut egui::Ui, pal: &Palette) {
@@ -2183,202 +2124,6 @@ impl NativeApp {
                     }
                 });
             });
-    }
-
-    fn runs_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(
-            ui,
-            pal,
-            tr("Search, filter and tidy runs. Decode is generation speed; prefill is prompt processing — never mixed.")
-        );
-        let rows = self.filtered_rows();
-        panel(ui, pal, tr("Run history"), &trf!("Showing {} of {} runs", rows.len(), (self.runs.len() + self.sandbox_runs.len())), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search runs...")).desired_width(180.0));
-                let picker = egui::ComboBox::from_id_salt("runs-model")
-                    .selected_text(if self.model_filter == "all" { tr("All models").into() } else { self.model_label(&self.model_filter) })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.model_filter, "all".into(), tr("All models"));
-                        let models: Vec<(String, String)> = self.models.iter().map(|m| (jstr(m, "id").to_string(), self.model_label(jstr(m, "id")))).collect();
-                        for (id, label) in models {
-                            ui.selectable_value(&mut self.model_filter, id, label);
-                        }
-                    }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Model")));
-                let picker = egui::ComboBox::from_id_salt("runs-status")
-                    .selected_text(match self.status_filter.as_str() {
-                        "success" => tr("Success"),
-                        "completed" => tr("Completed"),
-                        "failed" => tr("Failed"),
-                        "running" => tr("Running"),
-                        "not_measured" => tr("Not measured"),
-                        _ => tr("All statuses"),
-                    })
-                    .show_ui(ui, |ui| {
-                        for (value, label) in [
-                            ("all", tr("All statuses")),
-                            ("success", tr("Success")),
-                            ("completed", tr("Completed")),
-                            ("failed", tr("Failed")),
-                            ("running", tr("Running")),
-                            ("not_measured", tr("Not measured")),
-                        ] {
-                            ui.selectable_value(&mut self.status_filter, value.into(), label);
-                        }
-                    }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Status")));
-                let picker = egui::ComboBox::from_id_salt("runs-sort")
-                    .selected_text(match self.sort_filter.as_str() {
-                        "score" => tr("Highest score"),
-                        "decode" => tr("Fastest decode"),
-                        "latency" => tr("Lowest latency"),
-                        _ => tr("Newest first"),
-                    })
-                    .show_ui(ui, |ui| {
-                        for (value, label) in [
-                            ("recent", tr("Newest first")),
-                            ("score", tr("Highest score")),
-                            ("decode", tr("Fastest decode")),
-                            ("latency", tr("Lowest latency")),
-                        ] {
-                            ui.selectable_value(&mut self.sort_filter, value.into(), label);
-                        }
-                    }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Order")));
-                if ui.button(tr("Clear filters")).clicked() {
-                    self.search.clear();
-                    self.model_filter = "all".into();
-                    self.status_filter = "all".into();
-                }
-            });
-            ui.add_space(6.0);
-            if rows.is_empty() {
-                empty_state(ui, pal, tr("No runs match. Try a different search or clear the filters."));
-                return;
-            }
-            egui::ScrollArea::vertical().max_height(500.0).id_salt("runs_scroll").show(ui, |ui| {
-                egui::Grid::new("runs_table").num_columns(7).striped(true).spacing([14.0, 6.0]).show(ui, |ui| {
-                    for header in [tr("Run"), tr("Model"), tr("Status"), tr("Score"), tr("Decode"), tr("Prefill"), tr("Latency")] {
-                        ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
-                    }
-                    ui.end_row();
-                    let mut selected_id: Option<String> = None;
-                    for row in &rows {
-                        let clicked = ui
-                            .add(egui::Button::new(egui::RichText::new(truncate(&row.name, 34)).size(13.0)).frame(false))
-                            .on_hover_text(&row.created_at)
-                            .clicked();
-                        ui.label(egui::RichText::new(truncate(&row.model_label, 24)).size(13.0));
-                        status_pill(ui, pal, &row.status);
-                        score_pill(ui, pal, row.score);
-                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(row.decode_tps, 1))).size(13.0));
-                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(row.prefill_tps, 1))).size(13.0));
-                        ui.label(egui::RichText::new(fmt_ms(row.latency_s.map(|v| v * 1000.0))).size(13.0));
-                        ui.end_row();
-                        if clicked {
-                            selected_id = Some(row.id.clone());
-                        }
-                    }
-                    if let Some(id) = selected_id {
-                        let run = rows.iter().find(|r| r.id == id).cloned();
-                        if let Some(run) = run {
-                            self.run_detail = Some(run.raw.clone());
-                        }
-                    }
-                });
-            });
-        });
-    }
-
-    fn sandbox_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(
-            ui,
-            pal,
-            tr("Runs grouped by task and model. Failed and not-measured runs stay visible.")
-        );
-        let total = self.sandbox_runs.len();
-        let passed = self.sandbox_runs.iter().filter(|r| jbool(r, "final_success")).count();
-        let failed = total.saturating_sub(passed);
-        ui.horizontal(|ui| {
-            kpi_card(ui, pal, tr("SANDBOX RUNS"), &total.to_string(), "", "");
-            kpi_card(ui, pal, tr("PASSED"), &passed.to_string(), "", "");
-            kpi_card(ui, pal, tr("FAILED"), &failed.to_string(), "", "");
-        });
-        ui.add_space(8.0);
-        panel(ui, pal, tr("Sandbox runs"), tr("Newest first"), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search task or model...")).desired_width(180.0));
-                let picker = egui::ComboBox::from_id_salt("sb-model")
-                    .selected_text(if self.sandbox_model_filter == "all" { tr("All models").into() } else { self.model_label(&self.sandbox_model_filter) })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.sandbox_model_filter, "all".into(), tr("All models"));
-                        let models: Vec<(String, String)> = self.models.iter().map(|m| (jstr(m, "id").to_string(), self.model_label(jstr(m, "id")))).collect();
-                        for (id, label) in models {
-                            ui.selectable_value(&mut self.sandbox_model_filter, id, label);
-                        }
-                    }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Model")));
-                if ui.selectable_label(!self.sandbox_by_test, tr("By model")).clicked() {
-                    self.sandbox_by_test = false;
-                }
-                if ui.selectable_label(self.sandbox_by_test, tr("By test")).clicked() {
-                    self.sandbox_by_test = true;
-                }
-                if ui.button(tr("Run sandbox task")).clicked() {
-                    self.new_run_open = true;
-                }
-            });
-            ui.add_space(4.0);
-            let query = self.search.trim().to_ascii_lowercase();
-            let mut rows: Vec<Value> = self
-                .sandbox_runs
-                .iter()
-                .filter(|r| {
-                    if self.sandbox_model_filter != "all" && jstr(r, "model") != self.sandbox_model_filter {
-                        return false;
-                    }
-                    if !query.is_empty() {
-                        let hay = format!("{} {}", jstr(r, "task"), jstr(r, "model")).to_ascii_lowercase();
-                        if !hay.contains(&query) {
-                            return false;
-                        }
-                    }
-                    true
-                })
-                .cloned()
-                .collect();
-            rows.sort_by(|a, b| jstr(b, "ts").cmp(jstr(a, "ts")));
-            if rows.is_empty() {
-                empty_state(ui, pal, tr("No sandbox runs yet. Start one with New run."));
-                return;
-            }
-            egui::ScrollArea::vertical().max_height(430.0).id_salt("sandbox_scroll").show(ui, |ui| {
-                egui::Grid::new("sandbox_table").num_columns(7).striped(true).spacing([12.0, 5.0]).show(ui, |ui| {
-                    for header in [tr("Task"), tr("Model"), tr("Status"), tr("Score"), tr("Decode"), tr("Context"), tr("Generate")] {
-                        ui.label(egui::RichText::new(header).size(13.0).strong().color(pal.muted));
-                    }
-                    ui.end_row();
-                    let mut selected: Option<Value> = None;
-                    for run in &rows {
-                        let status = normalize_sandbox_status(jstr(run, "status"), run);
-                        let task = jstr(run, "task");
-                        if ui.add(egui::Button::new(egui::RichText::new(task).size(13.0)).frame(false)).clicked() {
-                            selected = Some(run.clone());
-                        }
-                        ui.label(egui::RichText::new(model_short(jstr(run, "model"))).size(13.0));
-                        status_pill(ui, pal, &status);
-                        score_pill(ui, pal, jf(run, "final_score").map(|v| v * 100.0));
-                        ui.label(egui::RichText::new(format!("{} t/s", fmt_num(jf(run, "generation_tok_s"), 1))).size(13.0));
-                        ui.label(egui::RichText::new(fmt_context(run.get("settings").and_then(|s| ji(s, "context_length")))).size(13.0));
-                        ui.label(egui::RichText::new(fmt_ms(jf(run, "generate_s").map(|v| v * 1000.0))).size(13.0));
-                        ui.end_row();
-                    }
-                    if let Some(run) = selected {
-                        self.sandbox_detail = Some(run);
-                    }
-                });
-            });
-        });
     }
 
     fn models_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
@@ -2547,8 +2292,7 @@ impl NativeApp {
         });
     }
 
-    fn summaries_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, tr("Best-category and model ratings computed from the locally recorded runs."));
+    fn model_ratings(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         let runs = self.all_runs();
         /// Id, name, number of runs, scores and decode speeds.
         type Row = (String, String, usize, Vec<f64>, Vec<f64>);
@@ -2655,6 +2399,8 @@ impl NativeApp {
                 ui.label(egui::RichText::new(format!("B: {} · {}", b.name, b.status)).size(13.0).color(pal.muted));
             }
         });
+        ui.add_space(10.0);
+        self.model_ratings(ui, pal);
     }
 
     fn ladder_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
@@ -2800,45 +2546,6 @@ impl NativeApp {
                 result,
                 outputs,
             });
-        });
-    }
-
-    fn artifacts_view(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        self.page_header(ui, pal, tr("Every generated file attached to sandbox and image-endpoint runs."));
-        panel(ui, pal, tr("Sandbox outputs"), tr("Runs with artifacts"), |ui| {
-            let runs: Vec<&Value> = self
-                .sandbox_runs
-                .iter()
-                .filter(|r| !arr(r, "artifacts").is_empty())
-                .collect();
-            if runs.is_empty() {
-                empty_state(ui, pal, tr("No sandbox artifacts yet."));
-            }
-            for run in runs.into_iter().take(40) {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(jstr(run, "task")).strong());
-                    ui.label(egui::RichText::new(model_short(jstr(run, "model"))).size(13.0).color(pal.muted));
-                    let names: Vec<String> = arr(run, "artifacts")
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect();
-                    ui.label(egui::RichText::new(names.join(", ")).size(13.0).color(pal.muted));
-                });
-            }
-        });
-        ui.add_space(8.0);
-        panel(ui, pal, tr("Image & voice endpoint outputs"), tr("Files made by the image and voice tests"), |ui| {
-            if self.prism_outputs.is_empty() {
-                empty_state(ui, pal, tr("No image outputs yet."));
-            }
-            for output in &self.prism_outputs {
-                ui.horizontal(|ui| {
-                    badge(ui, pal, jstr(output, "type"), pal.accent, pal.card_alt);
-                    ui.label(jstr(output, "name"));
-                    ui.label(egui::RichText::new(fmt_bytes(jf(output, "size"))).size(13.0).color(pal.muted));
-                });
-            }
         });
     }
 
@@ -3186,6 +2893,8 @@ impl NativeApp {
             self.component_action("GET", String::new(), None, None);
         }
         let flag = |item: &Value, key: &str| item.get(key).and_then(Value::as_bool).unwrap_or(false);
+        self.connections_panel(ui, pal);
+        ui.add_space(10.0);
         let items = arr(&self.components, "components").to_vec();
         let job = self.components.get("job").cloned().unwrap_or(Value::Null);
         let running = jstr(&job, "status") == "running";
@@ -3208,6 +2917,8 @@ impl NativeApp {
                     ui.label(egui::RichText::new(jstr(item, "name")).strong());
                     if mine && running {
                         badge(ui, pal, tr("WORKING"), pal.muted, pal.card_alt);
+                    } else if flag(item, "damaged") {
+                        badge(ui, pal, tr("DAMAGED"), pal.error, pal.error_bg);
                     } else if newer {
                         badge(ui, pal, tr("UPDATE AVAILABLE"), pal.accent_text, pal.accent);
                     } else if installed {
@@ -3218,7 +2929,7 @@ impl NativeApp {
                     let run = if flag(item, "can_install") {
                         Some((tr("Install"), "install"))
                     } else if flag(item, "can_update") {
-                        Some((tr("Update"), "update"))
+                        Some((if flag(item, "damaged") { tr("Repair") } else { tr("Update") }, "update"))
                     } else {
                         None
                     };
@@ -3311,153 +3022,83 @@ impl NativeApp {
     // Detail windows / new run dialog
     // ------------------------------------------------------------------
 
-    fn detail_windows(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        let mut close_run = false;
-        if let Some(detail) = self.run_detail.clone() {
-            egui::Window::new(tr("Run detail"))
-                .collapsible(false)
-                .resizable(true)
-                .default_width(720.0)
-                .show(ui.ctx(), |ui| {
-                    let model = path_of(&detail, &["model", "id"]);
-                    ui.label(egui::RichText::new(format!("{} · {}", path_of(&detail, &["profile"]), model)).strong().size(16.0));
-                    ui.add_space(4.0);
-                    for (key, value) in [
-                        ("ID", jstr(&detail, "id").to_string()),
-                        (tr("Status"), tr_any(jstr(&detail, "status"))),
-                        (tr("Stage"), tr_any(jstr(&detail, "stage"))),
-                        (tr("Created"), jstr(&detail, "created_at").to_string()),
-                        (tr("Duration"), fmt_num(jf(&detail, "duration_seconds"), 2) + " s"),
-                        (tr("Best generation tok/s"), fmt_num(jf(&detail, "best_gen_tok_s"), 2)),
-                        (tr("Best quality"), fmt_num(jf(&detail, "best_quality"), 4)),
-                        (tr("Best context"), fmt_context(ji(&detail, "best_context_length"))),
-                        (tr("Validated winner"), if jbool(&detail, "has_validated_winner") { tr("Yes") } else { tr("No") }.to_string()),
-                    ] {
-                        if !value.is_empty() {
-                            about_row(ui, pal, key, &value);
-                        }
-                    }
-                    let error = jstr(&detail, "error");
-                    if !error.is_empty() {
-                        ui.label(egui::RichText::new(error).color(pal.error));
-                    }
-                    ui.add_space(6.0);
-                    ui.collapsing(tr("Full JSON"), |ui| {
-                        let pretty = serde_json::to_string_pretty(&detail).unwrap_or_default();
-                        egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                            ui.add(egui::Label::new(egui::RichText::new(pretty).monospace().size(13.0)));
-                        });
-                    });
-                    ui.add_space(6.0);
-                    if ui.button(tr("Close")).clicked() {
-                        close_run = true;
-                    }
-                });
-        }
-        if close_run {
-            self.run_detail = None;
-        }
-
-        let mut close_sandbox = false;
-        if let Some(detail) = self.sandbox_detail.clone() {
-            egui::Window::new(tr("Sandbox run detail"))
-                .collapsible(false)
-                .resizable(true)
-                .default_width(720.0)
-                .show(ui.ctx(), |ui| {
-                    let task = jstr(&detail, "task");
-                    let model = jstr(&detail, "model");
-                    ui.label(egui::RichText::new(format!("{task} · {model}")).strong().size(16.0));
-                    ui.add_space(4.0);
-                    for (key, value) in [
-                        (tr("Time"), jstr(&detail, "ts").to_string()),
-                        (tr("Status"), normalize_sandbox_status(jstr(&detail, "status"), &detail)),
-                        (tr("Final score"), fmt_num(jf(&detail, "final_score").map(|v| v * 100.0), 1)),
-                        (tr("Generation tok/s"), fmt_num(jf(&detail, "generation_tok_s"), 2)),
-                        (tr("Context"), fmt_context(detail.get("settings").and_then(|s| ji(s, "context_length")))),
-                        (tr("Generate"), fmt_ms(jf(&detail, "generate_s").map(|v| v * 1000.0))),
-                        (tr("Workdir"), jstr(&detail, "workdir").to_string()),
-                    ] {
-                        if !value.is_empty() {
-                            about_row(ui, pal, key, &value);
-                        }
-                    }
-                    let critical = arr(&detail, "critical_failures").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
-                    if !critical.is_empty() {
-                        about_row(ui, pal, tr("Critical failures"), &critical);
-                    }
-                    let artifacts = arr(&detail, "artifacts").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
-                    if !artifacts.is_empty() {
-                        about_row(ui, pal, tr("Artifacts"), &artifacts);
-                    }
-                    let error = jstr(&detail, "error");
-                    if !error.is_empty() {
-                        ui.label(egui::RichText::new(error).color(pal.error));
-                    }
-                    ui.add_space(6.0);
-                    if ui.button(tr("Close")).clicked() {
-                        close_sandbox = true;
-                    }
-                });
-        }
-        if close_sandbox {
-            self.sandbox_detail = None;
-        }
-
+    fn new_run_window(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         if self.new_run_open {
             let mut open = self.new_run_open;
-            egui::Window::new(tr("Start a sandbox run"))
+            egui::Window::new(tr("New run"))
                 .collapsible(false)
                 .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .default_width(520.0)
                 .open(&mut open)
                 .show(ui.ctx(), |ui| {
-                    ui.label(egui::RichText::new(tr("This starts a real task. Progress and the final score come from the backend; nothing is simulated.")).size(13.0).color(pal.muted));
-                    ui.add_space(6.0);
-                    let model_ids: Vec<String> = self.models.iter().map(|m| jstr(m, "id").to_string()).collect();
-                    ui.horizontal(|ui| {
+                    let models: Vec<(String, String)> = self
+                        .models
+                        .iter()
+                        .filter(|model| jstr(model, "type") != "embedding")
+                        .map(|model| (jstr(model, "id").to_string(), self.model_label(jstr(model, "id"))))
+                        .collect();
+                    let tasks: Vec<(String, String)> =
+                        self.tasks.iter().map(|task| (jstr(task, "id").to_string(), self.test_label(jstr(task, "id")))).collect();
+                    let levels = [
+                        ("off", tr("Off")), ("low", tr("Low")), ("medium", tr("Medium")), ("high", tr("High")), ("default", tr("As the model wants")),
+                    ];
+                    let kind = self.tasks.iter().find(|task| jstr(task, "id") == self.new_run_task).map_or(String::new(), |task| jstr(task, "kind").to_string());
+                    let current = |list: &[(String, String)], id: &str| {
+                        truncate(list.iter().find(|item| item.0 == id).map_or(id, |item| &item.1), 48)
+                    };
+                    egui::Grid::new("new-run").num_columns(2).spacing([18.0, 10.0]).show(ui, |ui| {
                         ui.label(tr("Model"));
-                        let picker = egui::ComboBox::from_id_salt("new-run-model").selected_text(truncate(&self.new_run_model, 42)).show_ui(ui, |ui| {
-                            for id in &model_ids {
-                                ui.selectable_value(&mut self.new_run_model, id.clone(), id);
+                        search::named_combo(ui, "new-run-model", tr("Model"), &current(&models, &self.new_run_model), |ui| {
+                            for (id, label) in &models {
+                                ui.selectable_value(&mut self.new_run_model, id.clone(), label);
                             }
-                        }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Model")));
-                    });
-                    let task_ids: Vec<String> = self.tasks.iter().map(|t| jstr(t, "id").to_string()).collect();
-                    ui.horizontal(|ui| {
-                        ui.label(tr("Task"));
-                        let picker = egui::ComboBox::from_id_salt("new-run-task").selected_text(truncate(&self.new_run_task, 42)).show_ui(ui, |ui| {
-                            for id in &task_ids {
-                                ui.selectable_value(&mut self.new_run_task, id.clone(), id);
+                        });
+                        ui.end_row();
+                        ui.label(tr("Test"));
+                        search::named_combo(ui, "new-run-task", tr("Test"), &current(&tasks, &self.new_run_task), |ui| {
+                            for (id, label) in &tasks {
+                                ui.selectable_value(&mut self.new_run_task, id.clone(), label);
                             }
-                        }).response;
-                picker.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("Task")));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(tr("Reasoning"));
-                        ui.add(egui::TextEdit::singleline(&mut self.new_run_reasoning).desired_width(160.0));
-                    });
-                    ui.add_space(6.0);
-                    if ui.button(tr("Start run")).clicked() {
-                        if let Some(port) = self.port {
-                            let payload = json!({
-                                "task": self.new_run_task,
-                                "model": self.new_run_model,
-                                "reasoning": self.new_run_reasoning,
-                                "min_speed": self.form.min_speed_tok_s.parse::<f64>().unwrap_or(1.0),
-                            });
-                            match api::send_json(&self.agent, port, "POST", "/api/lab/sandbox-run", Some(&payload)) {
-                                Ok(value) => {
-                                    self.new_run_message = trf!("Started: {}", serde_json::to_string(&value).unwrap_or_default());
-                                    self.refresh();
+                        });
+                        ui.end_row();
+                        ui.label(tr("Thinking"));
+                        let level = levels.iter().find(|level| level.0 == self.new_run_reasoning).map_or(self.new_run_reasoning.clone(), |level| level.1.to_string());
+                        search::named_combo(ui, "new-run-thinking", tr("Thinking"), &level, |ui| {
+                            for (id, label) in levels {
+                                ui.selectable_value(&mut self.new_run_reasoning, id.to_string(), label);
+                            }
+                        });
+                        ui.end_row();
+                        if self.new_run_task.starts_with("cad_") {
+                            let engines = [("build123d", tr("Python script (build123d)")), ("sculta", tr("Sculta"))];
+                            ui.label(tr("CAD program"));
+                            let name = engines.iter().find(|engine| engine.0 == self.new_run_cad).map_or("", |engine| engine.1);
+                            search::named_combo(ui, "new-run-cad", tr("CAD program"), name, |ui| {
+                                for (id, label) in engines {
+                                    ui.selectable_value(&mut self.new_run_cad, id.to_string(), label);
                                 }
-                                Err(error) => self.new_run_message = trf!("Failed: {}", error),
-                            }
+                            });
+                            ui.end_row();
                         }
+                    });
+                    // The name of the test starts with the program it needs.
+                    let program = self.new_run_task.split('_').next().unwrap_or_default().to_string();
+                    if kind == "blender" || (kind == "cad" && program != "cad") {
+                        self.connection_rows(ui, pal, Some(&program));
+                    }
+                    ui.add_space(8.0);
+                    let ready = !self.results.starting && !self.new_run_model.is_empty() && !self.new_run_task.is_empty();
+                    ui.add_enabled_ui(ready, |ui| {
+                        if primary_button(ui, pal, Some(Icon::Play), if self.results.starting { tr("Starting…") } else { tr("Start") }) && ready {
+                            self.start_test();
+                        }
+                    });
+                    if models.is_empty() {
+                        ui.label(egui::RichText::new(tr("No model found. Start your model program and download a model first.")).size(13.0).color(pal.muted));
                     }
                     if !self.new_run_message.is_empty() {
-                        ui.label(egui::RichText::new(&self.new_run_message).size(13.0).color(pal.muted));
+                        ui.label(egui::RichText::new(&self.new_run_message).size(13.0).color(pal.error));
                     }
                 });
             self.new_run_open = open;
@@ -3472,50 +3113,6 @@ impl Drop for NativeApp {
     }
 }
 
-/// Fallback clipboard paste/copy for setups where the platform clipboard
-/// integration fails to deliver Ctrl+V/C to egui TextEdit.
-/// Paste: only injects when no Paste event is already queued (avoids double paste).
-/// Copy: mirrors egui's CopyText output command to the system clipboard.
-fn handle_clipboard_shortcuts(ctx: &egui::Context) {
-    // Copy fallback: if egui produced a CopyText command, mirror it to system clipboard.
-    let copied: Vec<String> = ctx.output_mut(|o| {
-        o.commands
-            .iter()
-            .filter_map(|cmd| {
-                if let egui::OutputCommand::CopyText(text) = cmd {
-                    Some(text.clone())
-                } else {
-                    None
-                }
-            })
-            .collect()
-    });
-    if let Some(text) = copied.last() {
-        if !text.is_empty() {
-            if let Ok(mut cb) = arboard::Clipboard::new() {
-                let _ = cb.set_text(text.clone());
-            }
-        }
-    }
-
-    let wants_keyboard = ctx.egui_wants_keyboard_input();
-    let (command, v_pressed) = ctx.input(|i| (i.modifiers.command, i.key_pressed(egui::Key::V)));
-    if !command || !wants_keyboard || !v_pressed {
-        return;
-    }
-    let already_has_paste = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
-    if already_has_paste {
-        return;
-    }
-    if let Ok(mut cb) = arboard::Clipboard::new() {
-        if let Ok(text) = cb.get_text() {
-            if !text.is_empty() {
-                ctx.input_mut(|i| i.events.push(egui::Event::Paste(text)));
-            }
-        }
-    }
-}
-
 impl eframe::App for NativeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -3524,7 +3121,7 @@ impl eframe::App for NativeApp {
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(REDUCED_MOTION), reduced));
         self.poll_worker();
         self.follow_search(&ctx);
-        handle_clipboard_shortcuts(&ctx);
+        self.follow_live(&ctx);
 
         // Keyboard: Ctrl +/-/0 for zoom, Shift+D for theme.
         if ctx.input(|i| i.modifiers.ctrl && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals))) {
@@ -3565,6 +3162,9 @@ impl eframe::App for NativeApp {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
 
+        if std::mem::take(&mut self.restart_wanted) {
+            self.restart(&ctx);
+        }
         let pal = Palette::new(self.dark);
         apply_theme(&ctx, &pal);
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("refreshing"), self.refreshing));
@@ -3620,6 +3220,12 @@ impl eframe::App for NativeApp {
                     }
                     y += 24.0;
                 }
+                // Results has its own scrolling list and detail.
+                if self.view == View::Results && self.port.is_some() {
+                    ui.multiply_opacity(0.05 + 0.95 * eased);
+                    self.results_view(ui, &pal);
+                    return;
+                }
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -3632,14 +3238,11 @@ impl eframe::App for NativeApp {
                         match self.view {
                             View::Overview => self.overview(ui, &pal),
                             View::Search => self.search_view(ui, &pal),
-                            View::Runs => self.runs_view(ui, &pal),
-                            View::Sandbox => self.sandbox_view(ui, &pal),
+                            View::Results => {}
                             View::Models => self.models_view(ui, &pal),
-                            View::Summaries => self.summaries_view(ui, &pal),
                             View::Compare => self.compare_view(ui, &pal),
                             View::Ladder => self.ladder_view(ui, &pal),
                             View::Prism => self.prism_view(ui, &pal),
-                            View::Artifacts => self.artifacts_view(ui, &pal),
                             View::Cli => self.cli_view(ui, &pal),
                             View::Mtp => self.mtp_view(ui, &pal),
                             View::Schedule => self.schedule_view(ui, &pal),
@@ -3650,13 +3253,14 @@ impl eframe::App for NativeApp {
             });
 
         // Toast notification with slide/fade animation.
-        if let Some((text, started)) = self.toast.clone() {
+        if let Some((text, started, problem)) = self.toast.clone() {
             let age = started.elapsed().as_secs_f32();
-            if age < 2.6 {
+            let shown = if problem { 8.0 } else { 2.6 };
+            if age < shown {
                 let alpha = if reduced {
                     1.0
-                } else if age > 2.2 {
-                    ((2.6 - age) / 0.4).clamp(0.0, 1.0)
+                } else if age > shown - 0.4 {
+                    ((shown - age) / 0.4).clamp(0.0, 1.0)
                 } else {
                     (age / 0.18).clamp(0.0, 1.0)
                 };
@@ -3674,7 +3278,7 @@ impl eframe::App for NativeApp {
                                 ui.multiply_opacity(alpha);
                                 ui.horizontal(|ui| {
                                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
-                                    paint_icon(ui.painter(), rect, Icon::Check, pal.bg, 1.9);
+                                    paint_icon(ui.painter(), rect, if problem { Icon::Alert } else { Icon::Check }, pal.bg, 1.9);
                                     ui.label(egui::RichText::new(&text).size(13.0).color(pal.bg));
                                 });
                             });
@@ -3685,7 +3289,8 @@ impl eframe::App for NativeApp {
             }
         }
 
-        self.detail_windows(ui, &pal);
+        self.new_run_window(ui, &pal);
+        self.update_question(ui, &pal);
     }
 }
 
@@ -3755,23 +3360,6 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, w
             rrect(3.0, 14.0, 7.0, 7.0, 1.5);
             rrect(14.0, 14.0, 7.0, 7.0, 1.5);
         }
-        Icon::List => {
-            line(&[(8.0, 6.0), (21.0, 6.0)]);
-            line(&[(8.0, 12.0), (21.0, 12.0)]);
-            line(&[(8.0, 18.0), (21.0, 18.0)]);
-            dot(3.4, 6.0, 1.0);
-            dot(3.4, 12.0, 1.0);
-            dot(3.4, 18.0, 1.0);
-        }
-        Icon::Flask => {
-            line(&[(9.0, 3.0), (15.0, 3.0)]);
-            line(&[(10.0, 3.0), (10.0, 9.0)]);
-            line(&[(10.0, 9.0), (5.0, 18.0)]);
-            line(&[(5.0, 18.0), (6.2, 20.2), (8.6, 21.0), (15.4, 21.0), (17.8, 20.2), (19.0, 18.0)]);
-            line(&[(19.0, 18.0), (14.0, 9.0)]);
-            line(&[(14.0, 9.0), (14.0, 3.0)]);
-            line(&[(7.0, 15.0), (17.0, 15.0)]);
-        }
         Icon::Layers => {
             closed(&[(12.0, 3.0), (21.0, 8.0), (12.0, 13.0), (3.0, 8.0)]);
             line(&[(3.0, 12.0), (12.0, 17.0), (21.0, 12.0)]);
@@ -3797,9 +3385,6 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, w
             rrect(3.0, 4.0, 18.0, 16.0, 2.0);
             circle(9.0, 10.0, 2.0);
             line(&[(3.0, 17.0), (8.0, 12.0), (12.0, 16.0), (15.0, 13.0), (21.0, 19.0)]);
-        }
-        Icon::Folder => {
-            line(&[(3.0, 6.0), (3.0, 19.0), (21.0, 19.0), (21.0, 8.0), (12.0, 8.0), (10.0, 6.0), (5.0, 6.0), (3.0, 6.0)]);
         }
         Icon::Terminal => {
             line(&[(4.0, 5.0), (10.0, 12.0), (4.0, 19.0)]);
@@ -3949,7 +3534,9 @@ fn icon_button(ui: &mut egui::Ui, pal: &Palette, icon: Icon, tooltip: &str) -> b
 }
 
 fn primary_button(ui: &mut egui::Ui, pal: &Palette, icon: Option<Icon>, label: &str) -> bool {
-    let width = 104.0;
+    let start = if icon.is_some() { 34.0 } else { 14.0 };
+    let text = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(13.5), pal.accent_text);
+    let width = (start + text.size().x + 14.0).max(104.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let id = ui.make_persistent_id(("primary-btn", label, rect.min.x.round() as i32, rect.min.y.round() as i32));
@@ -3965,13 +3552,7 @@ fn primary_button(ui: &mut egui::Ui, pal: &Palette, icon: Option<Icon>, label: &
         let icon_rect = Rect::from_center_size(Pos2::new(rect.left() + 20.0, content_y), Vec2::splat(15.0));
         paint_icon(ui.painter(), icon_rect, icon, fg, 2.0);
     }
-    ui.painter().text(
-        Pos2::new(rect.left() + if icon.is_some() { 34.0 } else { 14.0 }, content_y),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(13.5),
-        fg,
-    );
+    ui.painter().galley(Pos2::new(rect.left() + start, content_y - text.size().y / 2.0), text, fg);
     response.clicked()
 }
 
@@ -4360,45 +3941,6 @@ fn line_chart(ui: &mut egui::Ui, pal: &Palette, points: &[f64], height: f32) {
     }
 }
 
-fn donut_chart(ui: &mut egui::Ui, pal: &Palette, counts: &[(String, usize)], height: f32) {
-    if counts.is_empty() {
-        empty_state(ui, pal, tr("No runs yet."));
-        return;
-    }
-    ui.horizontal(|ui| {
-        let (response, painter) = ui.allocate_painter(Vec2::new(150.0, height), Sense::hover());
-        let center = response.rect.center();
-        let radius = 46.0_f32;
-        let total: usize = counts.iter().map(|(_, n)| *n).sum();
-        let mut start = -std::f32::consts::FRAC_PI_2;
-        for (index, (_, count)) in counts.iter().enumerate() {
-            let sweep = std::f32::consts::TAU * *count as f32 / total.max(1) as f32;
-            let steps = ((sweep / 0.08).ceil() as usize).max(2);
-            let arc: Vec<egui::Pos2> = (0..=steps)
-                .map(|step| {
-                    let angle = start + sweep * step as f32 / steps as f32;
-                    egui::pos2(center.x + radius * angle.cos(), center.y + radius * angle.sin())
-                })
-                .collect();
-            painter.add(egui::Shape::line(arc, Stroke::new(17.0, pal.chart(index))));
-            start += sweep;
-        }
-        painter.circle_filled(center, 27.0, pal.card_alt);
-        painter.text(center, Align2::CENTER_CENTER, total.to_string(), FontId::proportional(18.0), pal.text);
-        ui.add_space(4.0);
-        ui.vertical(|ui| {
-            for (index, (label, count)) in counts.iter().take(7).enumerate() {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(9.0, 9.0), Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 3.5, pal.chart(index));
-                    ui.label(egui::RichText::new(truncate(label, 24)).size(13.0));
-                    ui.label(egui::RichText::new(format!("{count} · {:.0}%", *count as f32 / total as f32 * 100.0)).size(13.0).color(pal.muted));
-                });
-            }
-        });
-    });
-}
-
 /// A row of buttons of which one is chosen.
 fn choices<T: Copy + PartialEq>(ui: &mut egui::Ui, pal: &Palette, title: &str, value: &mut T, options: &[(T, &str)]) {
     ui.label(egui::RichText::new(title).size(13.0).color(pal.muted));
@@ -4433,19 +3975,60 @@ fn form_grid(ui: &mut egui::Ui, _columns: usize, mut add: impl FnMut(&mut egui::
     add(ui);
 }
 
-fn field(ui: &mut egui::Ui, label: &str, value: &mut String) {
-    ui.vertical(|ui| {
-        let name = ui.label(egui::RichText::new(label).size(13.0)).id;
-        ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY)).labelled_by(name);
+/// Copy and paste with the mouse, as in every other program.
+fn clipboard_menu(field: &egui::Response, secret: bool) {
+    field.context_menu(|ui| {
+        let mut send = |label: &str, command: egui::ViewportCommand| {
+            if ui.button(label).clicked() {
+                field.request_focus();
+                ui.ctx().send_viewport_cmd(command);
+                ui.close();
+            }
+        };
+        send(tr("Paste"), egui::ViewportCommand::RequestPaste);
+        if !secret {
+            send(tr("Copy"), egui::ViewportCommand::RequestCopy);
+            send(tr("Cut"), egui::ViewportCommand::RequestCut);
+        }
     });
 }
 
-/// A key is typed hidden and never shown again once it is saved.
+fn field(ui: &mut egui::Ui, label: &str, value: &mut String) {
+    ui.vertical(|ui| {
+        let name = ui.label(egui::RichText::new(label).size(13.0)).id;
+        let field = ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY)).labelled_by(name);
+        clipboard_menu(&field, false);
+    });
+}
+
+/// A key is typed hidden and never shown again once it is saved. Before that
+/// it can be shown, and its length tells whether all of it was pasted.
 fn secret_field(ui: &mut egui::Ui, label: &str, value: &mut String, saved: bool) {
     ui.vertical(|ui| {
         let name = ui.label(egui::RichText::new(label).size(13.0)).id;
         let hint = if saved { tr("A key is saved. Type a new one to replace it.") } else { tr("Not set") };
-        ui.add(egui::TextEdit::singleline(value).password(true).hint_text(hint).desired_width(f32::INFINITY)).labelled_by(name);
+        let shown_id = ui.make_persistent_id(("show-secret", label));
+        let mut shown = ui.data(|data| data.get_temp::<bool>(shown_id).unwrap_or(false));
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 190.0).max(120.0);
+            let field = ui.add(egui::TextEdit::singleline(value).password(!shown).hint_text(hint).desired_width(width)).labelled_by(name);
+            clipboard_menu(&field, true);
+            if ui.button(tr("Paste")).clicked() {
+                field.request_focus();
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            }
+            if ui.add_enabled(!value.is_empty(), egui::Button::new(if shown { tr("Hide") } else { tr("Show") })).clicked() {
+                shown = !shown;
+                ui.data_mut(|data| data.insert_temp(shown_id, shown));
+            }
+        });
+        // Keys never have spaces at their ends; copying from a page often adds one.
+        if value.trim().len() != value.len() {
+            *value = value.trim().to_string();
+        }
+        if !value.is_empty() {
+            ui.label(egui::RichText::new(trf!("{} characters, not saved yet", value.chars().count())).size(13.0));
+        }
     });
 }
 
@@ -4518,7 +4101,7 @@ mod tests {
     fn refreshed(settings: Value) -> RefreshData {
         RefreshData {
             version: "1.0.0".into(),
-            models: Vec::new(),
+            model_names: Value::Null, models: Vec::new(),
             runs: Vec::new(),
             sandbox_runs: Vec::new(),
             status: Value::Null,
@@ -4645,8 +4228,7 @@ mod tests {
                 ("error/bg", p.error, p.bg), ("error/card", p.error, p.card), ("error/error_bg", p.error, p.error_bg),
                 ("warn/card", p.warn, p.card), ("warn/warn_bg", p.warn, p.warn_bg), ("toast", p.bg, p.text),
             ];
-            let mut parts: Vec<(String, Color32, Color32)> = (0..5).map(|i| (format!("chart {i}"), p.chart(i), p.card)).collect();
-            parts.push(("icon in the guide".into(), p.card, p.success));
+            let parts = [("icon in the guide", p.card, p.success)];
             for (name, a, b) in text {
                 println!("{} {name} {:.2}", if dark { "dark" } else { "light" }, contrast(a, b));
                 if contrast(a, b) < 4.5 {
@@ -4662,9 +4244,25 @@ mod tests {
         assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 
+    /// A pasted key once ended after three characters.
+    #[test]
+    fn a_long_key_is_pasted_whole() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = egui_kittest::Harness::builder().build_ui_state(
+            |ui, value: &mut String| secret_field(ui, "Key", value, false),
+            String::new(),
+        );
+        harness.get_by_label("Key").focus();
+        harness.run();
+        let key = format!("test-{}", "aB3_".repeat(60));
+        harness.event(egui::Event::Paste(key.clone()));
+        harness.run();
+        assert_eq!(*harness.state(), key);
+    }
+
     #[test]
     fn choices_survive_a_restart() {
-        let prefs = Prefs { scale: 1.25, dark: Some(true), lang: Some(Lang::Sk), reduced_motion: Some(true), guide: Some(false) };
+        let prefs = Prefs { scale: 1.25, dark: Some(true), lang: Some(Lang::Sk), reduced_motion: Some(true), guide: Some(false), updates: Some(false) };
         assert_eq!(Prefs::parse(&prefs.to_json().to_string()), prefs);
         // A file of an older version, or a broken one, means "like the system".
         assert_eq!(Prefs::parse(r#"{"scale":1.1,"dark":null}"#).lang, None);
@@ -4673,94 +4271,165 @@ mod tests {
 
     /// Draws every page with invented data. Set `SCREENSHOTS` to a folder to
     /// keep the pictures.
-    #[test]
-    fn every_page_draws_without_an_engine_problem() {
+    fn draw_every_page(dark: bool, lang: Lang) {
         let folder = std::env::var_os("SCREENSHOTS").map(std::path::PathBuf::from);
-        for (dark, lang) in [(false, Lang::En), (true, Lang::En), (false, Lang::Sk), (true, Lang::Sk)] {
-            let mut harness = egui_kittest::Harness::builder()
-                .with_size([1440.0, 900.0])
-                .build_eframe(|cc| {
-                    install_fonts(&cc.egui_ctx);
-                    let mut app = NativeApp::new();
-                    app.theme = Some(dark);
-                    app.ui_scale = 1.0;
-                    app.lang = Some(lang);
-                    app.guide = None;
-                    app.reduced_motion = Some(dark);
-                    app.keep_prefs();
-                    app
-                });
-            let keep = |harness: &mut egui_kittest::Harness<NativeApp>, name: String| {
-                harness.run_steps(30);
-                if lang == Lang::Sk {
-                    refuse_english(&name, &shown_texts(harness.root()));
-                }
-                if let Some(folder) = &folder {
-                    let image = harness.render().expect("render");
-                    image.save(folder.join(format!("{name}-{}{}.png", if dark { "dark" } else { "light" }, if lang == Lang::Sk { "-sk" } else { "" }))).expect("save");
-                }
-            };
-            keep(&mut harness, "starting".into());
-            harness.state_mut().engine = EngineState::Failed("The engine is missing. Download the complete package again.".into());
-            keep(&mut harness, "failed".into());
-            let state = harness.state_mut();
-            state.apply_refresh(refreshed(saved()));
-            state.models = ["demo-model-8b", "example-coder-4b", "sample-vision-12b"]
-                .map(|name| json!({"id": format!("example/{name}"), "quantization": "Q4_K_M", "type": "llm"}))
-                .to_vec();
-            state.status = json!({
-                "lm_studio": {"connected": true, "provider": "lm-studio", "url": "http://127.0.0.1:1234"},
-                "hardware": {"cpu_name": "Example CPU", "cpu_cores_physical": 8, "cpu_cores_logical": 16,
-                    "total_ram_gb": 32.0, "mem_free_gb": 18.5, "disk_total_gb": 1000, "disk_free_gb": 420,
-                    "gpus": [{"name": "Example GPU", "vram_gb": 12.0, "driver_version": "1.0"}]}
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size([1440.0, 900.0])
+            .build_eframe(|cc| {
+                install_fonts(&cc.egui_ctx);
+                let mut app = NativeApp::new();
+                app.theme = Some(dark);
+                app.ui_scale = 1.0;
+                app.lang = Some(lang);
+                app.guide = None;
+                app.reduced_motion = Some(dark);
+                app.keep_prefs();
+                app
             });
-            state.sandbox_runs = (0..18)
-                .map(|i| json!({
-                    "run_id": format!("demo-{i}"), "model": format!("example/{}", ["demo-model-8b", "example-coder-4b", "sample-vision-12b"][i % 3]),
-                    "task": (["company_website", "cad_mounting_plate", "research_summary"][i % 3]),
-                    "status": "completed", "passed": i % 5 != 0, "final_score": 0.62 + (i * 7 % 18) as f64 / 50.0,
-                    "generation_tok_s": 24.0 + (i % 3) as f64 * 17.0 + i as f64 / 3.0, "prefill_tok_s": 410.0 + i as f64 * 9.0,
-                    "duration_s": 38.0 + i as f64 * 4.0, "settings": {"context_length": 8192},
-                    "ts": iso_time(1_780_000_000 + i as i64 * 40_000)
-                }))
-                .collect();
-            // Port 9 is never contacted: drawing alone sends no request.
-            state.port = Some(9);
-            for (index, view) in View::ALL.into_iter().enumerate() {
-                harness.state_mut().view = view;
-                harness.state_mut().view_started = Instant::now() - Duration::from_secs(1);
-                keep(&mut harness, format!("page-{index:02}"));
+        let keep = |harness: &mut egui_kittest::Harness<NativeApp>, name: String| {
+            harness.run_steps(30);
+            if lang == Lang::Sk {
+                refuse_english(&name, &shown_texts(harness.root()));
             }
-            let state = harness.state_mut();
-            state.view = View::Search;
-            state.search_run = Search::default();
-            state.search_refreshed();
-            state.search_run.run_id = Some("demo-run".into());
-            state.search_run.hold();
-            state.search_run.progress = json!({"stage": "context_speed", "progress": 42, "configs_tested": 11, "configs_total": 26,
-                "configs_passed": 8, "configs_failed": 2, "configs_oom": 1, "current_speed": 46.2, "elapsed_s": 1260});
-            keep(&mut harness, "search-running".into());
-            let state = harness.state_mut();
-            state.search_run.run_id = None;
-            state.search_run.result = json!({"id": "demo-run", "status": "success", "stage": "complete", "profile": "balanced",
-                "model": {"id": "example/demo-model-8b"}, "has_validated_winner": true, "best_gen_tok_s": 51.3, "best_quality": 0.98,
-                "best_context_length": 16384, "duration_seconds": 1900.0});
-            keep(&mut harness, "search-result".into());
-            harness.state_mut().run_detail = Some(harness.state().search_run.result.clone());
-            keep(&mut harness, "run-detail".into());
-            harness.state_mut().run_detail = None;
-            harness.state_mut().new_run_open = true;
-            keep(&mut harness, "new-run".into());
-            harness.state_mut().new_run_open = false;
-            harness.state_mut().view = View::Overview;
-            harness.state_mut().guide = Some(true);
-            keep(&mut harness, "guide".into());
-            harness.state_mut().view = View::Settings;
-            harness.state_mut().form.timeout_seconds = "600".into();
-            for tab in 0..6 {
-                harness.state_mut().settings_tab = tab;
-                keep(&mut harness, format!("settings-{tab}"));
+            if let Some(folder) = &folder {
+                let image = harness.render().expect("render");
+                image.save(folder.join(format!("{name}-{}{}.png", if dark { "dark" } else { "light" }, if lang == Lang::En { String::new() } else { format!("-{}", lang.code()) }))).expect("save");
             }
+        };
+        keep(&mut harness, "starting".into());
+        harness.state_mut().engine = EngineState::Failed("The engine is missing. Download the complete package again.".into());
+        keep(&mut harness, "failed".into());
+        let state = harness.state_mut();
+        state.apply_refresh(refreshed(saved()));
+        state.models = ["demo-model-8b", "example-coder-4b", "sample-vision-12b"]
+            .map(|name| json!({"id": format!("example/{name}"), "quantization": "Q4_K_M", "type": "llm"}))
+            .to_vec();
+        state.status = json!({
+            "lm_studio": {"connected": true, "provider": "lm-studio", "url": "http://127.0.0.1:1234"},
+            "hardware": {"cpu_name": "Example CPU", "cpu_cores_physical": 8, "cpu_cores_logical": 16,
+                "total_ram_gb": 32.0, "mem_free_gb": 18.5, "disk_total_gb": 1000, "disk_free_gb": 420,
+                "gpus": [{"name": "Example GPU", "vram_gb": 12.0, "driver_version": "1.0"}]}
+        });
+        state.sandbox_runs = (0..18)
+            .map(|i| json!({
+                "run_id": format!("demo-{i}"), "model": format!("example/{}", ["demo-model-8b", "example-coder-4b", "sample-vision-12b"][i % 3]),
+                "task": (["company_website", "cad_mounting_plate", "research_summary"][i % 3]),
+                "status": "measured", "final_success": i % 5 != 0, "final_score": 0.62 + (i * 7 % 18) as f64 / 50.0,
+                "generation_tok_s": 24.0 + (i % 3) as f64 * 17.0 + i as f64 / 3.0, "prefill_tok_s": 410.0 + i as f64 * 9.0,
+                "duration_s": 38.0 + i as f64 * 4.0, "settings": {"context_length": 8192},
+                "ts": iso_time(1_780_000_000 + i as i64 * 40_000)
+            }))
+            .collect();
+        // Port 9 is never contacted: drawing alone sends no request.
+        state.port = Some(9);
+        state.results.hold();
+        for (index, view) in View::ALL.into_iter().enumerate() {
+            harness.state_mut().view = view;
+            harness.state_mut().view_started = Instant::now() - Duration::from_secs(1);
+            keep(&mut harness, format!("page-{index:02}"));
         }
+        // The programs a model can work in, and an update that waits.
+        let state = harness.state_mut();
+        state.connections.list = ["connected", "not_connected", "restart", "starting", "missing"]
+            .iter()
+            .map(|state| json!({"id": "blender", "name": "Blender", "state": state, "website": "https://www.blender.org/"}))
+            .chain([json!({"id": "fusion", "name": "Autodesk Fusion", "state": "not_connected"}), json!({"id": "shapr3d", "name": "Shapr3D", "state": "planned"})])
+            .collect();
+        state.view = View::Settings;
+        state.settings_tab = 4;
+        state.connections.hold();
+        state.components = json!({"components": [
+            {"id": "uv", "name": "uv", "purpose": "Runs CAD tasks and installs MCP for Blender", "installed": true, "version": "0.9.0", "can_install": true},
+            {"id": "blender-mcp", "name": "MCP for Blender", "purpose": "Runs CAD tasks and installs MCP for Blender", "installed": true, "damaged": true, "version": "2.5.2", "can_install": true},
+        ]});
+        keep(&mut harness, "connections".into());
+        harness.state_mut().update_waits = Some(Release { version: "9.0.0".into(), notes: String::new(), page: String::new(), archive_url: String::new(), checksum_url: String::new() });
+        keep(&mut harness, "update-question".into());
+        harness.state_mut().update_waits = None;
+        // Everything that is kept about one run, and a test that is being written.
+        harness.state_mut().view = View::Results;
+        let id = harness.state().all_runs()[0].id.clone();
+        let detail = json!({
+            "files_kept": true,
+            "files": [{"name": "email.txt", "path": "email_write/1/email.txt", "size": 1800, "kind": "text"},
+                {"name": "model_output.txt", "path": "email_write/1/model_output.txt", "size": 2100, "kind": "text"}],
+            "output": [{"attempt": 0, "text": "Subject: Notes from Tuesday\n\nHello,\n\nthank you for the meeting. Here is what we agreed on:\n\n1. The draft is ready by Friday.\n2. The numbers are checked twice.\n"},
+                {"attempt": 1, "text": "Subject: Notes from Tuesday\n\nHello,\n\nthank you for the meeting."}],
+            "thinking": [{"attempt": 0, "text": "The reader wants a short message with the three points in the order of the notes."}],
+            "attempts": [{"score": 0.7, "generation_tok_s": 40.1, "duration_s": 21.0, "failing_checks": ["has_subject"]},
+                {"score": 1.0, "generation_tok_s": 41.3, "duration_s": 17.0, "failing_checks": []}],
+            "checks": [{"name": "has_subject", "passed": false, "critical": true}, {"name": "mentions_all_points", "passed": true, "critical": false}]
+        });
+        harness.state_mut().results.details.insert(id.clone(), Arc::new(Ok(detail)));
+        harness.state_mut().results.select(id);
+        for tab in [results::Tab::Output, results::Tab::Thinking, results::Tab::Checks, results::Tab::Specs, results::Tab::Prompt, results::Tab::Files] {
+            harness.state_mut().results.tab = tab;
+            keep(&mut harness, format!("results-{}", tab as u8));
+        }
+        let state = harness.state_mut();
+        state.results.tab = results::Tab::Output;
+        state.results.live = vec![json!({"job_id": "j1", "task": "email_write", "model": "example/demo-model-8b", "status": "running", "phase": "generating",
+            "attempt": 0, "elapsed_s": 14.2, "pieces": 412, "approx_tok_s": 38.5, "output": "Subject: Notes from Tuesday\n\nHello,\n\nthank you", "thinking": "Three points, short."})];
+        state.results.select("live:j1".into());
+        keep(&mut harness, "results-live".into());
+        harness.state_mut().results.live.clear();
+        harness.state_mut().results.selected = None;
+        let state = harness.state_mut();
+        state.view = View::Search;
+        state.search_run = Search::default();
+        state.search_refreshed();
+        state.search_run.run_id = Some("demo-run".into());
+        state.search_run.hold();
+        state.search_run.progress = json!({"stage": "context_speed", "progress": 42, "configs_tested": 11, "configs_total": 26,
+            "configs_passed": 8, "configs_failed": 2, "configs_oom": 1, "current_speed": 46.2, "elapsed_s": 1260});
+        keep(&mut harness, "search-running".into());
+        let state = harness.state_mut();
+        state.search_run.run_id = None;
+        state.search_run.result = json!({"id": "demo-run", "status": "success", "stage": "complete", "profile": "balanced",
+            "model": {"id": "example/demo-model-8b"}, "has_validated_winner": true, "best_gen_tok_s": 51.3, "best_quality": 0.98,
+            "best_context_length": 16384, "duration_seconds": 1900.0});
+        keep(&mut harness, "search-result".into());
+        harness.state_mut().new_run_open = true;
+        keep(&mut harness, "new-run".into());
+        harness.state_mut().new_run_open = false;
+        harness.state_mut().view = View::Overview;
+        harness.state_mut().guide = Some(true);
+        keep(&mut harness, "guide".into());
+        harness.state_mut().view = View::Settings;
+        harness.state_mut().form.timeout_seconds = "600".into();
+        for tab in 0..6 {
+            harness.state_mut().settings_tab = tab;
+            keep(&mut harness, format!("settings-{tab}"));
+        }
+    }
+
+    #[test]
+    fn every_page_draws_light() {
+        draw_every_page(false, Lang::En);
+    }
+
+    #[test]
+    fn every_page_draws_dark() {
+        draw_every_page(true, Lang::En);
+    }
+
+    #[test]
+    fn every_page_draws_light_slovak() {
+        draw_every_page(false, Lang::Sk);
+    }
+
+    #[test]
+    fn every_page_draws_dark_slovak() {
+        draw_every_page(true, Lang::Sk);
+    }
+
+    #[test]
+    fn every_page_draws_light_german() {
+        draw_every_page(false, Lang::De);
+    }
+
+    #[test]
+    fn every_page_draws_dark_ukrainian() {
+        draw_every_page(true, Lang::Uk);
     }
 }

@@ -98,7 +98,7 @@ def test_macos_install_creates_app_bundle(tmp_path: Path, monkeypatch) -> None:
     assert not app.exists()
 
 
-def test_windows_install_creates_hidden_launcher_and_shortcuts(tmp_path: Path, monkeypatch) -> None:
+def test_windows_install_creates_direct_shortcuts(tmp_path: Path, monkeypatch) -> None:
     calls: list[dict[str, object]] = []
 
     def fake_shortcut(shortcut_path: Path, target_path: object, **kwargs: object) -> None:
@@ -109,6 +109,9 @@ def test_windows_install_creates_hidden_launcher_and_shortcuts(tmp_path: Path, m
     monkeypatch.setattr(app_launcher, "_create_windows_shortcut", fake_shortcut)
     repo = _fake_repo(tmp_path, desktop_name="llm-optimiser-desktop.exe")
     home = tmp_path / "home"
+    old = home / "AppData/Local/LLMOptimiser/LLMOptimiser.vbs"
+    old.parent.mkdir(parents=True)
+    old.write_text("old", encoding="utf-8")
     result = app_launcher.install_app(
         "windows", home=home, repo_root=repo, desktop_shortcut=True
     )
@@ -118,13 +121,10 @@ def test_windows_install_creates_hidden_launcher_and_shortcuts(tmp_path: Path, m
     )
     desktop_link = home / "Desktop/LLMOptimiser.lnk"
     vbs = home / "AppData/Local/LLMOptimiser/LLMOptimiser.vbs"
-    assert vbs.is_file()
-    vbs_text = vbs.read_text(encoding="utf-8")
-    assert str(repo / "llm-optimiser-desktop.exe") in vbs_text
-    assert "MsgBox" in vbs_text
-    assert "web_main" not in vbs_text
+    # The shortcut opens the program, not a script; a script of an old version goes.
+    assert not vbs.exists()
+    assert all(c["target"] == repo / "llm-optimiser-desktop.exe" for c in calls)
     assert {c["shortcut"] for c in calls} == {start_link, desktop_link}
-    assert all(str(vbs) in str(c["arguments"]) for c in calls)
     assert start_link in result.installed_paths
     assert desktop_link in result.installed_paths
 
@@ -135,23 +135,10 @@ def test_windows_install_creates_hidden_launcher_and_shortcuts(tmp_path: Path, m
     assert not start_link.exists()
 
 
-def test_windows_fallback_without_desktop_binary(tmp_path: Path, monkeypatch) -> None:
-    calls: list[dict[str, object]] = []
-    def fake_shortcut(shortcut_path: Path, target_path: object, **kwargs: object) -> None:
-        shortcut_path.parent.mkdir(parents=True, exist_ok=True)
-        shortcut_path.write_text("lnk", encoding="utf-8")
-        calls.append({"shortcut": shortcut_path, "target": target_path, **kwargs})
-
-    monkeypatch.setattr(app_launcher, "_create_windows_shortcut", fake_shortcut)
+def test_windows_install_without_the_window_says_how_to_build_it(tmp_path: Path) -> None:
     repo = _fake_repo(tmp_path)
-    home = tmp_path / "home"
-    app_launcher.install_app("windows", home=home, repo_root=repo)
-    vbs = home / "AppData/Local/LLMOptimiser/LLMOptimiser.vbs"
-    text = vbs.read_text(encoding="utf-8")
-    assert "llm-optimiser-desktop.exe" not in text
-    assert "MsgBox" in text
-    assert "web_main" not in text
-    assert len(calls) == 1
+    with pytest.raises(app_launcher.AppIntegrationError, match="build.ps1"):
+        app_launcher.install_app("windows", home=tmp_path / "home", repo_root=repo)
 
 
 def test_program_in_current_directory_is_not_trusted(tmp_path: Path, monkeypatch) -> None:

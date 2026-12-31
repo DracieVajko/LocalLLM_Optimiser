@@ -323,12 +323,12 @@ def test_cad_without_the_engine_server_is_not_measured(tmp_path, monkeypatch):
         task=task,
         policy=SandboxPolicy(workdir=workdir),
         workdir=workdir,
-        command="cad run model.py",
+        command="python model.py",
     )
     monkeypatch.setattr(
         sandbox_runner,
-        "_cad_server_error",
-        lambda: "cad server is not running: run 'cad server start'",
+        "_cad_error",
+        lambda: "CAD needs uv.",
     )
 
     def generate(feedback: str):  # pragma: no cover - must never run
@@ -339,7 +339,7 @@ def test_cad_without_the_engine_server_is_not_measured(tmp_path, monkeypatch):
     assert result.status == "not_measured"
     assert result.backend_connection_status == "BACKEND_UNAVAILABLE"
     assert result.execution_backend == "cad"
-    assert "cad server is not running" in result.error
+    assert "CAD needs uv" in result.error
     assert result.final_score is None or result.final_score == 0.0
 
 

@@ -228,49 +228,6 @@ def _create_windows_shortcut(  # noqa: PLR0913
         )
 
 
-def _vbs_string(value: str) -> str:
-    return '"' + value.replace('"', '""') + '"'
-
-
-def _windows_launcher_vbs(
-    *,
-    repo_root: Path | None,
-    desktop_binary: Path | None,
-) -> str:
-    """Hidden VBScript that launches the native desktop window.
-
-    There is no browser/Web UI fallback: when the Rust desktop binary is
-    missing the launcher explains how to build it.
-    """
-    repo = str(repo_root) if repo_root is not None else "."
-    lines = [
-        "Option Explicit",
-        "Dim shell, fso, repo, exe",
-        'Set shell = CreateObject("WScript.Shell")',
-        'Set fso = CreateObject("Scripting.FileSystemObject")',
-        f"repo = {_vbs_string(repo)}",
-        "If fso.FolderExists(repo) Then shell.CurrentDirectory = repo",
-    ]
-    if desktop_binary is not None:
-        lines.extend(
-            [
-                f"exe = {_vbs_string(str(desktop_binary))}",
-                "If fso.FileExists(exe) Then",
-                '  shell.Run """" & exe & """", 1, False',
-                "  WScript.Quit 0",
-                "End If",
-            ]
-        )
-    lines.extend(
-        [
-            'MsgBox "The native LLMOptimiser desktop binary was not found." & vbCrLf & _',
-            '  "Build it with desktop\\build.ps1 (or desktop/build.sh), " & _',
-            '  "then run install-app again.", vbExclamation, "LLMOptimiser"',
-        ]
-    )
-    return "\r\n".join(lines) + "\r\n"
-
-
 def _install_windows(
     *,
     home: Path | None,
@@ -288,30 +245,27 @@ def _install_windows(
     start_menu = appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs"
     shortcut = start_menu / f"{APP_NAME}.lnk"
     desktop_link = base / "Desktop" / f"{APP_NAME}.lnk"
-    wrapper_dir = local_appdata / APP_NAME
-    launcher = wrapper_dir / f"{APP_NAME}.vbs"
     desktop_binary = find_desktop_binary("windows", repo_root)
-    workdir = repo_root if repo_root is not None else wrapper_dir
+    if desktop_binary is None:
+        raise AppIntegrationError(  # noqa: TRY003
+            "The LLMOptimiser window was not found. Build it with desktop\\build.ps1, "
+            "then run install-app again."
+        )
+    workdir = repo_root if repo_root is not None else desktop_binary.parent
     result = AppInstallResult(
         platform="windows",
-        target=str(desktop_binary) if desktop_binary is not None else "python web UI",
+        target=str(desktop_binary),
         method="Start Menu shortcut (LLMOptimiser.lnk)",
         dry_run=dry_run,
     )
 
-    _write_text(
-        launcher,
-        _windows_launcher_vbs(repo_root=repo_root, desktop_binary=desktop_binary),
-        dry_run=dry_run,
-    )
-    result.installed_paths.append(launcher)
+    # Older versions started the window through a script, which virus scanners
+    # distrust. The shortcut now opens the program itself.
+    old_script = local_appdata / APP_NAME / f"{APP_NAME}.vbs"
+    if not dry_run:
+        old_script.unlink(missing_ok=True)
 
-    icon = _icon_path(repo_root, "llmoptimiser.ico")
-    if icon is None and desktop_binary is not None:
-        icon = desktop_binary
-    wscript = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "wscript.exe"
-    target: Path | str = wscript if wscript.exists() else "wscript.exe"
-    arguments = f'"{launcher}"'
+    icon = _icon_path(repo_root, "llmoptimiser.ico") or desktop_binary
     description = "LLMOptimiser - local LLM optimization workbench"
 
     shortcuts = [shortcut]
@@ -321,8 +275,8 @@ def _install_windows(
         if not dry_run:
             _create_windows_shortcut(
                 link,
-                target,
-                arguments=arguments,
+                desktop_binary,
+                arguments="",
                 working_directory=workdir,
                 description=description,
                 icon_path=icon,

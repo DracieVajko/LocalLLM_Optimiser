@@ -134,7 +134,7 @@ def test_cad_tools_extract_code_and_runtime_error():
     assert cad_tools.extract_code("no code here") is None
     assert cad_tools.extract_code("```python\nprint('hi')\n```") is None
     err = cad_tools.runtime_error()
-    assert err is None or "requirements-cad" in err or "cad" in err
+    assert err is None or "Settings > Components" in err
 
 
 def test_cad_wrapper_exports_part_even_without_explicit_export(monkeypatch, tmp_path):
@@ -149,10 +149,11 @@ def test_cad_wrapper_exports_part_even_without_explicit_export(monkeypatch, tmp_
         return cad_tools.CadRunResult(True, 0, "OK", "", 0.01, "", runner)
 
     monkeypatch.setattr(cad_tools, "_run_process", fake_process)
-    monkeypatch.setattr(cad_tools, "find_cad_cli", lambda: "cad")
+    monkeypatch.setattr(cad_tools, "_has_build123d", lambda: False)
+    monkeypatch.setattr(cad_tools, "_uv_python", lambda: ["uv", "run", "python"])
     result = cad_tools.run_script_detailed("part = Box(1,1,1)", tmp_path / "part.stl")
     assert result.ok is True
-    assert calls["runner"] == "cad-cli"
+    assert calls["runner"] == "uv"
     assert (tmp_path / "part.stl").read_bytes() == b"stl-fake"
 
 

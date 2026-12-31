@@ -24,7 +24,6 @@ fn main() {
         }
         return;
     }
-    update::clean_old();
     if let Err(error) = native::run() {
         eprintln!("native UI failed: {error}");
     }

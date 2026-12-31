@@ -44,10 +44,11 @@ spinner and toast), so slow endpoint probes never block the UI.
 
 ### Language, motion and first steps
 
-The window is in Slovak and English. **Settings → General** has the choice of the
+The window is in nine languages. **Settings → General** has the choice of the
 language, the theme and the motion; each follows the system until it is chosen.
 Texts are written in English in the code as `tr("…")` or `trf!("… {}", value)`;
-the Slovak is in `lm_optimizer/ui/static/i18n/sk.json`, which the Web UI uses too.
+the translations are in `lm_optimizer/ui/static/i18n/<language>.json`, which the Web UI
+uses too. `tests/test_i18n.py` fails when a language misses a text that Slovak has.
 `cargo test` fails on a text without a translation. Three first steps are shown on
 **Overview** until there is a result or they are hidden.
 

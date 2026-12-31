@@ -1,5 +1,6 @@
 """FastAPI application for LLMOptimiser."""
 
+import asyncio
 import hmac
 import os
 from contextlib import asynccontextmanager
@@ -35,16 +36,14 @@ async def lifespan(app: FastAPI) -> dict[str, Any]:
     registry.clear()
     protect_stored_secrets()
     apply_saved_settings()
-    try:
-        from lm_optimizer.api import routes as _routes
+    from lm_optimizer.api import routes as _routes
 
-        await _routes.warm_capability_cache()
-    except Exception as e:
-        logger.info("Startup warmup failed", error=str(e))
+    # In the background: a model program that is closed must not hold back the
+    # start. The function never raises.
+    warmup = asyncio.create_task(_routes.warm_capability_cache())
     yield
+    warmup.cancel()
     try:
-        from lm_optimizer.api import routes as _routes
-
         opt = registry.optimizer
         if opt is not None and opt.state is not None:
             opt.checkpoint_now(reason="shutdown")

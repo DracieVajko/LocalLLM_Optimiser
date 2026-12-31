@@ -17,6 +17,7 @@ Live-verified contract (2026-09-19, LM Studio bundled server, `lms` commit 69d94
 """
 
 import asyncio
+import json
 import os
 import time
 import uuid
@@ -37,6 +38,7 @@ from lm_optimizer.domain.models import (
     ModelIdentity,
 )
 from lm_optimizer.logging_config import get_logger
+from lm_optimizer.services import live_output
 from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.host.lmstudio_errors import (
     error_message as _error_message,
@@ -851,6 +853,44 @@ class LMStudioClient:
             reasoning=opts.get("reasoning"),
         )
 
+    async def _chat_streamed(self, body: dict, timeout_s: float) -> dict | None:
+        """The same request with ``stream``, for a run that somebody watches.
+
+        The last event (``chat.end``) carries the complete reply with the same
+        ``output`` and ``stats`` as a plain request, so speeds stay comparable.
+        None means that the server sent no text: the plain request then gives
+        the answer, or the error the caller knows how to handle.
+        """
+        seen = False
+        async with self.client.stream(
+            "POST", "/api/v1/chat", json={**body, "stream": True}, timeout=httpx.Timeout(timeout_s)
+        ) as response:
+            if response.is_error:
+                await response.aread()
+                response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    event = json.loads(line[5:])
+                except ValueError:
+                    continue
+                kind = event.get("type") if isinstance(event, dict) else None
+                if kind == "message.delta":
+                    seen = True
+                    live_output.emit(text=str(event.get("content") or ""))
+                elif kind == "reasoning.delta":
+                    seen = True
+                    live_output.emit(thinking=str(event.get("content") or ""))
+                elif kind == "chat.end":
+                    result = event.get("result")
+                    return result if isinstance(result, dict) and result.get("output") else None
+                elif kind == "error" and seen:
+                    raise RuntimeError(f"LM Studio stopped: {event.get('error')}"[:300])
+        if seen:
+            raise httpx.RemoteProtocolError("the stream ended before the reply was complete")
+        return None
+
     async def chat_completion(
         self,
         model: str,
@@ -923,16 +963,20 @@ class LMStudioClient:
             # the global chat maximum regardless of its min-speed budget.
             chat_timeout = min(chat_timeout, max(1.0, float(timeout_cap_s)))
         reasoning_retry_used = False
-        response = None
+        data: dict | None = None
         for attempt in range(UNLOADED_RETRY_ATTEMPTS + 1):
             try:
-                response = await self._request_with_retry(
-                    "POST",
-                    "/api/v1/chat",
-                    json_data=body,
-                    timeout_s=chat_timeout,
-                    attempts=1 if not retry else None,
-                )
+                if live_output.listening():
+                    data = await self._chat_streamed(body, chat_timeout)
+                if data is None:
+                    response = await self._request_with_retry(
+                        "POST",
+                        "/api/v1/chat",
+                        json_data=body,
+                        timeout_s=chat_timeout,
+                        attempts=1 if not retry else None,
+                    )
+                    data = response.json()
                 break
             except httpx.HTTPStatusError as e:
                 if (
@@ -976,9 +1020,8 @@ class LMStudioClient:
                     detail=_detail,
                 )
                 raise
-        if response is None:
+        if data is None:
             raise RuntimeError("Chat retry loop exhausted without a response")
-        data = response.json()
 
         parts = data.get("output") or []
         texts = [p.get("content", "") for p in parts if p.get("type") == "message"]

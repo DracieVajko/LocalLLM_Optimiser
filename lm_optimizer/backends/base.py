@@ -25,6 +25,15 @@ import inspect
 from typing import Any, Protocol, runtime_checkable
 
 
+def server_root(url: str) -> str:
+    """The address without a final ``/v1``.
+
+    Programs show their address as ``http://host:port/v1``. The clients add
+    ``/v1`` themselves, so a copied address would ask for ``/v1/v1/models``.
+    """
+    return url.strip().rstrip("/").removesuffix("/v1").rstrip("/")
+
+
 @runtime_checkable
 class BackendClient(Protocol):
     """Structural contract every backend client must satisfy."""

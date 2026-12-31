@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from lm_optimizer.services import components
+from lm_optimizer.services import blender_connect, cad_apps, components
 
 router = APIRouter()
 _LOCAL = {"127.0.0.1", "::1", "localhost"}
@@ -35,6 +35,29 @@ def _local_only(request: Request) -> None:
 @router.get("/components")
 def list_components() -> dict[str, Any]:
     return components.list_components()
+
+
+@router.get("/connections")
+def list_connections() -> dict[str, Any]:
+    """Blender and the CAD programs: whether a model can work in them now."""
+    apps = [cad_apps.status(app) for app in cad_apps.CAD_APPS.values()]
+    return {"connections": [blender_connect.status(), *apps]}
+
+
+@router.post("/connections/{program}")
+def open_connection(program: str, body: ConfirmRequest, request: Request) -> dict[str, Any]:
+    """Open the program. Its bridge has no password, so only on request."""
+    _local_only(request)
+    if not body.confirm:
+        raise HTTPException(status_code=400, detail="Confirmation is required")
+    try:
+        if program == "blender":
+            blender_connect.connect()
+        else:
+            cad_apps.open_app(cad_apps.get_app(program))
+    except (cad_apps.CadAppError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return list_connections()
 
 
 @router.get("/components/job")

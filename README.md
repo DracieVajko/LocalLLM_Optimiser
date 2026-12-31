@@ -10,6 +10,8 @@ and lets you compare models on real tasks.**
 
 ![The overview page of LLMOptimiser](docs/media/screenshots/app-overview.png)
 
+![One run with its output, charts and table](docs/media/screenshots/app-results.png)
+
 ## Download and use
 
 You do not need Python or any other tool to run LLMOptimiser. You do need a
@@ -21,16 +23,18 @@ tested best.
 
    | System | File |
    |---|---|
-   | Windows 10/11 | `llmoptimiser-windows-x86_64.zip` |
+   | Windows 10/11 | **`llmoptimiser-windows-x86_64-setup.exe`** (installer), or `llmoptimiser-windows-x86_64.zip` without installing |
    | Mac with Apple Silicon | `llmoptimiser-macos-aarch64.tar.gz` |
    | Mac with Intel | `llmoptimiser-macos-x86_64.tar.gz` |
    | Linux (Ubuntu 22.04 or newer) | `llmoptimiser-linux-x86_64.tar.gz`, on ARM `llmoptimiser-linux-aarch64.tar.gz` |
 
-2. **Unpack the whole archive** and keep its files together.
-3. **Start** `LLMOptimiser.exe` (Windows), `LLMOptimiser.app` (Mac) or
-   `./llmoptimiser` (Linux). The program is not signed with a paid certificate, so
+2. **Windows installer:** open it and follow the steps. It installs for you only,
+   needs no administrator rights and adds LLMOptimiser to the Start menu.
+   **Archives:** unpack the whole archive and keep its files together.
+3. **Start** LLMOptimiser from the Start menu, or `LLMOptimiser.exe` (Windows ZIP),
+   `LLMOptimiser.app` (Mac) or `./llmoptimiser` (Linux). The program is not signed with a paid certificate, so
    the first start needs one extra step:
-   * Windows: *More info* > *Run anyway*.
+   * Windows, for the installer or the program: *More info* > *Run anyway*.
    * Mac: `xattr -dr com.apple.quarantine LLMOptimiser.app` in Terminal.
 4. In LM Studio, **download a model** and turn on the local server (Developer >
    Start server). LLMOptimiser then shows the model on the **Models** page.
@@ -40,20 +44,36 @@ tested best.
    [command line](#6-quick-start).
 6. To compare what models can do, press **New run** and choose a model and a task.
 
-**Start menu / application list:** run `Add to Start menu.cmd` (Windows) or
-`./install.sh` (Linux); on a Mac, move the app to Applications.
-**Update:** *Settings > Shortcuts & about > Check for updates*.
-**Remove:** delete the program folder. Your results are kept separately in
+**Start menu / application list:** the Windows installer adds it; otherwise run
+`Add to Start menu.cmd` (Windows ZIP) or `./install.sh` (Linux); on a Mac, move the app to Applications.
+**Update:** the window looks for a new version on GitHub once a day. When there is
+one, click *Update to ...* at the top; the program updates and starts again. The
+daily check can be turned off in *Settings > Shortcuts & about*.
+**A virus scanner warns you:** see [Virus scanners](#virus-scanners).
+**Remove:** *Windows Settings > Apps > LLMOptimiser*, or delete the program folder. Your results are kept separately in
 `%LOCALAPPDATA%\LLMOptimiser` (Windows),
 `~/Library/Application Support/LLMOptimiser` (Mac) or
 `~/.local/share/llmoptimiser` (Linux); delete that folder too if you do not want
 them any more.
 
-The interface is in Slovak and English; it follows your system and can be changed in
-*Settings > General*. Your models, prompts and results stay on your
+The interface is in English, Slovak, Czech, German, Polish, Hungarian, Ukrainian,
+Spanish and French; it follows your system and can be changed in *Settings > General*. Your models, prompts and results stay on your
 computer. The program contacts the internet for update and component version
 checks, to install a component, to look up models on Hugging Face, and in tasks
 that need web research.
+
+### Virus scanners
+
+New programs without a paid signature are sometimes flagged by mistake. Do not turn
+your scanner off. Instead:
+
+* download only from [Releases](https://github.com/DracieVajko/LocalLLM_Optimiser/releases/latest),
+* compare the file with its `.sha256` (Windows: `Get-FileHash <file>`),
+* report a false alarm to the maker of the scanner; for Microsoft Defender at
+  [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/wdsi/filesubmission).
+
+The checksum shows that the download is complete. It is stored next to the package,
+so it does not replace a signature.
 
 ## What it does
 
@@ -72,7 +92,7 @@ browser Web UI for headless/SSH machines (`API/server`), and a CLI; it bundles
 - ⚡ **Finds the fastest configuration that still passes quality gates** -
   context length, flash attention, KV placement, batch sizes, with the evidence
   attached to every result.
-- 🧪 **22 sandbox tasks** - web, research, security, writing, vision, CAD and
+- 🧪 **24 sandbox tasks** - web, research, security, writing, vision, CAD and
   Blender; each one has real checks, and a run that was not measured is never
   reported as `0.0`.
 - 🧱 **3D work that is validated, not just generated** - Blender MCP sessions
@@ -213,8 +233,10 @@ machine-specific records.
   settings). See [8a](#8a-unsloth-desktop-inference-only).
 * **Node.js** - optional, only needed to validate JavaScript in sandbox output.
 * **Blender 5.2+** - optional, needed for the `blender_city` sandbox task and for
-  rendering 3D scenes. Also installable via `uv tool install cad --python 3.13`
-  (text-to-cad) for a headless Blender-as-Python-module workflow.
+  rendering 3D scenes.
+* **uv** - optional, runs the CAD tasks and installs MCP for Blender. Both are one
+  click in *Settings > Components*.
+* **Autodesk Fusion** - optional, needed for the `fusion_...` tasks.
 * **Blender MCP (MCP-Link)** - optional, for live Blender control from the LLM.
   See `docs/BLENDER_MCP.md` and run `python -m lm_optimizer blender-mcp`.
 * A Chromium-based browser (Chrome or Edge) - optional, needed for pixel-level
@@ -590,6 +612,7 @@ the checks and their semantics are described in
 | Research | `research_synthesis` |
 | Security | `security_code_review` |
 | CAD | `cad_mounting_plate`, `cad_shovel_handle`, `cad_text_plate` |
+| Autodesk Fusion | `fusion_mounting_plate`, `fusion_shovel_handle` (experimental) |
 | Blender | `blender_city`, `blender_product` |
 | Vision | `vision_describe`, `vision_counting_coins`, `vision_data_budget_chart`, `vision_logic_penrose_triangle`, `vision_ocr_prescription`, `vision_objects_living_room`, `vision_dense_market_street`, `vision_dense_city_traffic`, `vision_ui_confluence_page` |
 
@@ -636,10 +659,10 @@ preview checked for real content.
 ### CAD tasks (`cad_mounting_plate`, `cad_shovel_handle`)
 
 By default the model writes `model.py` (build123d, PEP 723 header). The harness
-runs it in its own process through the local `cad` CLI (or a local build123d
-runtime) and exports the finished `part` to `part.stl` — the same working route
-LensWright uses. `cad run` is standalone; `cad server start` is only needed for
-the interactive viewer. If the model defines `part` without calling
+runs it in its own process with [uv](https://docs.astral.sh/uv/) and build123d (or
+a build123d that is already installed) and exports the finished `part` to
+`part.stl`. The first run downloads build123d, which takes a few minutes; this
+happens before the model is asked and is not part of its time. If the model defines `part` without calling
 `export_stl`, the harness still exports it. `--cad-engine sculta` selects the
 optional [Sculta-Pipe](https://github.com/wrong-nebula/sculta) script engine
 when its binary is installed (`sculta eval --strict --out part.stl part.sculta`).
@@ -662,11 +685,30 @@ handles the Blender 3.x/4.x/5.x operator differences).
 Binary STLs are read byte-exactly. An STL artifact opens in the Web UI as an
 isometric 3D SVG preview with its measured stats, not as raw text.
 
+### Autodesk Fusion tasks (`fusion_mounting_plate`, `fusion_shovel_handle`)
+
+The same two parts, built by the model in a running Fusion through the
+[MCP server that Autodesk ships with it](https://www.autodesk.com/products/fusion-360/blog/introducing-the-fusion-mcp-opening-fusion-to-ai-powered-workflows/).
+The exported STL is measured by the same checks. They are separate tasks, so a
+result from Fusion is never mixed with a result from build123d.
+
+1. In Fusion open *Preferences > General > API* and turn on *Fusion MCP Server*.
+2. Open a design. The model works in it, so use an empty one.
+3. *Settings > Components > Connections* shows *Connected*. Start the test.
+
+These tasks are marked experimental: they were tested against a stand-in for the
+Fusion server, not yet with a real Fusion session.
+
+**Security:** the Fusion server has no password. While it is on, any program on
+your computer can use it. LLMOptimiser connects only to addresses on this computer.
+
+**Shapr3D and other programs:** a program is one entry in
+`lm_optimizer/services/cad_apps.py`; its connection and its tests follow from it.
+Shapr3D is prepared there and shown as planned, because its makers have not released
+a server yet. When they do, the address can be set with `LM_CAD_SHAPR3D_URL`.
+
 ### Optional external engines
 
-* [text-to-cad](https://github.com/earthtojake/text-to-cad) - build123d + STEP/STL
-  export + Blender rendering: `uv tool install cad --python 3.13` (no server is
-  required for `cad run`).
 * [Sculta](https://github.com/wrong-nebula/sculta) - a pure-Rust headless 3D
   engine with a CLI and MCP server; not bundled here, but it fits as another
   execution backend for the CAD/Blender tasks.

@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.12.0]
+
+### Added
+- **Windows installer** (`llmoptimiser-windows-x86_64-setup.exe`) for the current user, without administrator rights, with a Start menu entry and an uninstaller, in nine languages. The ZIP stays available.
+- **Results** page in the desktop window: every run with its output, thinking, checks, specs, task and files in one place, with charts, a table, filters and sorting. A running test can be watched live, word by word.
+- **Connections** in Settings > Components: Blender and Autodesk Fusion with their state and one button to connect.
+- Two 3D tests in Autodesk Fusion (`fusion_mounting_plate`, `fusion_shovel_handle`) over the MCP server of Fusion. Shapr3D is prepared and shown as planned until its makers release a server.
+- One-click update: the window looks for a new version once a day (can be turned off), and *Update to ...* installs it and starts the program again. A git checkout without local changes is updated the same way.
+- German, Polish, Hungarian, Ukrainian, Spanish and French are complete, as is Czech. A test keeps every language complete.
+- Damaged components are recognised and can be repaired with one click.
+
+### Changed
+- CAD tasks run with uv and build123d. The separate `cad` program and its server are no longer needed.
+- The Windows shortcut opens the program itself instead of a script. `install-app` therefore needs a built window.
+- The Windows files carry their name, version and licence, and Microsoft Defender checks every Windows package before it is published.
+- A release is published for Windows and Linux even when a Mac build is missing.
+
+### Fixed
+- Copying and pasting work through the clipboard support of the window itself, so a long text such as an API key is pasted whole.
+- The program starts in about 3 seconds even when LM Studio is closed; before, it could wait about 30 seconds.
+- CAD tests no longer lead the model to a Python module that does not exist (`cad`); the instructions now name what really runs, Python with build123d.
+- Tests started with *New run* work with llama.cpp and Ollama; before, every one of them ended with an error. Both also show the answer while it is written, and a llama-server that already runs is used instead of starting a second one.
+- Blender: when the open scene cannot be saved first, the test stops and nothing is cleared.
+- Long texts no longer run out of the main buttons, and a failed action is no longer shown with a check mark.
+- Models are shown by name also when the program that runs them is closed.
+
 ## [1.11.3]
 
 ### Added
