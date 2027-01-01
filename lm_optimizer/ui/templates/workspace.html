@@ -1315,11 +1315,43 @@ tbody tr:hover { background: var(--surface-warm); }
   .search-trigger { min-width: 36px; width: 36px; padding: 0; justify-content: center; }
 }
 .tabs {padding-bottom: 2px;}
+.donut-wrap { grid-template-columns: minmax(110px, 150px) minmax(0, 1fr); }
+.donut-legend .legend-item > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.donut-legend .legend-item b { white-space: nowrap; }
+.model-toggle { padding-block: 8px; padding-left: 0; }
+@media (max-width: 640px) { .donut-wrap { grid-template-columns: minmax(0, 1fr); } }
+.kpi .kpi-value--md { font-size: var(--text-lg) !important; line-height: 1.25; overflow-wrap: anywhere; }
+.model-card { min-width: 0; }
+.model-card h3 { overflow-wrap: anywhere; }
+.model-cards, .artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+.artifact-card { min-width: 0; }
+.artifact-actions { flex-wrap: nowrap; }
+.artifact-actions .btn { white-space: nowrap; }
+.sandbox-grid { grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); }
+/* A long run name must wrap, not widen its column past a phone screen. */
+.sandbox-grid > *, .sandbox-section, .sandbox-run-row, .sandbox-run, .model-runs, .model-group { min-width: 0; }
+.model-runs, .sandbox-section { grid-template-columns: minmax(0, 1fr); }
+.sandbox-run { flex-wrap: wrap; gap: 2px 8px; padding-block: 6px; }
+.sandbox-run span { flex: 1 1 0; min-width: 0; text-align: left; }
+.sandbox-run-stats { order: 3; flex: 1 0 100%; text-align: left; }
+.sandbox-grid .model-info strong { white-space: normal; overflow-wrap: anywhere; }
+.toolbar { min-width: 0; }
+.field-select { max-width: 100%; text-overflow: ellipsis; }
+.toolbar .field-select { max-width: 320px; }
+@media (max-width: 900px) { .sandbox-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .panel-head { flex-wrap: wrap; }
+  .toolbar { width: 100%; }
+  .toolbar .search-box, .toolbar .search-box .field-input { width: 100%; }
+  .toolbar .field-select { min-width: 0; max-width: 100%; flex: 1 1 140px; width: 100%; }
+  .cmd-cell { min-width: 240px; }
+  .cell-main { min-width: 180px; }
+}
 
 </style>
-      <link rel="stylesheet" href="/static/css/workspace-components.css?v=48" />
-      <script src="/static/js/i18n.js?v=47"></script>
-      <script src="/static/js/reference-api.js?v=47"></script>
+      <link rel="stylesheet" href="/static/css/workspace-components.css?v=49" />
+      <script src="/static/js/i18n.js?v=49"></script>
+      <script src="/static/js/reference-api.js?v=49"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -1598,6 +1630,7 @@ tbody tr:hover { background: var(--surface-warm); }
     cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    shield: '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     check: '<path d="M5 12l5 5L20 7"/>',
     star: '<path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9L12 3z"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -1742,6 +1775,7 @@ tbody tr:hover { background: var(--surface-warm); }
   function fmtTime(d) { return d.toLocaleTimeString(window.I18N.locale, { hour: '2-digit', minute: '2-digit' }); }
   function fmtDate(d) { return d.toLocaleDateString(window.I18N.locale, { month: 'short', day: 'numeric', year: 'numeric' }); }
   function timeAgo(d) {
+    if (!d) return '—';
     const s = Math.max(0, (Date.now() - d.getTime()) / 1000);
     if (s < 60) return 'just now';
     if (s < 3600) return Math.floor(s / 60) + 'm ago';
@@ -1750,6 +1784,7 @@ tbody tr:hover { background: var(--surface-warm); }
     return fmtDate(d);
   }
   function groupLabel(d) {
+    if (!d) return '—';
     const today = new Date(); today.setHours(0, 0, 0, 0);
     if (d >= today) return 'Today';
     if (d >= new Date(today.getTime() - DAY)) return 'Yesterday';
@@ -1841,11 +1876,10 @@ tbody tr:hover { background: var(--surface-warm); }
   }
 
   function filteredRuns() {
-    // Sandbox runs have their own view; keep Runs for benchmark runs only.
-    let list = state.runs.filter((r) => !r.sandbox);
+    let list = state.runs.slice();
     if (state.range !== 'all') {
       const span = state.range === '24h' ? DAY : state.range === '7d' ? 7 * DAY : 30 * DAY;
-      list = list.filter((r) => Date.now() - r.createdAt.getTime() <= span);
+      list = list.filter((r) => r.createdAt && Date.now() - r.createdAt.getTime() <= span);
     }
     if (state.modelFilter !== 'all') list = list.filter((r) => r.modelId === state.modelFilter);
     if (state.statusFilter !== 'all') list = list.filter((r) => r.status === state.statusFilter);
@@ -1854,7 +1888,7 @@ tbody tr:hover { background: var(--surface-warm); }
       list = list.filter((r) => [r.name, modelName(r.modelId), r.output, r.tags.join(' ')].join(' ').toLowerCase().includes(q));
     }
     if (state.sort === 'score') list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-    else if (state.sort === 'latency') list.sort((a, b) => a.latencyMs - b.latencyMs);
+    else if (state.sort === 'latency') list.sort((a, b) => (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity));
     else if (state.sort === 'decode') list.sort((a, b) => (b.decodeTps ?? 0) - (a.decodeTps ?? 0));
     else if (state.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
     else list.sort((a, b) => b.createdAt - a.createdAt);
@@ -1914,7 +1948,7 @@ tbody tr:hover { background: var(--surface-warm); }
       return `<circle class="chart-dot is-clickable" cx="${X(i).toFixed(1)}" cy="${Y(p.score).toFixed(1)}" r="4.5" fill="${esc(color)}" data-action="open-detail-page" data-id="${esc(p.id)}"><title>${esc(title)}</title></circle>`;
     }).join('');
     const yLabels = [0, 25, 50, 75, 100].map((v) => `<text class="chart-axis" x="${l - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${v}</text>`).join('');
-    const xLabels = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i).map((i) => `<text class="chart-axis" x="${X(i).toFixed(1)}" y="${H - 12}" text-anchor="middle">${fmtDate(pts[i].createdAt)}</text>`).join('');
+    const xLabels = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i).map((i) => `<text class="chart-axis" x="${X(i).toFixed(1)}" y="${H - 12}" text-anchor="${pts.length === 1 ? 'middle' : i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${fmtDate(pts[i].createdAt)}</text>`).join('');
     return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Quality score over time">${svgGrid(x0, x1, y0, y1, 100, 4)}${yLabels}<path d="${area}" fill="var(--chart-1)" opacity="0.08"/><path d="${line}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}${xLabels}</svg></div>`;
   }
   function decodeSpeedChart(runs) {
@@ -1932,7 +1966,9 @@ tbody tr:hover { background: var(--surface-warm); }
   }
   function donutChart(runs) {
     if (!runs.length) return emptyChart('No runs in this range');
-    const counts = MODELS.map((m) => ({ m, n: runs.filter((r) => r.modelId === m.id).length })).filter((x) => x.n > 0);
+    const all = MODELS.map((m) => ({ m, n: runs.filter((r) => r.modelId === m.id).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+    const counts = all.length > 8 ? all.slice(0, 7) : all;
+    if (all.length > 8) counts.push({ m: { chart: 'Other', color: 'var(--muted)' }, n: all.slice(7).reduce((sum, x) => sum + x.n, 0) });
     const total = runs.length, C = 2 * Math.PI * 66;
     let offset = 0;
     const segs = counts.map((x) => {
@@ -2008,12 +2044,16 @@ tbody tr:hover { background: var(--surface-warm); }
     return `<div class="table-wrap" tabindex="0"><table><thead><tr><th>Context</th><th>Quality</th><th>Decode</th><th>Prefill</th><th>Thinking tok</th><th>Fill</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
+  // Only what the backend reported: no row of dashes for the rest.
+  function modelFacts(m) {
+    return [m.params, m.quant].filter((v) => v && v !== '—' && v !== '-').join(' · ');
+  }
   function groupHeadHtml(m, runs, expanded) {
     const scored = runs.filter((r) => r.score != null);
     const meta = runs.length
       ? `${plural(runs.length, 'run', 'runs')} · score ${num(avg(scored, 'score'))} · decode ${num(avg(runs, 'decodeTps'))} t/s`
       : 'No runs yet';
-    return `<div class="overview-group-head"><button class="overview-group-toggle" type="button" data-action="toggle-overview-model" data-model="${esc(m.id)}" aria-expanded="${expanded}"><span class="model-avatar">${esc(m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(m.label)}</strong><small>${meta}</small></span>${icon('chevron', 'chev')}</button>${ratingStars('model', m.id, true)}<span class="model-count">${runs.length}</span></div>`;
+    return `<div class="overview-group-head"><button class="overview-group-toggle" type="button" data-action="toggle-overview-model" data-model="${esc(m.id)}" aria-expanded="${expanded}"><span class="model-avatar">${esc(m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong title="${esc(m.name)}">${esc(m.label)}</strong><small>${meta}</small></span>${icon('chevron', 'chev')}</button>${ratingStars('model', m.id, true)}<span class="model-count">${runs.length}</span></div>`;
   }
   function viewHead(title, eyebrow, lead, actions = '') {
     return `<div class="page-head"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1><p class="lead">${esc(lead)}</p></div><div class="page-actions">${actions}</div></div>`;
@@ -2031,7 +2071,7 @@ tbody tr:hover { background: var(--surface-warm); }
     const inRange = (r, lo, hi) => { const age = Date.now() - (r.createdAt ? r.createdAt.getTime() : 0); return age >= lo && age < hi; };
     const prev = state.range === 'all'
       ? null
-      : state.runs.filter((r) => !r.sandbox && inRange(r, span, span * 2));
+      : state.runs.filter((r) => inRange(r, span, span * 2));
     const delta = (cur, old) => {
       if (cur == null || old == null) return `<span class="kpi-delta delta-flat">${icon('info')} No prior period</span>`;
       if (!old) return `<span class="kpi-delta delta-flat">${icon('info')} New</span>`;
@@ -2046,14 +2086,14 @@ tbody tr:hover { background: var(--surface-warm); }
       { label: 'Prefill speed', value: num(prefill), unit: 'tok/s', icon: 'refresh', d: delta(prefill, prev ? avg(prev, 'prefillTps') : null), sub: 'prompt processing' }
     ];
     const kpiHtml = kpis.map((k) => `<article class="panel kpi"><span class="kpi-label">${icon(k.icon)} ${esc(k.label)}</span><strong class="kpi-value">${esc(k.value)}<small>${esc(k.unit)}</small></strong>${k.sub ? `<span class="kpi-sub">${esc(k.sub)}</span>` : ''}${k.d}</article>`).join('');
-    const groupedModels = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: runs.filter((r) => r.modelId === m.id) })).map((g) => {
+    const groupedModels = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, runs: runs.filter((r) => r.modelId === m.id) })).filter((g) => g.runs.length).sort((a, b) => b.runs[0].createdAt - a.runs[0].createdAt).map((g) => {
       const scored = g.runs.filter((r) => r.score != null);
       const stageNames = ['Load', 'Prefill', 'Decode', 'Evaluate', 'Export'];
       const stageAvgs = stageNames.map((n) => ({ n, v: avg(g.runs.flatMap((r) => r.stages || []).filter((s) => s.name === n), 'ms') }));
       return `<article class="overview-group">
         ${groupHeadHtml(g.m, g.runs, state.expandedRunsModels.has(g.m.id))}
-        ${state.expandedRunsModels.has(g.m.id) ? `<div class="overview-group-body"><div class="stage-grid">${stageAvgs.map((s) => `<div><span>${esc(s.n)}</span><b>${num(s.v, 0)} ms</b><div class="meter"><span style="width:${clamp((s.v || 0) / 1200 * 100, 0, 100).toFixed(0)}%"></span></div></div>`).join('')}</div>
-          <div class="table-wrap" tabindex="0"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th></th></tr></thead><tbody>${g.runs.slice(0, 8).map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${timeAgo(r.createdAt)}</small></td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${r.contextSize}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td></tr>`).join('')}</tbody></table></div>
+        ${state.expandedRunsModels.has(g.m.id) ? `<div class="overview-group-body">${stageAvgs.some((s) => s.v != null) ? `<div class="stage-grid">${stageAvgs.map((s) => `<div><span>${esc(s.n)}</span><b>${num(s.v, 0)} ms</b><div class="meter"><span style="width:${clamp((s.v || 0) / 1200 * 100, 0, 100).toFixed(0)}%"></span></div></div>`).join('')}</div>` : ''}
+          <div class="table-wrap" tabindex="0"><table><thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Decode</th><th>Prefill</th><th>Context</th><th></th></tr></thead><tbody>${g.runs.slice(0, 8).map((r) => `<tr><td class="cell-main"><strong>${esc(r.name)}</strong><small>${timeAgo(r.createdAt)}</small></td><td>${statusPill(r.status)}</td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td class="cell-num">${num(r.prefillTps)} t/s</td><td class="cell-num">${fmtContext(r.contextSize)}</td><td class="cell-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Inspect</button></td></tr>`).join('')}</tbody></table></div>
           ${g.runs.length > 8 ? `<p class="snapshot-note">Showing 8 of ${g.runs.length} runs — open Runs for the full history.</p>` : ''}</div>` : ''}
       </article>`;
     }).join('');
@@ -2093,7 +2133,9 @@ tbody tr:hover { background: var(--surface-warm); }
     const groups = MODELS.filter((m) => m.kind === 'chat').map((m) => ({
       m, runs: runs.filter((r) => r.modelId === m.id)
         .sort((a, b) => rank(a) - rank(b) || b.createdAt - a.createdAt)
-    }));
+    })).filter((g) => g.runs.length);
+    const newest = (g) => Math.max(...g.runs.map((r) => (r.createdAt ? r.createdAt.getTime() : 0)));
+    groups.sort((a, b) => newest(b) - newest(a));
     let grouped = '';
     for (const g of groups) {
       const open = state.expandedRunsModels.has(g.m.id);
@@ -2111,7 +2153,7 @@ tbody tr:hover { background: var(--surface-warm); }
             <button class="icon-btn" type="button" data-action="open-detail" data-id="${esc(r.id)}" aria-label="Preview">${icon('eye')}</button>
             <button class="icon-btn" type="button" data-action="send-compare" data-id="${esc(r.id)}" aria-label="Send to compare">${icon('compare')}</button>
           </div></td></tr>`;
-        if (expanded) grouped += `<tr class="run-detail-row"><td colspan="8"><div class="run-inline"><div><h4>Prompt</h4><p>${esc(r.prompt)}</p></div><div><h4>Stages</h4><div class="stage-grid">${(r.stages || []).map((s) => `<div><span>${esc(s.name)}</span><b>${num(s.ms, 0)} ms</b></div>`).join('')}</div></div><div><h4>Rating</h4>${ratingStars('run', r.id, true)}</div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Full detail</button><button class="btn btn-secondary btn-sm" type="button" data-action="send-compare" data-id="${esc(r.id)}">Compare</button></div></div></td></tr>`;
+        if (expanded) grouped += `<tr class="run-detail-row"><td colspan="8"><div class="run-inline">${r.prompt ? `<div><h4>Prompt</h4><p>${esc(r.prompt)}</p></div>` : ''}${(r.stages || []).length ? `<div><h4>Stages</h4><div class="stage-grid">${r.stages.map((s) => `<div><span>${esc(s.name)}</span><b>${num(s.ms, 0)} ms</b></div>`).join('')}</div></div>` : ''}<div><h4>Rating</h4>${ratingStars('run', r.id, true)}</div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="open-detail-page" data-id="${esc(r.id)}">Full detail</button><button class="btn btn-secondary btn-sm" type="button" data-action="send-compare" data-id="${esc(r.id)}">Compare</button></div></div></td></tr>`;
       }
     }
     const bulk = state.tidy ? `<div class="bulk-bar"><strong>${state.selected.size} selected</strong>
@@ -2221,6 +2263,8 @@ tbody tr:hover { background: var(--surface-warm); }
           || ((sb.avgScore || 0) - (sa.avgScore || 0))
           || a.m.label.localeCompare(b.m.label);
       });
+    // Never start with an empty right side.
+    if (!state.sandboxModel && !state.sandboxTouched && groups.length) state.sandboxModel = groups[0].m.id;
     let selected = allRuns.find((r) => r.id === state.sandboxRunId && r.modelId === state.sandboxModel);
     if (!selected && state.sandboxModel) {
       const group = allGroups.find((g) => g.m.id === state.sandboxModel);
@@ -2250,7 +2294,7 @@ tbody tr:hover { background: var(--surface-warm); }
       const loadText = st.loadMs == null ? '—' : fmtSeconds(st.loadMs);
       const nmText = st.notMeasured.length ? ` · NM ${st.notMeasured.length}` : '';
       return `<article class="model-group ${open ? 'is-open' : ''}"><div class="model-group-head">
-        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="box-shadow:inset 0 0 0 2px ${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong>${esc(g.m.label)}</strong><small>Pass ${st.passed.length}/${st.tasks.length} · Fail ${st.failed.length}${nmText} · Avg ${avgText} · ${perfText} · load ${loadText} · ${g.runs.length} runs</small></span><span class="model-count">${st.passed.length}/${st.tasks.length}</span>${icon('chevron', 'chev')}</button>
+        <button class="model-toggle" type="button" data-action="toggle-model-group" data-model="${esc(g.m.id)}" aria-expanded="${open}"><span class="model-avatar" style="box-shadow:inset 0 0 0 2px ${g.m.color}">${esc(g.m.label.slice(0, 2).toUpperCase())}</span><span class="model-info"><strong title="${esc(g.m.name)}">${esc(g.m.label)}</strong><small>Pass ${st.passed.length}/${st.tasks.length} · Fail ${st.failed.length}${nmText} · Avg ${avgText} · ${perfText} · load ${loadText} · ${g.runs.length} runs</small></span><span class="model-count">${st.passed.length}/${st.tasks.length}</span>${icon('chevron', 'chev')}</button>
         ${open ? `<button class="icon-btn" type="button" data-action="close-model-group" aria-label="Close model group" title="Close">${icon('close')}</button>` : ''}</div>
         ${open ? `<div class="model-runs">${openSection('Success', current)}${foldedSection('Failed', failed, 'is-failed')}${foldedSection('Not measured', notMeasured, 'is-older')}${foldedSection('Older runs', older, 'is-older')}</div>` : ''}</article>`;
     }).join('');
@@ -2475,9 +2519,10 @@ tbody tr:hover { background: var(--surface-warm); }
   }
 
   function renderModels() {
-    const cards = MODELS.map((m) => {
-      const runs = state.runs.filter((r) => r.modelId === m.id && r.status !== 'failed');
-      return `<article class="panel model-card"><button class="model-card-open-btn" type="button" data-action="open-model" data-model="${esc(m.id)}"><div class="model-card-head"><span class="model-avatar">${esc(m.label.slice(0, 2).toUpperCase())}</span>${loadPill(m.id)}</div><h3>${esc(m.name)}</h3><p class="snapshot-note">${esc(m.params)} · ${esc(m.quant)}</p><div class="model-card-stats"><span><b>${num(avg(runs, 'decodeTps'), 1)}</b> decode t/s</span><span><b>${runs.length}</b> runs</span></div></button><div class="rating-line"><span>Your rating</span>${ratingStars('model', m.id, true)}</div><span class="model-card-open">Open detail ${icon('arrowRight')}</span></article>`;
+    const runCount = (m) => state.runs.filter((r) => r.modelId === m.id).length;
+    const cards = MODELS.slice().sort((a, b) => runCount(b) - runCount(a)).map((m) => {
+      const runs = state.runs.filter((r) => r.modelId === m.id);
+      return `<article class="panel model-card"><button class="model-card-open-btn" type="button" data-action="open-model" data-model="${esc(m.id)}"><div class="model-card-head"><span class="model-avatar">${esc(m.label.slice(0, 2).toUpperCase())}</span>${loadPill(m.id)}</div><h3 title="${esc(m.name)}">${esc(m.label)}</h3>${modelFacts(m) ? `<p class="snapshot-note">${esc(modelFacts(m))}</p>` : ''}<div class="model-card-stats">${avg(runs, 'decodeTps') == null ? '' : `<span><b>${num(avg(runs, 'decodeTps'), 1)}</b> decode t/s</span>`}<span><b>${runs.length}</b> runs</span></div></button><div class="rating-line"><span>Your rating</span>${ratingStars('model', m.id, true)}</div><span class="model-card-open">Open detail ${icon('arrowRight')}</span></article>`;
     }).join('');
     return `<div class="view">${viewHead('Models', 'Workspace', 'Pick a model to see every generated run, min/max speeds, quality, context sizes and its best configuration.')}
       <div class="notice">${icon('info')}<span>${state.loadedModels.size ? `Loaded in the optimiser: <strong>${esc(MODELS.filter((x) => state.loadedModels.has(x.id)).map((x) => x.label).join(', '))}</strong>. Other models are available on disk.` : 'No model is currently loaded in the optimiser. Use Load on a model to mark it resident in memory.'}</span></div>
@@ -2650,7 +2695,8 @@ tbody tr:hover { background: var(--surface-warm); }
         <dt>Models installed</dt><dd>${MODELS.length}</dd>
         <dt>Runs loaded</dt><dd>${state.runs.length}</dd>
         <dt>Loaded in memory</dt><dd>${state.loadedModels.size ? esc(MODELS.filter((m) => state.loadedModels.has(m.id)).map((m) => m.label).join(', ')) : 'None'}</dd>
-        <dt>Backend</dt><dd>${esc((SYSTEM && SYSTEM.gpu) || 'Not reported')}</dd>
+        <dt>Backend</dt><dd>${esc(providerLabel(currentProvider()))}</dd>
+        <dt>GPU</dt><dd>${esc((SYSTEM && SYSTEM.gpu) || 'Not reported')}</dd>
         <dt>Saved settings</dt><dd>Through <code>/api/settings</code></dd>
       </dl><div class="page-actions mt-4"><button class="btn btn-secondary btn-sm" type="button" data-action="reprobe-endpoints">${icon('refresh')} Test all connections</button><button class="btn btn-ghost btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI &amp; scripts</button></div></div></section>
     </div>`;
@@ -2735,9 +2781,8 @@ tbody tr:hover { background: var(--surface-warm); }
       const r = cats[c].slice().sort((a, b) => prefScore(b) - prefScore(a))[0];
       return `<tr><td><span class="tag">${esc(c)}</span></td><td class="cell-main"><strong>${esc(r.name)}</strong><small>${esc(modelLabel(r.modelId))}</small></td><td class="cell-num">${scoreText(r)}</td><td class="cell-num">${num(r.decodeTps)} t/s</td><td>${ratingStars('run', r.id, true)}</td></tr>`;
     }).join('');
-    const modelRows = MODELS.filter((m) => m.kind === 'chat').map((m) => {
-      const rs = sectionRuns.filter((r) => r.modelId === m.id);
-      return `<tr><td class="cell-main"><strong>${esc(m.label)}</strong><small>${esc(m.params)} · ${esc(m.quant)} · context ${fmtContext(m.context)}</small></td><td class="cell-num">${num(avg(rs.filter((r) => r.score != null), 'score'))}</td><td class="cell-num">${num(avg(rs, 'decodeTps'))}</td><td>${ratingStars('model', m.id, true)}</td></tr>`;
+    const modelRows = MODELS.filter((m) => m.kind === 'chat').map((m) => ({ m, rs: sectionRuns.filter((r) => r.modelId === m.id) })).sort((a, b) => b.rs.length - a.rs.length).map(({ m, rs }) => {
+      return `<tr><td class="cell-main"><strong>${esc(m.label)}</strong><small>${esc([modelFacts(m), m.context ? `context ${fmtContext(m.context)}` : ''].filter(Boolean).join(' · '))}</small></td><td class="cell-num">${num(avg(rs.filter((r) => r.score != null), 'score'))}</td><td class="cell-num">${num(avg(rs, 'decodeTps'))}</td><td>${ratingStars('model', m.id, true)}</td></tr>`;
     }).join('');
     const cards = summaryRows(sectionRuns).map(([title, r, sub]) => `<article class="panel kpi"><span class="kpi-label">${icon('check')} ${esc(title)}</span><strong class="kpi-value kpi-value--md">${esc(modelLabel(r.modelId))}</strong><span class="kpi-sub">${esc(r.name)} · ${esc(sub)}</span><div class="mt-2">${ratingStars('run', r.id, true)}</div></article>`).join('');
     return `<div class="view">
@@ -2963,12 +3008,12 @@ tbody tr:hover { background: var(--surface-warm); }
 
 
   function renderMtp() {
-    const rows = (window.__REF_MTP || []).map((m) => `<tr><td class="cell-main">${esc(m.model)}</td><td>${esc(m.mtp)}</td><td>${esc(m.tested)}</td><td>${m.speedup == null ? '-' : esc(m.speedup)}</td><td>${esc(m.recommendation)}</td><td>${(m.draft_models || []).length ? esc((m.draft_models || []).join(', ')) : '—'}</td></tr>`).join('');
+    const rows = (window.__REF_MTP || []).map((m) => `<tr><td class="cell-main">${esc(m.name || m.model)}</td><td>${esc(m.mtp)}</td><td>${esc(m.tested)}</td><td>${m.speedup == null ? '-' : esc(m.speedup)}</td><td>${esc(m.recommendation)}</td><td>${(m.draft_models || []).length ? esc((m.draft_models || []).join(', ')) : '—'}</td></tr>`).join('');
     const builtin = (window.__REF_MTP || []).filter((m) => m.mtp === 'yes');
     const draft = (window.__REF_MTP || []).filter((m) => m.mtp !== 'yes');
     return `<div class="view">${viewHead('MTP models', 'Hardware', 'Models with MTP built into the model versus models that need a separate draft model.', '')}
-      <section class="panel"><div class="panel-head"><div><h2>Built-in MTP</h2><p>${builtin.length} model(s) with MTP inside the model file</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>MTP</th><th>Tested</th><th>Speedup</th><th>Recommendation</th><th>Draft model</th></tr></thead><tbody>${builtin.map((m) => `<tr><td class="cell-main">${esc(m.model)}</td><td>yes</td><td>${esc(m.tested)}</td><td>${m.speedup == null ? '-' : esc(m.speedup)}</td><td>${esc(m.recommendation)}</td><td>not needed</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">No built-in MTP models found.</div></td></tr>'}</tbody></table></div></div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Draft-model speculative</h2><p>${draft.length} model(s) without built-in MTP — a separate draft model would be needed</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>MTP</th><th>Compatible draft models found locally</th><th>Note</th></tr></thead><tbody>${draft.map((m) => `<tr><td class="cell-main">${esc(m.model)}</td><td>${esc(m.mtp)}</td><td>${(m.draft_models || []).length ? esc((m.draft_models || []).join(', ')) : 'none found'}</td><td>${(m.draft_models || []).length ? 'Download the draft model to enable speculative decoding' : 'No draft model available locally'}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">No draft-based candidates.</div></td></tr>'}</tbody></table></div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Built-in MTP</h2><p>${builtin.length} model(s) with MTP inside the model file</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>MTP</th><th>Tested</th><th>Speedup</th><th>Recommendation</th><th>Draft model</th></tr></thead><tbody>${builtin.map((m) => `<tr><td class="cell-main">${esc(m.name || m.model)}</td><td>yes</td><td>${esc(m.tested)}</td><td>${m.speedup == null ? '-' : esc(m.speedup)}</td><td>${esc(m.recommendation)}</td><td>not needed</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">No built-in MTP models found.</div></td></tr>'}</tbody></table></div></div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Draft-model speculative</h2><p>${draft.length} model(s) without built-in MTP — a separate draft model would be needed</p></div></div><div class="panel-body"><div class="table-wrap" tabindex="0"><table><thead><tr><th>Model</th><th>MTP</th><th>Compatible draft models found locally</th><th>Note</th></tr></thead><tbody>${draft.map((m) => `<tr><td class="cell-main">${esc(m.name || m.model)}</td><td>${esc(m.mtp)}</td><td>${(m.draft_models || []).length ? esc((m.draft_models || []).join(', ')) : 'none found'}</td><td>${(m.draft_models || []).length ? 'Download the draft model to enable speculative decoding' : 'No draft model available locally'}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">No draft-based candidates.</div></td></tr>'}</tbody></table></div></div></section>
     </div>`;
   }
   function renderSchedule() {
@@ -3562,11 +3607,14 @@ tbody tr:hover { background: var(--surface-warm); }
       case 'bulk-delete': {
         const ids = Array.from(state.selected);
         if (!ids.length) break;
-        confirmAction(`Permanently delete ${ids.length} run${ids.length === 1 ? '' : 's'} from history?`, 'Delete', async () => {
+        confirmAction(`Permanently delete ${ids.length} run${ids.length === 1 ? '' : 's'} from history and their files?`, 'Delete', async () => {
           let ok = 0, failed = 0;
           for (const runId of ids) {
-            const res = await window.__REF_DELETE_RUN(runId);
-            if (res && res.success) ok++; else failed++;
+            const run = state.runs.find((x) => x.id === runId);
+            const res = run && run.sandbox
+              ? await window.__REF_DELETE_SANDBOX({ run_ids: [runId] })
+              : await window.__REF_DELETE_RUN(runId);
+            if (res && res.success !== false) ok++; else failed++;
           }
           state.selected.clear();
           await window.__REF_RELOAD();
@@ -3585,6 +3633,7 @@ tbody tr:hover { background: var(--surface-warm); }
         renderView(); break;
       }
       case 'toggle-model-group': {
+        state.sandboxTouched = true;
         if (state.sandboxModel === el.dataset.model) { state.sandboxModel = null; state.sandboxRunId = null; }
         else {
           state.sandboxModel = el.dataset.model;
@@ -3630,7 +3679,7 @@ tbody tr:hover { background: var(--surface-warm); }
         break;
       }
       case 'set-sandbox-mode': state.sandboxMode = el.dataset.mode === 'test' ? 'test' : 'model'; renderView(); break;
-      case 'close-model-group': state.sandboxModel = null; state.sandboxRunId = null; renderView(); break;
+      case 'close-model-group': state.sandboxTouched = true; state.sandboxModel = null; state.sandboxRunId = null; renderView(); break;
       case 'select-sandbox-run': state.sandboxRunId = id; renderView(); break;
       case 'preview-tab': {
         const tab = el.dataset.tab;
@@ -4104,9 +4153,20 @@ tbody tr:hover { background: var(--surface-warm); }
     (window.__REF_RUNS || []).forEach((r) => {
       if (r.modelId && !seen.has(r.modelId)) {
         seen.add(r.modelId);
-        MODELS.push({ id: r.modelId, name: r.modelId, label: r.modelId, chart: r.modelId, color: MODEL_FALLBACK_COLORS[MODELS.length % MODEL_FALLBACK_COLORS.length], kind: 'chat', params: '—', quant: '—', context: null, sizeBytes: null, vision: null });
+        const label = (window.__REF_MODEL_NAMES || {})[r.modelId] || r.modelId;
+        MODELS.push({ id: r.modelId, name: label, label, chart: label, color: MODEL_FALLBACK_COLORS[MODELS.length % MODEL_FALLBACK_COLORS.length], kind: 'chat', params: '—', quant: '—', context: null, sizeBytes: null, vision: null });
       }
     });
+    // "owner/Model-GGUF" is cut to the owner in narrow places: show the model.
+    // Two owners of one name keep the whole name. The id stays in the title.
+    const short = (m) => String(m.name).replace(/^[^/]+\//, '').replace(/-GGUF$/i, '');
+    const uses = new Map();
+    MODELS.forEach((m) => uses.set(short(m), (uses.get(short(m)) || 0) + 1));
+    MODELS.forEach((m) => { if (uses.get(short(m)) === 1) m.label = m.chart = short(m); });
+    // The most tested models get the first colours, so no chart repeats one.
+    const total = (m) => (window.__REF_RUNS || []).filter((r) => r.modelId === m.id).length;
+    const palette = [...new Set(MODELS.map((m) => m.color))];
+    MODELS.slice().sort((a, b) => total(b) - total(a)).forEach((m, i) => { m.color = palette[i % palette.length]; });
     SYSTEM = window.__REF_SYSTEM || SYSTEM;
     updateBackendLines();
     renderProbeToggles(window.__probeBusy);
@@ -4118,6 +4178,10 @@ tbody tr:hover { background: var(--surface-warm); }
     renderView();
     Object.keys(activeJobs).forEach((jobId) => pollJob(jobId));
   }
+  window.__REF_ON_PRISM = function () {
+    updateBackendLines();
+    if (state.view === 'prism') renderView();
+  };
   window.__REF_RELOAD = async function () {
     await window.__REF_LOAD();
     applyRefData();

@@ -5,9 +5,21 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `llmoptimiser lab rescore` judges stored answers again after a change of the rules. No model is needed; the history is copied first.
 - Settings > Safety & advanced > **Remove temporary files** shows the size of the leftovers and saved previews and removes them. Models, results and settings stay. It waits until a running task ends.
 
 ### Fixed
+- One wrong word no longer makes the whole language test 0, the research test no longer asks for something its task does not mention, and bold text in answers about pictures is read (scoring version 10).
+- Picture tests run with Unsloth, Strata and similar servers: the program is asked whether the model can see.
+- The page's Overview, Runs and Summaries include the sandbox tests. Before, Overview and Runs were empty for most users.
+- The page opens without waiting two seconds for an image server that is off.
+- Models are shown by their own name, not cut to the name of their owner, and MTP models by name instead of a code. Tested models come first.
+- The page fits a phone: tables, menus and cards no longer run off the screen.
+- The window shows each part as soon as it arrives and says that it is loading. Before, one slow answer kept every page at zero, although the results were there.
+- A game that reports an error in every frame no longer stops the test and everything queued after it.
+- Opening the window or the page no longer starts LM Studio.
+- The window has one grid: the same card edges and gaps, cards in a row equally tall, and Settings and the connection states in line with the menu. In a low window the whole menu fits.
+- In the window, tables use the whole panel, the search box is in line with the buttons, and the last English texts are translated.
 - When the program was closed or killed during a check of a page, a hidden browser kept running and its profile (about 14 MB) stayed in the temporary folder. The next start ends such a browser and removes leftovers older than a day. All temporary files are now called `llmoptimiser-...`.
 
 ## [1.12.2]

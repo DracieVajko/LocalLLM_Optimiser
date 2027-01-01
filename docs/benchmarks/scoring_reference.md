@@ -129,3 +129,17 @@ additionally verified by a headless Chromium screenshot
 `tools/html_shot.py` so asynchronous scene building finishes first) and a real
 Blender run (120 frames + `scene.blend`), which cover the visual side. Use
 `tools/compare_models.py` to put those visuals side by side.
+
+## Scoring version 10
+
+- `language_puzzle`: a wrong answer costs its share of the score. Before, one
+  wrong word of twelve made the whole test 0.
+- `research_synthesis`: `mentions_unknown` is gone, because the task never asks
+  for a list of gaps. `resolves_conflict` replaces it: the answer has to say
+  that the two sources measured different hardware.
+- Picture tasks: `**three** dogs` counts like `three dogs`,
+  "impossibility" like "impossible", and the prescription may be copied as it
+  is written (`CETRIZINE`).
+- `llmoptimiser lab rescore` judges stored text answers again by these rules,
+  without a model. It copies the history first, and every changed row keeps its
+  old result in `before_rescore`. `--dry-run` only lists the changes.

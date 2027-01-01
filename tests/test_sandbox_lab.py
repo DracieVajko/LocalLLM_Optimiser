@@ -627,7 +627,7 @@ def test_blender_task_has_no_source_text_checks():
     assert "is_python_code" not in names
     assert "saves_blend" not in names
 
-def test_research_synthesis_accepts_everyday_gap_wording():
+def test_research_synthesis_accepts_an_answer_without_gaps():
     task = SANDBOX_TASKS["research_synthesis"]
     answer = (
         "# API parameters\n"
