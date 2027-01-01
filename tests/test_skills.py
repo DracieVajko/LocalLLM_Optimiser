@@ -41,7 +41,7 @@ def test_bundled_skills_are_discovered_with_provenance():
     data = catalog()
     assert data["count"] == len(skills)
     assert data["by_category"]["blender"] == 28
-    assert data["by_category"]["cad"] == 5
+    assert data["by_category"]["cad"] == 8
 
 
 def test_skill_lookup_search_and_read():

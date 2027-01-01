@@ -203,6 +203,9 @@ app.include_router(component_router, prefix="/api")
 from lm_optimizer.api.temp_routes import router as temp_router
 
 app.include_router(temp_router, prefix="/api")
+from lm_optimizer.api.rating_routes import router as rating_router
+
+app.include_router(rating_router, prefix="/api")
 app.include_router(ws_router)
 # Static files
 app.mount("/static", StaticFiles(directory=str(package_dir() / "ui" / "static")), name="static")

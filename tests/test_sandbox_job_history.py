@@ -11,6 +11,8 @@ import json
 
 import pytest
 
+from lm_optimizer.services.sandbox_lab import THINKING_ROOM
+
 from lm_optimizer.api import routes
 from lm_optimizer.services import sandbox_history as sh
 from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS
@@ -90,10 +92,11 @@ def test_web_sandbox_job_completes_and_records_one_row(web_job, tmp_path):
     assert len(rows) == 1
     assert rows[0]["model"] == "model-x"
     assert rows[0]["task"] == "email_write"
-    assert rows[0]["settings"]["temperature"] == pytest.approx(0.0)
+    # Left to the server, as in its chat, because the model may think.
+    assert rows[0]["settings"]["temperature"] is None
     assert (
         rows[0]["settings"]["max_output_tokens"]
-        == SANDBOX_TASKS["email_write"].max_output_tokens
+        == SANDBOX_TASKS["email_write"].max_output_tokens + THINKING_ROOM
     )
     assert rows[0]["run_key"]
 

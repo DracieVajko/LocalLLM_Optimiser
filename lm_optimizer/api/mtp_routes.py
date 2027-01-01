@@ -13,7 +13,7 @@ router = APIRouter()
 
 @router.get("/lab/mtp-models")
 def get_mtp_models() -> dict:
-    models = list_lms_models()
+    models = list_lms_models(may_start=False)  # looking at a page must not start a program
     support = load_mtp_support()
     reports = collect_reports()
     return {"models": build_rows(models, support, reports)}

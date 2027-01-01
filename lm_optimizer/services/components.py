@@ -144,13 +144,97 @@ def _find_llamacpp() -> str | None:
     )
 
 
+def _uv_copies() -> list[str]:
+    """Every uv on this computer, in the order the system would start them."""
+    name = "uv.exe" if sys.platform == "win32" else "uv"
+    found: list[Path] = []
+    first = _which("uv")
+    if first:
+        found.append(Path(first))
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if folder and Path(folder).is_absolute():
+            found.append(Path(folder) / name)
+    found += [_local("Microsoft", "WinGet", "Links", name), Path.home() / ".local" / "bin" / name]
+    copies: dict[str, str] = {}
+    for path in found:
+        if path.is_file():
+            copies.setdefault(os.path.normcase(str(path)), str(path))
+    return list(copies.values())
+
+
+def _uv_receipt_folder() -> Path | None:
+    """Where uv's own installer put it; only such a copy can update itself."""
+    if sys.platform == "win32":
+        base = _local("uv")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "uv"
+    try:
+        receipt = json.loads((base / "uv-receipt.json").read_text(encoding="utf-8-sig"))
+        prefix = receipt["install_prefix"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return Path(prefix) if isinstance(prefix, str) and prefix else None
+
+
+def uv_manager(path: str) -> str:
+    """What installed this copy of uv: self, winget, brew, pipx, scoop, pip or ""."""
+    folder = Path(path).parent
+    receipt = _uv_receipt_folder()
+    if receipt and os.path.normcase(folder) in {
+        os.path.normcase(receipt), os.path.normcase(receipt / "bin")
+    }:
+        return "self"
+    try:
+        real = Path(path).resolve()
+    except OSError:
+        real = Path(path)
+    parts = {part.lower() for part in (*Path(path).parts, *real.parts)}
+    for manager, marks in (
+        ("winget", {"winget"}), ("brew", {"cellar", "homebrew", "linuxbrew"}),
+        ("pipx", {"pipx"}), ("scoop", {"scoop"}),
+    ):  # fmt: skip
+        if parts & marks:
+            return manager
+    return "pip" if _python_of(real) else ""
+
+
+def _python_of(program: Path) -> str | None:
+    """The Python whose script folder holds ``program``, if pip put it there."""
+    if sys.platform == "win32":
+        python = _first_file(program.parent / "python.exe", program.parent.parent / "python.exe")
+        site = program.parent.parent / "Lib" / "site-packages"
+    else:
+        python = _first_file(program.parent / "python3", program.parent / "python")
+        site = program.parent.parent / "lib"
+    if not python or not (any(site.glob("uv-*.dist-info")) or any(site.glob("*/site-packages/uv-*.dist-info"))):
+        return None
+    return python
+
+
 def find_uv() -> str | None:
-    suffix = ".exe" if sys.platform == "win32" else ""
-    return (
-        configured_path("uv")
-        or _which("uv")
-        or _first_file(Path.home() / ".local" / "bin" / f"uv{suffix}")
-    )
+    chosen = configured_path("uv")
+    if chosen:
+        return chosen
+    copies = _uv_copies()
+    # A loose copy nobody manages would stay old forever: prefer one that can
+    # be updated, so an update really changes the version that is used.
+    return next((path for path in copies if uv_manager(path)), copies[0] if copies else None)
+
+
+def _uv_update_command(path: str) -> list[str] | None:
+    manager = uv_manager(path)
+    if manager == "self":
+        return [path, "self", "update"]
+    if manager == "pip":
+        python = _python_of(Path(path).resolve())
+        return [python, "-m", "pip", "install", "--upgrade", "uv"] if python else None
+    if manager in {"pipx", "scoop", "brew"}:
+        exe = _which(manager)
+        verb = {"pipx": "upgrade", "scoop": "update", "brew": "upgrade"}[manager]
+        return [exe, verb, "uv"] if exe else None
+    # winget's own copy is upgraded; next to a loose copy a managed one is
+    # installed, and ``find_uv`` uses it from then on.
+    return build_command(get_component("uv"), "install") if not manager else None
 
 
 def _find_node() -> str | None:
@@ -412,9 +496,8 @@ def build_command(component: Component, action: str) -> list[str] | None:
     """The exact argument list for ``install`` or ``update``."""
     if component.id == "uv" and action == "update":
         uv = find_uv()
-        if uv and Path(uv).parent == Path.home() / ".local" / "bin":
-            # Installed by its own installer, so no package manager knows it.
-            return [uv, "self", "update"]
+        if uv and uv_manager(uv) != "winget":
+            return _uv_update_command(uv)
     manager, exe = _package_manager(component)
     if manager == "uv":
         # Installing again also repairs a damaged copy; ``upgrade`` does not.
@@ -606,12 +689,6 @@ def _work(job: dict[str, Any], command: list[str] | None) -> None:
                 message = f"{job['name']} is already up to date."
             elif ok:
                 message = f"{job['name']} is ready."
-            elif job.get("component") == "uv" and "self-update is only available" in combined:
-                message = (
-                    "This uv was not installed by the standalone installer, so uv self-update cannot be used. "
-                    "Update uv with the same package manager you used to install it (e.g. winget upgrade astral-sh.uv, "
-                    "or pip install --upgrade uv), then click Refresh."
-                )
             elif "os error 32" in combined or "being used by another process" in combined:
                 message = (
                     f"{job['name']} could not be updated because its file is in use. "

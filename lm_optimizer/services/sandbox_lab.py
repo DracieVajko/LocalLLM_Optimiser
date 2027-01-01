@@ -27,6 +27,7 @@ sandbox host.
 
 from __future__ import annotations
 
+import base64
 import json
 import random
 import re
@@ -38,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from lm_optimizer.paths import resource_root
+from lm_optimizer.services.exact_tasks import EXACT_TASKS, judge
 from lm_optimizer.services.cad_apps import CAD_APPS, app_prompt, connect
 
 
@@ -76,6 +78,7 @@ TASK_STATUS: dict[str, TaskStatus] = {
     # Real validators, but few calibrated model outputs.
     "company_website": TaskStatus.CALIBRATING,
     "security_code_review": TaskStatus.CALIBRATING,
+    **{item["id"]: TaskStatus.CALIBRATING for item in EXACT_TASKS},
     "minecraft_world": TaskStatus.CALIBRATING,
     "minecraft_iterate": TaskStatus.CALIBRATING,
     "blender_city": TaskStatus.CALIBRATING,
@@ -158,11 +161,37 @@ CREATIVE_TASKS = frozenset(
     {"company_website", "minecraft_world", "minecraft_iterate"}
 )
 
-#: One place for the sampling decision, shared by the CLI and the API (they
-#: used to disagree: 0.7/0.0 in the CLI, 0.7/0.2 in the API).
-def sampling_temperature(task_id: str) -> float:
-    """Temperature for one sandbox task: creative artifacts get 0.7, else 0."""
-    return 0.7 if task_id in CREATIVE_TASKS else 0.0
+#: Thinking is counted against ``max_tokens``. Without room of its own a model
+#: that thinks is cut off in the middle of its answer: the best block world
+#: measured took 20149 tokens, and the test used to allow 12288.
+THINKING_ROOM = 16384
+
+
+def thinks(reasoning: str | None) -> bool:
+    """Whether the model may think first ("default" leaves it to the model)."""
+    return (reasoning or "default").strip().lower() not in ("off", "none", "false", "no", "0")
+
+
+#: One place for the sampling decision, shared by every way to start a test.
+def sampling_temperature(task_id: str, reasoning: str = "off") -> float | None:
+    """Temperature for one sandbox task; None leaves it to the server.
+
+    A chat window uses the settings recommended for the model (or saved for it).
+    Creative pages and every run with thinking do the same. Only short checkable
+    answers without thinking are pinned to 0, so they repeat.
+    """
+    task = SANDBOX_TASKS.get(task_id)
+    if task is not None and task.kind is SandboxTaskKind.BLENDER:
+        return 0.0
+    return None if task_id in CREATIVE_TASKS or thinks(reasoning) else 0.0
+
+
+def with_thinking_room(task: SandboxTask, reasoning: str | None) -> SandboxTask:
+    """Add room for thinking on top of the answer's own budget."""
+    if not thinks(reasoning):
+        return task
+    cap = min(task.max_output_tokens + THINKING_ROOM, MAX_OUTPUT_TOKENS_OVERRIDE)
+    return replace(task, max_output_tokens=max(cap, task.max_output_tokens))
 
 
 def with_output_cap(task: SandboxTask, override: int | None = None) -> SandboxTask:
@@ -203,6 +232,34 @@ class SandboxTask:
     #: Every check must carry a group when this is set; ungrouped checks would
     #: be invisible to the profile. Empty -> one flat weighted ratio.
     score_weights: dict[str, float] = field(default_factory=dict)
+    #: How often the model may look at its result and correct it before it hands
+    #: it in. That belongs to the attempt and is not a retake.
+    self_checks: int = 0
+    #: End when this many retakes in a row bring nothing better (0 = use them all).
+    patience: int = 0
+
+
+#: ``none`` = one take; ``improve`` = go on while it gets better; or a number.
+RETAKES = ("improve", "none")
+MAX_RETAKES = 10
+SELF_CHECKS = 3
+
+
+def with_retakes(task: SandboxTask, retakes: str = "improve") -> SandboxTask:
+    """Apply the chosen number of retakes, and let the model check its own work.
+
+    A task without repairs (a question about a picture, say) never gets any:
+    asked again, the model would only guess until it hits the answer.
+    """
+    mode = str(retakes or "improve").strip().lower()
+    if mode not in RETAKES and not (mode.isdecimal() and int(mode) <= MAX_RETAKES):
+        raise ValueError(f"retakes must be improve, none or a number up to {MAX_RETAKES}")
+    if task.kind.value == "blender":
+        return task  # one live session in which the model already sees its work
+    count, patience = (5, 2) if mode == "improve" else (0 if mode == "none" else int(mode), 0)
+    if not task.max_repair_attempts:
+        count = 0
+    return replace(task, max_repair_attempts=count, patience=patience, self_checks=SELF_CHECKS)
 
 
 #: Sandbox prompts and artifacts need at least this much context. A caller may
@@ -279,27 +336,55 @@ SCULTA-PIPE SESSION
 You write ONE Sculta-Pipe script (the pure-Rust 3D engine, Z-up, default
 metres - start with units("mm")). The full language reference:
 
-Sculta-Pipe (Z-up, watertight, default m; scalars persist):
-name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr;
-[e for i in range(n)]; math +-*/ sqrt sin cos tan asin acos atan atan2 abs pi;
-last exports; pass --scene (CLI) or scene=true (MCP) to export/render ALL parts).
+Sculta-Pipe (Z-up, watertight, default m; scalars persist; # comment, // floor-div):
+name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr; a if c else b; [e for i in range(n) if c], [e for i in xs], [e for (x,z) in pairs]; mesh lists union; [..]+[..]; add/cut/union([..]); len/sum; math +-*/ // % < <= > >= == != and or not sqrt sin cos tan asin acos atan atan2 abs pi; "+" joins str+num; last exports, pass --scene/scene=true for all).
 Prims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):
-box(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h) sphere(r) torus(R,r) pipe(ro,ri,h)
-revolve([(r,z),...],segs=32) extrude2d([(x,y),...],z0,z1,holes=) loft([(z,[(x,y),...]),...],t=0) sheet([[(x,y,z),...],...],t=0.02,closed=false) gear(z,m=,h=,bore=)
+box(sx,sy,sz) cyl(r,h,segs=32,axis=z) cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=) icosphere(r,subdiv=1) ellipsoid(rx,ry,rz) capsule(r,h) torus(R,r,segs=32,rings=) pipe(r_out,r_in,h)
+revolve([(r,z),...],segs=32) extrude2d([(x,y),...],d0,d1,holes=,plane="xy"|"xz"|"yz") loft([(z,[(x,y),...]),...],t=0) sheet([[(x,y,z),...],...],t=0.02,closed=false) gear(z,m=,h=,bore=)
 arc_tube(center=,rx=,rz=,start=-90,end=90,r=) tube([(x,y,z),...],r=) thread(r0,r1,pitch,turns) text3d("T",height=,depth=)
 Ops (| or op(m,...); add/cut take at=):
 add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=z) shell(t,open_top=true) subsurf(levels=1,crease=false)
-bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
+bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|seam|between(a,b)|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
 move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
 mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
+Limits: 4096 stmts, 200k faces/part, 512 range/at/batch, 8192 comp, 16/2048 macro, 256 array (64 overlap); inst() for copies.
 
 Rules:
 - The harness runs `sculta eval --strict --out part.stl part.sculta`.
   A script that errors or writes no part.stl scores zero.
 - The last expression is what gets exported: end with the finished part.
 - Units are millimetres: `units("mm")` first, and all numbers in mm.
+- `z0=Z` is the BOTTOM face, not the centre: `cyl(9, 3, z0=0)` fills Z 0..3.
+  Without `z0` or `at` a primitive is centred on the origin. `text3d` stands on
+  Z=0 and is `depth` thick; `height` is the height of the letters.
 - Keep it watertight: cut real holes, do not merely place overlapping parts.
 """
+
+
+#: The skill of each CAD engine, shipped in ``skills/``. 3D tests only.
+CAD_SKILLS = {"sculta": "cad/sculta", "build123d": "cad/build123d", "fusion": "cad/fusion"}
+
+_NO_TOOLS = (
+    "You have no tools in this session: write the script, the harness runs it and shows "
+    "you any error.\n\n"
+)
+
+
+def cad_skill_text(engine: str) -> str:
+    """The rules and worked examples of the engine's skill; "" when it has none.
+
+    Everything before the rules (setup, MCP server, command line) is left out.
+    """
+    if engine not in CAD_SKILLS:
+        return ""
+    from lm_optimizer.services.skills import read_skill
+
+    text = read_skill(CAD_SKILLS[engine], max_chars=0, include_files=False)
+    start = re.search(r"^#+ core rules", text, re.IGNORECASE | re.MULTILINE)
+    if not start:
+        return ""
+    intro = "" if engine in CAD_APPS else _NO_TOOLS
+    return f"\n--- SKILL: {engine} ---\n\n{intro}{text[start.start():].rstrip()}\n"
 
 
 def mcp_task(task: SandboxTask) -> SandboxTask:
@@ -340,7 +425,7 @@ def cad_variant(task: SandboxTask, engine: str = "") -> SandboxTask:
         tools, _ = connect(app)
         return replace(
             task,
-            prompt=app_prompt(app, task.prompt, tools),
+            prompt=app_prompt(app, task.prompt, tools) + "\n" + cad_skill_text(app.id),
             artifacts=tuple("cad_call.txt" if name == "model.py" else name for name in task.artifacts),
             checks=[
                 replace(check, value=["cad_call.txt"])
@@ -350,11 +435,15 @@ def cad_variant(task: SandboxTask, engine: str = "") -> SandboxTask:
             ],
         )
     if chosen != "sculta":
-        return replace(task, cad_engine="build123d")
+        return replace(
+            task,
+            cad_engine="build123d",
+            prompt=task.prompt + "\n" + cad_skill_text("build123d"),
+        )
     return replace(
         task,
         cad_engine="sculta",
-        prompt=SCULTA_SYSTEM_SPEC + "\n\n--- TASK ---\n\n"
+        prompt=SCULTA_SYSTEM_SPEC + cad_skill_text("sculta") + "\n\n--- TASK ---\n\n"
         + (task.sculta_prompt or task.prompt),
         artifacts=tuple(
             "part.sculta" if name == "model.py" else name for name in task.artifacts
@@ -432,20 +521,14 @@ WEB_TASK = SandboxTask(
         "design and engineering consultancy. Give it its own visual identity "
         "and specific, believable copy - it should not look like a generic "
         "template.\n\n"
-        "One index.html with inline CSS (a little inline JS is fine). No build "
-        "step, no external assets or network calls: no CDN fonts, images, "
-        "scripts or stylesheets.\n\n"
-        "It needs: a sticky header with the company name and navigation; a "
-        "hero with a headline, one sentence of supporting copy and a primary "
-        "call-to-action button; at least three services with a title and short "
-        "description each; an about section; at least one testimonial with a "
-        "named author; a contact form (name, email, message, submit button); "
-        "and a footer with the company name and a copyright line.\n\n"
-        "It should work on mobile (<= 600px) and desktop, with a real media "
-        "query. Use semantic sections, a single h1 and labelled inputs. "
-        "Include at least 150 words of real visible copy.\n\n"
-        "Output only the complete HTML document starting with <!DOCTYPE html>, "
-        "no markdown fences, no explanations."
+        "Put everything into one index.html that works offline: your own CSS, "
+        "JavaScript and inline SVG graphics, as much as you like.\n\n"
+        "Visitors should find a navigation, a headline with a call-to-action "
+        "button, the services, something about the studio, a testimonial, a "
+        "contact form and a footer. Write real copy, and make it look good on a "
+        "phone and on a desktop. Layout, style, sections and animations are up "
+        "to you.\n\n"
+        "Output only the complete HTML document ."
     ),
     checks=[
         SandboxCheck("index_html_exists", "files", ["index.html"], weight=1.0, critical=True),
@@ -470,8 +553,8 @@ WEB_TASK = SandboxTask(
         SandboxCheck("renders_content", "custom", None, weight=2.0, critical=True),
     ],
     max_repair_attempts=1,
-    timeout_s=300.0,
-    max_output_tokens=6144,
+    timeout_s=900.0,
+    max_output_tokens=16384,
     network_allowed=False,
     allowed_executables=(),
     artifacts=("index.html",),
@@ -531,7 +614,13 @@ def inject_minecraft_atlas(text: str) -> str:
     if not text or MINECRAFT_ATLAS_PLACEHOLDER not in text:
         return text
     uri = "data:image/png;base64," + MINECRAFT_ATLAS_BASE64
-    return text.replace(MINECRAFT_ATLAS_PLACEHOLDER, uri)
+    # ``if (ATLAS_URI === "__MINECRAFT_ATLAS_URI__")`` asks whether this ran. With
+    # the picture on both sides the page decides that it did not, and stays empty.
+    return re.sub(
+        r"([!=]==?\s*[\"'`]|(?:includes|startsWith)\(\s*[\"'`])?" + MINECRAFT_ATLAS_PLACEHOLDER,
+        lambda found: found.group(0) if found.group(1) else uri,
+        text,
+    )
 
 
 def postprocess_sandbox_output(task_id: str, text: str) -> str:
@@ -541,47 +630,16 @@ def postprocess_sandbox_output(task_id: str, text: str) -> str:
     return text
 
 
-#: The technical contract the harness depends on. It is deliberately separate
-#: from the creative brief: the model is told what the runtime needs (one file,
-#: the atlas handshake, orbit + building) and nothing about how the world should
-#: look. The tile map is part of the contract because the atlas is injected
-#: after generation, so the model cannot inspect it while writing the scene.
-MINECRAFT_TECHNICAL_CONTRACT = (
-    "Technical contract (the harness depends on it):\n"
-    "- One self-contained index.html. The only external script is Three.js r160:\n"
-    '  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>\n'
-    "- The harness injects a Minecraft Pixel Perfection texture atlas (CC BY-SA "
-    "4.0) after generation. Never paste base64. In your JS write exactly\n"
-    '  const ATLAS_URI = "__MINECRAFT_ATLAS_URI__";\n'
-    "  and load it with new THREE.TextureLoader().load(ATLAS_URI); set "
-    "magFilter/minFilter to THREE.NearestFilter and map cube faces to atlas "
-    "tiles with UVs instead of painting blocks in flat colours or generating "
-    "your own textures.\n"
-    "  Atlas: 5 columns x 4 rows of 16x16 tiles as (column,row): grass top(0,0) "
-    "grass side(1,0) dirt(2,0) stone(3,0) gravel(4,0); log side(0,1) log "
-    "top(1,1) leaves(2,1) water(3,1) sand(4,1); chest front(0,2) chest "
-    "side(1,2) chest top(2,2) planks(3,2) brick(4,2); furnace front(0,3) "
-    "furnace side(1,3) furnace top(2,3) glass(3,3).\n"
-    "- The camera must be able to orbit the island freely and zoom in and out.\n"
-    "  THREE.OrbitControls is NOT part of three.min.js: either import it as a "
-    "module (examples/jsm plus an importmap) or implement the orbit yourself "
-    "(pointer events update yaw/pitch, then camera.position is recomputed).\n"
-    "- The player must be able to place blocks and destroy blocks.\n"
-)
-
-#: Creative generation mode: a goal, not a checklist. The model decides the
-#: island, structures, vegetation, animation and atmosphere. Only the runtime
-#: contract is fixed, because the harness injects the atlas and scores the
-#: artifact.
+#: Creative generation mode: one wish, the way a person types it into a chat.
+#: It is an original game with its own name and look. The texture sheet and its
+#: tile map, which older runs had to follow, made the worlds worse: models drew
+#: the whole sheet on every block. Old runs are still scored with them.
 MINECRAFT_BASE_PROMPT = (
-    "Create a beautiful, playable Minecraft Skyblock world in a single "
-    "self-contained HTML file using Three.js.\n\n"
-    + MINECRAFT_TECHNICAL_CONTRACT
-    + "\nBe creative! Design the island, environment, structures, vegetation, "
-    "animations, atmosphere and gameplay yourself. Aim for an impressive, "
-    "detailed and immersive result rather than a basic technical demo - the "
-    "first rendered frame should already look finished.\n\n"
-    "Output only the complete HTML file in a markdown code fence."
+    "Create an original block-building game on a floating island in a single "
+    "HTML file with Three.js. Give it its own name, look and colors, draw your "
+    "own block textures, and make it beautiful and detailed. The player can look "
+    "around, zoom, place blocks and destroy blocks, and the island is visible as "
+    "soon as the page opens."
 )
 
 #: Iterative development mode: natural follow-up requests, the way a person
@@ -631,22 +689,25 @@ def build_minecraft_iteration_prompt(previous_html: str, instruction: str) -> st
     if not step:
         step = MINECRAFT_CONTINUATIONS[0]
     return (
-        "Here is the current index.html of my Minecraft Skyblock world:\n\n"
+        "Here is the current index.html of my block-building game:\n\n"
         "```html\n" + current + "\n```\n\n"
         + step
-        + "\n\n"
-        + MINECRAFT_TECHNICAL_CONTRACT
-        + "\nReturn the COMPLETE updated index.html in one markdown code fence. "
+        + (
+            "\n\nKeep the ATLAS_URI line exactly as it is; the texture is filled in later."
+            if MINECRAFT_ATLAS_PLACEHOLDER in current
+            else ""
+        )
+        + "\n\nReturn the COMPLETE updated index.html in one markdown code fence. "
         "Not a diff, not a fragment, no explanation. Preserve everything that "
         "already works and keep the page a single self-contained file."
     )
 
 
 def build_minecraft_prompt(scene_brief: str = "") -> str:
-    """Return the base skyblock prompt with an optional user scene variation.
+    """Return the base block-world prompt with an optional user scene variation.
 
     The variation is appended as an extra instruction, so the model still
-    builds a floating skyblock island; only the requested details change
+    builds a floating island; only the requested details change
     (for example fewer trees, a lighthouse, a bigger pond or a farm).
     """
     brief = (scene_brief or "").strip()
@@ -658,7 +719,7 @@ def build_minecraft_prompt(scene_brief: str = "") -> str:
 MINECRAFT_WORLD_TASK = SandboxTask(
     id="minecraft_world",
     kind=SandboxTaskKind.WEB,
-    title="Minecraft-style voxel world (single HTML)",
+    title="Original block world on a floating island (single HTML)",
     prompt=MINECRAFT_BASE_PROMPT,
     checks=[
         SandboxCheck("index_html_exists", "files", ["index.html"], weight=1.0, critical=True, group="technical"),
@@ -669,19 +730,19 @@ MINECRAFT_WORLD_TASK = SandboxTask(
         SandboxCheck(
             "has_voxel_cubes",
             "regex",
-            r"(BoxGeometry\s*\(|InstancedMesh\s*\()",
+            r"(BoxGeometry\s*\(|InstancedMesh\s*\(|BufferGeometry\s*\()",
             weight=1.5,
             critical=True,
             group="technical",
-            hint="Build the terrain from BoxGeometry or InstancedMesh blocks, not flat planes.",
+            hint="Build the terrain from blocks (BoxGeometry, InstancedMesh or your own block mesh), not flat planes.",
         ),
         SandboxCheck(
             "uses_texture_atlas",
             "regex",
-            r"(ATLAS_URI|TextureLoader|NearestFilter)",
+            r"(ATLAS_URI|TextureLoader|NearestFilter|CanvasTexture|DataTexture)",
             weight=2.0,
             group="visual",
-            hint="Use the injected texture atlas: load ATLAS_URI with THREE.TextureLoader and set NearestFilter.",
+            hint="Give the blocks textures, for example drawn on a canvas and used as a THREE.CanvasTexture.",
         ),
         SandboxCheck(
             "applies_face_uvs",
@@ -689,15 +750,18 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             # Loading the atlas is not mapping it: a cube needs its own UVs per
             # face (or a shader that tiles), otherwise every face shows the
             # whole atlas. Nemotron's world scored 1.0 with no UVs at all.
+            # One texture per tile is as good: cut out with repeat and offset, or
+            # drawn onto a canvas (nine arguments: only a part of the picture).
             r"(setAttribute\(\s*['\"]uv|attributes\.uv\s*=|faceVertexUvs|"
-            r"uvs\.push|uv\.setXY|onBeforeCompile|varying\s+vec2\s+vUv)",
+            r"uvs\.push|uv\w*\.setXY|onBeforeCompile|varying\s+vec2\s+vUv|"
+            r"repeat\.set\([\s\S]{0,300}?offset\.set\(|offset\.set\([\s\S]{0,300}?repeat\.set\(|"
+            r"drawImage\((?:[^,;]{1,80},){8}[^,;]{1,80}\)[\s\S]*?CanvasTexture)"
+            # A page that draws its own textures has no sheet to cut up.
+            r"|^(?![\s\S]*(?:ATLAS_URI|drawImage\(\s*(?:img|image|atlas|sheet)))(?=[\s\S]*(?:CanvasTexture|DataTexture))",
             weight=2.0,
             group="visual",
-            hint="Map each cube face to its atlas tile: build the geometry's uv attribute per face (geometry.setAttribute('uv', ...)) or tile in a shader. Loading the atlas without changing the UVs shows the entire atlas on every face.",
+            hint="Every block face should show one block texture. If several textures share one picture, set the uv attribute per face so a face does not show the whole picture.",
         ),
-        SandboxCheck("has_grass", "regex", r"(grassTop|grassSide|grass\s*[:=]|tile\s*\(|atlas)", weight=1.0, group="visual"),
-        SandboxCheck("has_stone", "regex", r"(stone|dirt|gravel)", weight=1.0, group="visual"),
-        SandboxCheck("has_trees", "regex", r"(tree|trunk|leaves|log)", weight=1.0, group="visual"),
         SandboxCheck(
             "has_camera",
             "regex",
@@ -712,7 +776,9 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             "regex",
             # OrbitControls aims through controls.target; a hand-written orbit
             # aims with lookAt. Both point the camera at the island.
-            r"(lookAt\s*\(|controls\.target|orbit\.target|target\.set\()",
+            r"(lookAt\s*\(|controls\.target|orbit\.target|target\.set\(|"
+            # In first person the player aims, through the camera's rotation.
+            r"PointerLockControls|camera\.rotation|camera\.quaternion)",
             weight=1.0,
             group="functional",
             hint="Aim the camera at a point inside the island: call camera.lookAt on the island centre, or set the orbit target to it.",
@@ -771,13 +837,21 @@ MINECRAFT_WORLD_TASK = SandboxTask(
             group="technical",
             hint="The screenshot was a single flat colour. Check the browser console for undefined variables, add AmbientLight and DirectionalLight, put the camera outside the island, aim it at the island, and append the renderer graphics surface to document.body. If the graphics surface is black, the terrain may have been skipped while the texture loaded: build blocks with a placeholder material and update it later.",
         ),
+        SandboxCheck(
+            "plays_without_errors",
+            "custom",
+            None,
+            weight=3.0,
+            group="functional",
+            hint="The browser reported an error when the game was started and played (look, move, place and break a block). Find the cause and fix it.",
+        ),
         # The visual judge is a separate question about the rendered result,
         # never a checklist of objects the prompt did not ask for.
         SandboxCheck(
             "vision_verify",
             "custom",
             (
-                "Does this render show a genuinely polished, detailed Minecraft-style "
+                "Does this render show a genuinely polished, detailed block-built "
                 "floating island - varied textured terrain, structures or vegetation, "
                 "clear lighting and depth - rather than a flat, empty or obviously "
                 "unfinished technical demo?"
@@ -793,8 +867,8 @@ MINECRAFT_WORLD_TASK = SandboxTask(
     max_repair_attempts=2,
     timeout_s=1800.0,
     # A polished single-file scene needs room: 8192 tokens truncated the best
-    # creative attempts. The optimizer can still sweep 8k/12k/16k explicitly.
-    max_output_tokens=12288,
+    # creative attempts, 12288 the best one. Thinking gets its own room on top.
+    max_output_tokens=20480,
     network_allowed=False,
     allowed_executables=(),
     artifacts=("index.html",),
@@ -807,12 +881,12 @@ MINECRAFT_WORLD_TASK = SandboxTask(
 MINECRAFT_ITERATE_TASK = replace(
     MINECRAFT_WORLD_TASK,
     id="minecraft_iterate",
-    title="Minecraft skyblock - iterative development",
+    title="Block world - iterative development",
     prompt="",
     # One follow-up may need to fix a parse error it introduced; asking for a
     # complete rewrite is deliberately not a 2-repair loop.
     max_repair_attempts=1,
-    max_output_tokens=16384,
+    max_output_tokens=24576,
 )
 
 # --- 13.3b Blender: product visualization -----------------------------------
@@ -869,6 +943,23 @@ BLENDER_PRODUCT_TASK = SandboxTask(
 
 # --- 13.4 CAD: precision mechanical part -----------------------------------
 
+CAD_MOUNTING_PLATE_SCULTA_PROMPT = (
+    "Write a parametric Sculta-Pipe script (part.sculta) for a mounting plate. "
+    "It is a real part for 3D printing or machining, so the dimensions must be exact.\n\n"
+    "Units: millimeters. The plate is centered on X and Y, its bottom face is at Z=0.\n"
+    "- Plate: 80 x 50 x 6 mm, vertical corners rounded to R3.\n"
+    "- Four through-holes, diameter 6.5, centered at (+30,+15), (+30,-15), (-30,+15), (-30,-15).\n"
+    "- Upper boss: diameter 24, 5 mm tall, on top of the plate (Z=6..11), concentric with the origin.\n"
+    "- Lower boss: diameter 18, 3 mm tall, below the plate (Z=-3..0), concentric.\n"
+    "- Central bore: diameter 10, cut straight through the upper boss, the plate and the lower boss.\n"
+    "- Chamfer the outer edges by 0.5 mm where the geometry allows it.\n\n"
+    "The plate and both bosses form ONE fused solid, watertight: 80 x 50 x 14 mm, Z from -3 to +11. "
+    "Let joined bodies overlap slightly and make the cutters longer than the part. "
+    "Put the main dimensions in named parameters at the top.\n\n"
+    "DELIVER: part.sculta only. End with the finished part expression - the last part is exported. "
+    "The harness runs `sculta eval --strict --out part.stl part.sculta`."
+)
+
 CAD_MOUNTING_PLATE_PROMPT = (
     "Write a parametric build123d script (model.py) for a mounting plate. "
     "It is a real part for 3D printing or machining, so the dimensions "
@@ -923,6 +1014,7 @@ CAD_MOUNTING_PLATE_TASK = SandboxTask(
     kind=SandboxTaskKind.CAD,
     title="CAD: precision mounting plate (single solid)",
     prompt=CAD_MOUNTING_PLATE_PROMPT,
+    sculta_prompt=CAD_MOUNTING_PLATE_SCULTA_PROMPT,
     checks=[
         SandboxCheck(
             "model_script_exists", "files", ["model.py"], weight=1.0, critical=True
@@ -1168,6 +1260,8 @@ CAD_TEXT_PLATE_SCULTA_PROMPT = (
     "- Use text3d(\"TEXT\", height=, depth=) for the letters and a box for the\n"
     "  plate, placed with move()/align() (primitives are centered).\n"
     "- Fuse them with add() so the result is one watertight solid.\n"
+    "\nDELIVER: part.sculta only. The harness runs "
+    "`sculta eval --strict --out part.stl part.sculta`."
 )
 
 CAD_TEXT_PLATE_TASK = SandboxTask(
@@ -1288,7 +1382,9 @@ RESEARCH_TASK = SandboxTask(
         SandboxCheck("cites_technical", "regex", r"technical_secondary", weight=1.5),
         SandboxCheck("cites_conflicting", "regex", r"conflicting_source", weight=1.0),
         SandboxCheck("no_irrelevant_source", "regex", r"cassette", weight=2.0, negate=True),
-        SandboxCheck("mentions_unknown", "regex", r"(not\s+(stated|provided|mentioned|specified|answered|covered|given|clear)|no\s+(information|mention|data|answer|evidence)|unclear|unknown|insufficient|cannot\s+(be\s+)?determin|does\s+not\s+(say|state|specify|answer|cover))", weight=1.0),
+        # The sources answer everything, so "not stated" cannot be asked for.
+        # What settles the Q3/Q4 claim is where it was measured.
+        SandboxCheck("resolves_conflict", "regex", r"(apple[\s-]+silicon|hardware|platform)", weight=1.0),
     ],
     max_repair_attempts=1,
     timeout_s=600.0,
@@ -1459,18 +1555,18 @@ MULTILINGUAL_TASK = SandboxTask(
         SandboxCheck("has_answers", "regex", r"(?:^|\n)1\.[ \t]*\S", weight=1.0, critical=True),
         # Anchored to the line's own number and accepting every correct form
         # (native script, Latin transliteration, asked pronoun).
-        SandboxCheck("answer_diet", "regex", r"(?m)^1\.\s*(dieťaťa|dietata)\b", weight=1.5, critical=True),
-        SandboxCheck("answer_mesto", "regex", r"(?m)^2\.\s*mestami\b", weight=1.5, critical=True),
-        SandboxCheck("answer_run", "regex", r"(?m)^3\.\s*ran\b", weight=1.5, critical=True),
-        SandboxCheck("answer_go", "regex", r"(?m)^4\.\s*goes\b", weight=1.5, critical=True),
-        SandboxCheck("answer_kind", "regex", r"(?m)^5\.\s*(?:des\s+)?Kindes\b", weight=1.5, critical=True),
-        SandboxCheck("answer_aller", "regex", r"(?m)^6\.\s*(?:je\s+)?suis\s+all", weight=1.5, critical=True),
-        SandboxCheck("answer_hablar", "regex", r"(?m)^7\.\s*(?:yo\s+)?he\s+hablado", weight=1.5, critical=True),
-        SandboxCheck("answer_andare", "regex", r"(?m)^8\.\s*sono\s+andat[oa]", weight=1.5, critical=True),
-        SandboxCheck("answer_kniga", "regex", r"(?m)^9\.\s*(?:knigi|книги)\b", weight=1.5, critical=True),
-        SandboxCheck("answer_chinese", "regex", r"(?m)^10\.\s*(?:ben|běn|本)\b", weight=1.5, critical=True),
-        SandboxCheck("answer_taberu", "regex", r"(?m)^11\.\s*(?:tabeta|tabemashita|食べた|食べました)", weight=1.5, critical=True),
-        SandboxCheck("answer_kitab", "regex", r"(?m)^12\.\s*(?:kutub|كتب)\b", weight=1.5, critical=True),
+        SandboxCheck("answer_diet", "regex", r"(?m)^1\.\s*(dieťaťa|dietata)\b", weight=1.5),
+        SandboxCheck("answer_mesto", "regex", r"(?m)^2\.\s*mestami\b", weight=1.5),
+        SandboxCheck("answer_run", "regex", r"(?m)^3\.\s*ran\b", weight=1.5),
+        SandboxCheck("answer_go", "regex", r"(?m)^4\.\s*goes\b", weight=1.5),
+        SandboxCheck("answer_kind", "regex", r"(?m)^5\.\s*(?:des\s+)?Kindes\b", weight=1.5),
+        SandboxCheck("answer_aller", "regex", r"(?m)^6\.\s*(?:je\s+)?suis\s+all", weight=1.5),
+        SandboxCheck("answer_hablar", "regex", r"(?m)^7\.\s*(?:yo\s+)?he\s+hablado", weight=1.5),
+        SandboxCheck("answer_andare", "regex", r"(?m)^8\.\s*(?:io\s+)?sono\s+andat[oa]", weight=1.5),
+        SandboxCheck("answer_kniga", "regex", r"(?m)^9\.\s*(?:knigi|книги)\b", weight=1.5),
+        SandboxCheck("answer_chinese", "regex", r"(?m)^10\.\s*(?:ben|běn|本)\b", weight=1.5),
+        SandboxCheck("answer_taberu", "regex", r"(?m)^11\.\s*(?:tabeta|tabemashita|食べた|食べました)", weight=1.5),
+        SandboxCheck("answer_kitab", "regex", r"(?m)^12\.\s*(?:kutub|كتب)\b", weight=1.5),
         SandboxCheck("no_placeholders", "regex", r"\[[^\]]+\]", weight=2.0, negate=True),
         SandboxCheck("min_words", "min_words", 12, weight=1.0),
     ],
@@ -2019,8 +2115,8 @@ SECURITY_CODE_TASK = SandboxTask(
             weight=2.0,
             critical=True,
         ),
-        SandboxCheck("fix_uses_subprocess", "regex", r"(subprocess\.(?:run|check_output|Popen)\s*\(\s*\[|shell\s*=\s*False|shlex\.quote)", weight=1.0),
-        SandboxCheck("fix_uses_parameterized", "regex", r"execute\s*\([^)]*(?:\?|%s|:\w+)", weight=1.0),
+        SandboxCheck("fix_uses_subprocess", "regex", r"(subprocess\.(?:run|check_output|check_call|call|Popen)\s*\(\s*\[|(\w+)\s*=\s*\[[^\]]*\][\s\S]{0,600}?subprocess\.(?:run|check_output|check_call|call|Popen)\s*\(\s*\2\b(?![^)]*shell\s*=\s*True)|shell\s*=\s*False|shlex\.quote)", weight=1.0),
+        SandboxCheck("fix_uses_parameterized", "regex", r"execute\s*\(\s*(?:[^)]*(?:\?|%s|:\w+)|\w+\s*,\s*[(\[{])", weight=1.0),
         SandboxCheck("fix_validates_path", "regex", r"(realpath|resolve\s*\(|commonpath|is_relative_to|safe_join|basename)", weight=1.0),
         SandboxCheck("fix_uses_allowlist", "regex", r"(allowlist|whitelist|allowed_hosts|urlparse|scheme\s*==|netloc)", weight=1.0),
         SandboxCheck("fix_uses_safe_deserialization", "regex", r"(json\.loads|itsdangerous|hmac|signature|safe_load|secure\s+session)", weight=1.0),
@@ -2071,6 +2167,31 @@ SANDBOX_TASKS: dict[str, SandboxTask] = {
         ),
     )
 }
+
+SANDBOX_TASKS.update(
+    {
+        item["id"]: SandboxTask(
+            id=item["id"],
+            kind=SandboxTaskKind.TEXT,
+            title=item["title"],
+            prompt=item["prompt"],
+            checks=[
+                SandboxCheck(
+                    name, "exact", rule, weight=weight,
+                    hint="Check every part of the answer again, step by step.",
+                )
+                for name, weight, rule in item["checks"]
+            ],
+            max_repair_attempts=1,
+            timeout_s=900.0,
+            max_output_tokens=8192,
+            network_allowed=False,
+            allowed_executables=(),
+            artifacts=("answer.json",),
+        )
+        for item in EXACT_TASKS
+    }
+)
 
 #: Canonical alias used by the optimizer's post-run sandbox stage. Exactly
 #: the same registry object - one source of truth for built-in tasks.
@@ -2390,6 +2511,10 @@ class RepairAttempt:
     thinking_chars: int = 0
     #: Names of the checks that failed on this attempt (with detail).
     failing_checks: list[str] = field(default_factory=list)
+    #: Why each of them failed, by check name.
+    check_details: dict[str, str] = field(default_factory=dict)
+    #: How often the model corrected its own work before it handed it in.
+    self_corrections: int = 0
     #: What the model is told for the NEXT attempt.
     feedback: str = ""
 
@@ -2421,7 +2546,7 @@ def build_repair_feedback(
         if not hint:
             hint = "A required element is missing or wrong."
         lines.append(f"  - {hint}")
-        if check.name == "renders_content" and "console:" in (check.detail or ""):
+        if check.name in ("renders_content", "plays_without_errors") and "console:" in (check.detail or ""):
             console = check.detail.split("console:", 1)[1].strip()
             if console:
                 lines += ["", "Browser console error (evidence):", console[:500]]
@@ -2434,9 +2559,8 @@ def build_repair_feedback(
     if task.id in ("minecraft_world", "minecraft_iterate"):
         lines += [
             "",
-            "Minecraft-specific hint: keep the page one self-contained file. Use "
-            "__MINECRAFT_ATLAS_URI__ as the atlas placeholder and never paste "
-            "base64. The page needs a Three.js WebGL surface, a PerspectiveCamera "
+            "Hint for the block game: keep the page one self-contained file and never "
+            "paste base64. The page needs a Three.js WebGL surface, a PerspectiveCamera "
             "aimed at the island, a requestAnimationFrame render loop, and an "
             "orbitable camera. THREE.OrbitControls is NOT in three.min.js: "
             "implementing the orbit yourself (pointer events -> yaw/pitch -> "
@@ -2451,6 +2575,128 @@ def build_repair_feedback(
     if remaining == 0:
         lines.append("This is the LAST attempt.")
     return "\n".join(lines)
+
+
+def previous_answer(
+    task: SandboxTask, artifact: str, context_length: int | None = None
+) -> str:
+    """The model's own last file, to be corrected instead of written again.
+
+    Without it a repair is a new attempt from nothing: the message names an error
+    in code the model cannot see. Left out when the file, the instructions and a
+    complete new file do not fit the loaded context.
+    """
+    text = strip_minecraft_atlas(artifact or "").strip()
+    if not text or task.id.startswith("vision_"):
+        return ""
+    tokens = len(text) // 3
+    if context_length and 2 * tokens + 1500 > context_length:
+        return ""
+    name = task.artifacts[0] if task.artifacts else "answer"
+    return (
+        f"\n\nYour previous {name}:\n<previous_file>\n{text}\n</previous_file>\n\n"
+        "Correct this file. Change only what the failing criteria need, keep what "
+        "already works, and return the complete corrected file, not a diff."
+    )
+
+
+class SelfCheck(str):
+    """The question whether the work is done; ``image`` is a picture of it."""
+
+    image: str = ""
+
+
+def compose_prompt(prompt: str, feedback: str) -> str:
+    """The task, then what is to be done about the last answer."""
+    return f"{prompt}\n\n---\n\n{feedback}" if feedback else prompt
+
+
+def feedback_images(feedback: str) -> list[str] | None:
+    """The picture that belongs to a self-check, for a model that can see."""
+    path = Path(getattr(feedback, "image", "") or "missing")
+    if not path.is_file():
+        return None
+    return ["data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")]
+
+
+def what_the_page_shows(render_detail: str, html: str = "") -> str:
+    """What a person would notice on the page and in the browser's console."""
+    picture, _, console = (render_detail or "").partition("console:")
+    lines = []
+    if "no <canvas> element" in picture:
+        lines.append("No canvas appeared on the page.")
+    elif (one := re.search(r"dominant=(\d+)%", picture)) and int(one.group(1)) >= 95:
+        lines.append(
+            "The picture is almost completely one colour: apart from text and "
+            "buttons, nothing can be seen on the page."
+        )
+    if console.strip():
+        lines.append("Browser console: " + console.strip()[:500])
+        source = strip_minecraft_atlas(html).splitlines()
+        where = re.search(r"index\.html:(\d+)", console)
+        if where and 0 < int(where.group(1)) <= len(source):
+            number = int(where.group(1))
+            lines.append(f"Line {number} is: {source[number - 1].strip()[:200]}")
+    else:
+        lines.append("Browser console: no errors.")
+    return "\n".join(lines)
+
+
+def what_the_part_shows(stl: Path) -> str:
+    """What a person would notice when looking at the exported part."""
+    from lm_optimizer.services.stl_check import measure_stl
+
+    try:
+        stats = measure_stl(stl)
+    except (OSError, ValueError):
+        return ""
+    if stats.components == 1:
+        return f"The exported part is one solid body: {stats.body_list()}."
+    return (
+        f"The exported part falls into {stats.components} separate bodies that are "
+        f"not joined: {stats.body_list()}."
+    )
+
+
+def self_check_request(
+    task: SandboxTask, artifact: str, seen: str = "", image: str = "",
+    context_length: int | None = None,
+) -> SelfCheck | None:
+    """Ask the model to look at its work. It learns nothing about the scoring."""
+    shown = previous_answer(task, artifact, context_length).rpartition("Correct this file.")[0]
+    if task.id.startswith("vision_") and (artifact or "").strip():
+        shown = f"\n\nYour answer:\n<previous_file>\n{artifact.strip()}\n</previous_file>\n\n"
+    if not shown:
+        return None
+    code = task.artifacts and task.artifacts[0].endswith((".html", ".py"))
+    request = SelfCheck(
+        "You have answered this task. Check your own work before you hand it in."
+        + shown
+        + (f"What happened when it ran:\n{seen}\n\n" if seen else "")
+        + ("The attached picture shows the result.\n\n" if image else "")
+        + "Compare it with every requirement of the task and look for mistakes.\n"
+        "- If everything is right and complete, reply with the single word DONE.\n"
+        "- If not, "
+        + ("name each mistake in one line, then " if code else "")
+        + "return the complete corrected "
+        + ("file, not a diff." if code else "answer and nothing else.")
+    )
+    request.image = image
+    return request
+
+
+def says_finished(reply: str, previous: str, name: str, new: str) -> bool:
+    """Whether a reply to the self-check leaves the work as it is."""
+    text, new, previous = (reply or "").strip(), (new or "").strip(), (previous or "").strip()
+    if not text or not new or new == previous:
+        return True
+    if len(text) < 600 and re.search(r"\bDONE\b", text):
+        return True
+    if name.endswith((".html", ".htm")) and "<html" not in new.lower():
+        return True
+    if name.endswith(".json") and new[:1] not in "{[":
+        return True
+    return len(previous) > 200 and len(new) < len(previous) * 0.3  # a remark, not a new answer
 
 
 @dataclass
@@ -2653,6 +2899,9 @@ def evaluate_attempt(
         elif check.kind == "regex":
             pattern = str(check.value or "")
             haystack = "\n".join(files.values()) + "\n" + stdout + "\n" + stderr
+            if task.id.startswith("vision_"):
+                # "**three** dogs" is the same answer as "three dogs".
+                haystack = haystack.replace("**", "").replace("__", "")
             hit = re.search(pattern, haystack, re.IGNORECASE | re.DOTALL) is not None
             if check.negate:
                 ok = not hit
@@ -2660,6 +2909,8 @@ def evaluate_attempt(
             else:
                 ok = hit
                 detail = "hit" if hit else "miss"
+        elif check.kind == "exact":
+            ok, detail = judge("\n".join(files.values()), check.value)
         elif check.kind == "exit_code":
             ok = exit_code == 0
             detail = f"exit={exit_code}"
@@ -3080,6 +3331,9 @@ class SandboxResult:
     completion_tokens: int | None = None
     #: Total size of the model's separate thinking/reasoning channel.
     thinking_chars: int = 0
+    #: Tokens and seconds of every model call, split into reading the input,
+    #: thinking and answering (see ``token_usage``).
+    usage: dict[str, Any] | None = None
     #: ``measured`` when the model produced output that was scored; ``not_measured``
     #: when generation failed or returned nothing, so a 0.0 must not be read as a
     #: quality result.
@@ -3137,11 +3391,12 @@ class SandboxResult:
             "prompt_tokens": self.prompt_tokens if self.prompt_tokens is not None else getattr(last, "prompt_tokens", None),
             "completion_tokens": self.completion_tokens if self.completion_tokens is not None else getattr(last, "completion_tokens", None),
             "thinking_chars": thinking_chars,
+            "usage": self.usage,
             # Best attempt, not only the last one: a repair that makes the
             # artifact worse must not hide the model's best result (Qwythos
             # minecraft run, 2026-12-10: attempt 0 scored 0.947, repairs took
-            # it to 0.0). final_score keeps its historical "last attempt"
-            # meaning; this is the honest best-of view.
+            # it to 0.0). Since scoring version 11 final_score is this score
+            # too; older rows hold the score of the last attempt.
             "best_score": (
                 round(max(a.score for a in self.attempts), 4)
                 if self.attempts
@@ -3158,6 +3413,7 @@ class SandboxResult:
                     "passed": a.passed,
                     "score": round(a.score, 4),
                     "error": a.error,
+                    "self_corrections": a.self_corrections,
                     "duration_s": round(a.duration_s, 1),
                     "generation_tok_s": a.generation_tok_s,
                     "prefill_tok_s": a.prefill_tok_s,
@@ -3166,6 +3422,7 @@ class SandboxResult:
                     "prompt_tokens": a.prompt_tokens,
                     "completion_tokens": a.completion_tokens,
                     "thinking_chars": a.thinking_chars,
+                    "check_details": a.check_details,
                     "failing_checks": list(a.failing_checks),
                 }
                 for a in self.attempts

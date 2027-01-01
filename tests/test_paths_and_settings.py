@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from lm_optimizer import paths
 from lm_optimizer.api.main import app
-from lm_optimizer.config import Config
+from lm_optimizer.config import Config, config
 from lm_optimizer.services import saved_settings, secret_store
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,8 +25,11 @@ def database(tmp_path, monkeypatch):
     monkeypatch.setattr(manager, "db_manager", db)
     monkeypatch.setattr(repositories, "db_manager", db)
     monkeypatch.setattr(saved_settings, "_startup", {})
-    for _section, _attribute, variable, _parse in saved_settings.BINDINGS.values():
+    for section, attribute, variable, _parse in saved_settings.BINDINGS.values():
         monkeypatch.delenv(variable, raising=False)
+        # Saving also changes the running settings; they go back after the test.
+        part = getattr(config, section)
+        monkeypatch.setattr(part, attribute, getattr(part, attribute))
     return repositories.settings_repo
 
 

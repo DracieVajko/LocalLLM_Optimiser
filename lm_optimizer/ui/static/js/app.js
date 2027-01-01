@@ -1,9 +1,9 @@
 // LLMOptimiser - Main Application
 
-import { API } from './api.js?v=47';
-import { UI } from './ui.js?v=47';
-import { Charts } from './charts.js?v=47';
-import { WebSocketManager } from './websocket.js?v=47';
+import { API } from './api.js?v=49';
+import { UI } from './ui.js?v=49';
+import { Charts } from './charts.js?v=49';
+import { WebSocketManager } from './websocket.js?v=49';
 
 // Application State
 const App = {

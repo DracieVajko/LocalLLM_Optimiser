@@ -5,9 +5,50 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Model ratings have their own page: graphs, a choice of models and tests, a table to sort, and what each model is good and bad at.
+- Compare starts with the models, two or more, and then offers the tests all of them did. It says which one to keep and why.
+- Delete results: ticked ones, all failed or passed, all of one model, or all of models that are no longer on this computer. The number and the models are shown first.
+- Models can be searched and shown as a list or as one to four in a row, and each leads to all its results.
+- A lost point has its reason. Each test shows the tokens read, thought and written, and how long each took.
+- Result files open in their own program, such as an STL in the CAD program, or in their folder.
+- Seven new tests of security and thinking. Their answers are proven in the test suite.
+- Look: six colour themes, the size of elements, corners, the width of the menu and equal blocks.
+- Best settings offers the largest context a model supports.
+- Choose how often a model may try again: one take, while the score keeps rising, or a fixed number. In the window, on the page and with `--retakes none|improve|N`.
+- Before a model hands in its work it looks at the result: its file, the browser's errors and, if it can see, a picture of the page. It may correct it up to three times. That is not a retake, and it learns nothing about the scoring. An error that is still there after it says it is done costs a retake.
+- `llmoptimiser lab rescore` judges stored answers again after a change of the rules. No model is needed; the history is copied first.
+- CAD tests come with a skill for their engine: Sculta's own, and short new ones for build123d and Autodesk Fusion. Skills stay limited to 3D tests.
 - Settings > Safety & advanced > **Remove temporary files** shows the size of the leftovers and saved previews and removes them. Models, results and settings stay. It waits until a running task ends.
 
 ### Fixed
+- uv is updated the way it was installed, for example with winget.
+- Texts in the window can be selected and copied.
+- When a model answers a repair with nothing, its earlier attempt still counts. Before, the whole test was thrown away as not measured.
+- In CAD tests the model sees its part like a person would: its size and whether it falls into loose pieces. With Sculta it is also told that `z0` is the bottom of a part, not its middle.
+- The Blender check uses the port set in `BLENDER_MCP_PORT`. Before, it always asked port 9876.
+- With Sculta, the mounting plate test no longer asks for a Python script.
+- A test now gives a model the same conditions as the chat of Unsloth or LM Studio: its own recommended settings and its own choice whether to think first. Before, the app set the temperature itself and switched thinking off.
+- Thinking gets 16384 tokens of its own. Before, it used up the room for the answer, and long pages were cut off.
+- The block game is now started and played for a moment: look, move, place and break a block. An error that comes only while playing lowers the score and is shown to the model. Before, only the opening page was looked at.
+- What a model writes before and after its code no longer gets into the file. It showed on top of web pages and stopped Python and Sculta scripts.
+- An answer that was cut off is finished wherever the test was started. Before, only the command line did that.
+- The web tests ask in a few sentences, like a person, and leave the design to the model. The block world is now an original game with its own name and textures; it no longer has to use a given texture sheet.
+- Picture tests use answers checked by hand: about 15 people in the market, and a three-seat sofa that is not a corner sofa.
+- When a test lets the model correct its answer, the model now sees its own file. Before, it got only the error message and had to write everything again, with new errors.
+- The best attempt counts and its file is kept. A correction that makes the page worse no longer turns a good result into 0 (scoring version 11).
+- A Minecraft page that asks whether the atlas picture has arrived no longer stays empty, and no error from the browser gets lost on the way to the model.
+- Right answers are no longer refused: other correct ways to put textures on blocks, `io sono andato`, "thumbs-down", a safe command kept in a variable, and values read within the same tolerance from a chart.
+- One wrong word no longer makes the whole language test 0, the research test no longer asks for something its task does not mention, and bold text in answers about pictures is read (scoring version 10).
+- Picture tests run with Unsloth, Strata and similar servers: the program is asked whether the model can see.
+- The page's Overview, Runs and Summaries include the sandbox tests. Before, Overview and Runs were empty for most users.
+- The page opens without waiting two seconds for an image server that is off.
+- Models are shown by their own name, not cut to the name of their owner, and MTP models by name instead of a code. Tested models come first.
+- The page fits a phone: tables, menus and cards no longer run off the screen.
+- The window shows each part as soon as it arrives and says that it is loading. Before, one slow answer kept every page at zero, although the results were there.
+- A game that reports an error in every frame no longer stops the test and everything queued after it.
+- Opening the window or the page no longer starts LM Studio.
+- The window has one grid: the same card edges and gaps, cards in a row equally tall, and Settings and the connection states in line with the menu. In a low window the whole menu fits.
+- In the window, tables use the whole panel, the search box is in line with the buttons, and the last English texts are translated.
 - When the program was closed or killed during a check of a page, a hidden browser kept running and its profile (about 14 MB) stayed in the temporary folder. The next start ends such a browser and removes leftovers older than a day. All temporary files are now called `llmoptimiser-...`.
 
 ## [1.12.2]

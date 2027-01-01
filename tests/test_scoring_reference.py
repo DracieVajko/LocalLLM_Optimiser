@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+from lm_optimizer.services.html_shot import find_browser
 from lm_optimizer.services.sandbox_lab import (
     SANDBOX_TASKS,
     SandboxCheck,
@@ -48,12 +49,16 @@ def _read(*parts: str) -> str:
 
 
 def test_minecraft_good_artifact_scores_exactly_one(tmp_path):
-    result = _run(
-        "minecraft_world",
-        "index.html",
-        _read("minecraft_world", "index.html"),
-        tmp_path,
-    )
+    # The stored page throws as soon as a block is placed: a list inside the list
+    # of things to hit. Nobody noticed until the harness started to play.
+    page = _read("minecraft_world", "index.html")
+    fixed = page.replace("[...placedBlocks.values(), scene.children]", "[...scene.children]")
+    assert fixed != page
+    if find_browser():
+        broken = _run("minecraft_world", "index.html", page, tmp_path / "broken")
+        assert broken.attempts[0].failing_checks == ["plays_without_errors"]
+        assert 0.8 < broken.final_score < 1.0
+    result = _run("minecraft_world", "index.html", fixed, tmp_path)
     assert result.final_score == 1.0
     assert result.final_success is True
     assert result.critical_failures == []
