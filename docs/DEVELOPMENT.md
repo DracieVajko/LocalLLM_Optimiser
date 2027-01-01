@@ -147,3 +147,21 @@ Deleting `results/` and `data/` is safe: the next run recreates them.
 * **Keep external tools optional.** A missing Node.js, Blender or browser
   must produce a distinct "unavailable" state, never a silent pass.
 * **Never measure two things at once.** The model gate exists for that.
+
+## Building a package
+
+The `release` workflow builds the packages for every system. The same on one
+computer needs Python 3.13, `uv`, Rust and, on Windows, Git Bash, 7-Zip and
+[Inno Setup 6](https://jrsoftware.org/isdl.php). In a fresh clone:
+
+```bash
+uv sync --frozen --extra dev
+uv pip install pyinstaller==6.22.3
+uv run --no-sync python -m PyInstaller --noconfirm --distpath dist --workpath build/engine packaging/engine.spec
+(cd desktop && cargo build --locked --release)
+packaging/pack.sh desktop/target/release/llm-optimiser-desktop.exe dist/engine windows-x86_64
+```
+
+The results are in `dist/release/`. `packaging/smoke_test.py <engine> <version>`
+checks the engine, and `packaging/installer_test.py <setup.exe> <version>`
+installs and uninstalls it, so it refuses to run where the app is installed.
