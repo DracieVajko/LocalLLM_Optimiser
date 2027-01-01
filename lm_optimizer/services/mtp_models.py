@@ -11,6 +11,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from lm_optimizer.paths import state_root
 from lm_optimizer.services.host import lms_cli
 
@@ -40,8 +42,20 @@ def _backup_caches() -> list[Path]:
     )
 
 
-def list_lms_models() -> list[dict[str, Any]]:
-    code, text = lms_cli.run_lms("ls", "--json")
+def lm_studio_running() -> bool:
+    """``lms`` starts LM Studio when it is closed, so look before calling it."""
+    names = ("lm studio", "lm-studio", "llmster")
+    return any(
+        str(process.info["name"] or "").lower().startswith(names)
+        for process in psutil.process_iter(["name"])
+    )
+
+
+def list_lms_models(*, may_start: bool = True) -> list[dict[str, Any]]:
+    """Downloaded models. With ``may_start=False`` a closed LM Studio stays closed."""
+    if not may_start and not lm_studio_running():
+        return []
+    code, text = lms_cli.run_lms("ls", "--json", timeout=30)
     if code != 0:
         return []
     try:
@@ -108,6 +122,13 @@ def _support_key(model: dict[str, Any], support: dict[str, bool]) -> str | None:
             if model_key.lower() in key.lower():
                 return key
     return None
+
+
+def _name(model: dict[str, Any], model_id: str) -> str:
+    """What to show: a model from a download cache has a hash for its id."""
+    name = str(model.get("displayName") or "") or model_id
+    quant = str((model.get("quantization") or {}).get("name") or "")
+    return f"{name} {quant}".strip()
 
 
 def resolve_config(model_id: str) -> Path | None:
@@ -198,6 +219,7 @@ def build_rows(
         rows.append(
             {
                 "model": model_id,
+                "name": _name(model, model_id),
                 "draft_models": draft_compat.get(Path(model_path).name, []),
                 "on_disk": True,
                 "size_gb": round(float(model.get("sizeBytes") or 0) / 1e9, 2),

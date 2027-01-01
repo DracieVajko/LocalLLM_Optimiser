@@ -3387,6 +3387,21 @@ def mtp(
         raise typer.Exit(1)
 
 
+@app.command("rescore")
+def rescore(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only show what would change"),
+):
+    """Judge stored sandbox runs again with today's rules. No model is used."""
+    from lm_optimizer.services.rescore import rescore_history
+
+    changes = rescore_history(write=not dry_run)
+    for item in changes:
+        old = "-" if item["old"] is None else f"{item['old']:.2f}"
+        new = "not measured" if item["new"] is None else f"{item['new']:.2f}"
+        typer.echo(f"{item['ts']}  {item['model']}  {item['task']}  {old} -> {new}")
+    typer.echo(f"{len(changes)} result(s) {'would change' if dry_run else 'changed'}.")
+
+
 @app.command("mtp-models")
 def mtp_models(
     all_models: bool = typer.Option(False, "--all", help="Include historical/off-disk models"),

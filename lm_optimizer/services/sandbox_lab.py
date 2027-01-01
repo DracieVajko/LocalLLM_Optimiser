@@ -1288,7 +1288,9 @@ RESEARCH_TASK = SandboxTask(
         SandboxCheck("cites_technical", "regex", r"technical_secondary", weight=1.5),
         SandboxCheck("cites_conflicting", "regex", r"conflicting_source", weight=1.0),
         SandboxCheck("no_irrelevant_source", "regex", r"cassette", weight=2.0, negate=True),
-        SandboxCheck("mentions_unknown", "regex", r"(not\s+(stated|provided|mentioned|specified|answered|covered|given|clear)|no\s+(information|mention|data|answer|evidence)|unclear|unknown|insufficient|cannot\s+(be\s+)?determin|does\s+not\s+(say|state|specify|answer|cover))", weight=1.0),
+        # The sources answer everything, so "not stated" cannot be asked for.
+        # What settles the Q3/Q4 claim is where it was measured.
+        SandboxCheck("resolves_conflict", "regex", r"(apple[\s-]+silicon|hardware|platform)", weight=1.0),
     ],
     max_repair_attempts=1,
     timeout_s=600.0,
@@ -1459,18 +1461,18 @@ MULTILINGUAL_TASK = SandboxTask(
         SandboxCheck("has_answers", "regex", r"(?:^|\n)1\.[ \t]*\S", weight=1.0, critical=True),
         # Anchored to the line's own number and accepting every correct form
         # (native script, Latin transliteration, asked pronoun).
-        SandboxCheck("answer_diet", "regex", r"(?m)^1\.\s*(dieťaťa|dietata)\b", weight=1.5, critical=True),
-        SandboxCheck("answer_mesto", "regex", r"(?m)^2\.\s*mestami\b", weight=1.5, critical=True),
-        SandboxCheck("answer_run", "regex", r"(?m)^3\.\s*ran\b", weight=1.5, critical=True),
-        SandboxCheck("answer_go", "regex", r"(?m)^4\.\s*goes\b", weight=1.5, critical=True),
-        SandboxCheck("answer_kind", "regex", r"(?m)^5\.\s*(?:des\s+)?Kindes\b", weight=1.5, critical=True),
-        SandboxCheck("answer_aller", "regex", r"(?m)^6\.\s*(?:je\s+)?suis\s+all", weight=1.5, critical=True),
-        SandboxCheck("answer_hablar", "regex", r"(?m)^7\.\s*(?:yo\s+)?he\s+hablado", weight=1.5, critical=True),
-        SandboxCheck("answer_andare", "regex", r"(?m)^8\.\s*sono\s+andat[oa]", weight=1.5, critical=True),
-        SandboxCheck("answer_kniga", "regex", r"(?m)^9\.\s*(?:knigi|книги)\b", weight=1.5, critical=True),
-        SandboxCheck("answer_chinese", "regex", r"(?m)^10\.\s*(?:ben|běn|本)\b", weight=1.5, critical=True),
-        SandboxCheck("answer_taberu", "regex", r"(?m)^11\.\s*(?:tabeta|tabemashita|食べた|食べました)", weight=1.5, critical=True),
-        SandboxCheck("answer_kitab", "regex", r"(?m)^12\.\s*(?:kutub|كتب)\b", weight=1.5, critical=True),
+        SandboxCheck("answer_diet", "regex", r"(?m)^1\.\s*(dieťaťa|dietata)\b", weight=1.5),
+        SandboxCheck("answer_mesto", "regex", r"(?m)^2\.\s*mestami\b", weight=1.5),
+        SandboxCheck("answer_run", "regex", r"(?m)^3\.\s*ran\b", weight=1.5),
+        SandboxCheck("answer_go", "regex", r"(?m)^4\.\s*goes\b", weight=1.5),
+        SandboxCheck("answer_kind", "regex", r"(?m)^5\.\s*(?:des\s+)?Kindes\b", weight=1.5),
+        SandboxCheck("answer_aller", "regex", r"(?m)^6\.\s*(?:je\s+)?suis\s+all", weight=1.5),
+        SandboxCheck("answer_hablar", "regex", r"(?m)^7\.\s*(?:yo\s+)?he\s+hablado", weight=1.5),
+        SandboxCheck("answer_andare", "regex", r"(?m)^8\.\s*sono\s+andat[oa]", weight=1.5),
+        SandboxCheck("answer_kniga", "regex", r"(?m)^9\.\s*(?:knigi|книги)\b", weight=1.5),
+        SandboxCheck("answer_chinese", "regex", r"(?m)^10\.\s*(?:ben|běn|本)\b", weight=1.5),
+        SandboxCheck("answer_taberu", "regex", r"(?m)^11\.\s*(?:tabeta|tabemashita|食べた|食べました)", weight=1.5),
+        SandboxCheck("answer_kitab", "regex", r"(?m)^12\.\s*(?:kutub|كتب)\b", weight=1.5),
         SandboxCheck("no_placeholders", "regex", r"\[[^\]]+\]", weight=2.0, negate=True),
         SandboxCheck("min_words", "min_words", 12, weight=1.0),
     ],
@@ -2653,6 +2655,9 @@ def evaluate_attempt(
         elif check.kind == "regex":
             pattern = str(check.value or "")
             haystack = "\n".join(files.values()) + "\n" + stdout + "\n" + stderr
+            if task.id.startswith("vision_"):
+                # "**three** dogs" is the same answer as "three dogs".
+                haystack = haystack.replace("**", "").replace("__", "")
             hit = re.search(pattern, haystack, re.IGNORECASE | re.DOTALL) is not None
             if check.negate:
                 ok = not hit

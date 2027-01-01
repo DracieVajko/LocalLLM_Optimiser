@@ -260,8 +260,11 @@ async def _shoot(
             await ws.send(
                 json.dumps({"id": message_id, "method": method, "params": params})
             )
+            deadline = time.monotonic() + 60
             while True:
-                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=60))
+                # Events of a noisy page must not extend the wait for the answer.
+                left = max(0.0, deadline - time.monotonic())
+                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=left))
                 if reply.get("id") == message_id:
                     if "error" in reply:
                         raise ScreenshotError(f"{method}: {reply['error']}")
@@ -284,15 +287,14 @@ async def _shoot(
 
         # Drain Runtime/Log events; they carry the real exception text for a
         # blank canvas. This is evidence for the repair loop, not a solution.
-        remaining = 0.6
-        while remaining > 0:
+        # By the clock, not until silence: a game that throws in every frame
+        # never goes silent, and one such page used to stop all tests after it.
+        deadline = time.monotonic() + 1.0
+        while (remaining := deadline - time.monotonic()) > 0:
             try:
-                reply = json.loads(
-                    await asyncio.wait_for(ws.recv(), timeout=min(remaining, 0.2))
-                )
+                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=remaining))
             except TimeoutError:
-                remaining -= 0.2
-                continue
+                break
             _note_event(reply, notes)
         evidence = [
             note

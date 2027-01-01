@@ -1,7 +1,7 @@
 // LLMOptimiser - Settings Page
 
-import { API } from './api.js?v=47';
-import { UI } from './ui.js?v=47';
+import { API } from './api.js?v=49';
+import { UI } from './ui.js?v=49';
 
 const SettingsPage = {
     state: {
