@@ -84,6 +84,13 @@ def test_lab_sandbox_tasks_endpoint(client):
         "blender_product",
         "fusion_mounting_plate",
         "fusion_shovel_handle",
+        "security_web_bugs",
+        "security_memory_bugs",
+        "security_log_attack",
+        "security_hidden_orders",
+        "thinking_network_rules",
+        "thinking_code_trace",
+        "thinking_logic_shifts",
     } == ids
     for task in tasks:
         assert task["checks"]

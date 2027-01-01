@@ -12,7 +12,7 @@
   "minecraft_world": {
     "artifact": "index.html",
     "prompt_file": "minecraft_world.txt",
-    "title": "Minecraft-style voxel world (single HTML)"
+    "title": "Original block world on a floating island (single HTML)"
   },
   "company_website": {
     "artifact": "index.html",

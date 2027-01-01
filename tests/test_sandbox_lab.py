@@ -44,6 +44,13 @@ def test_all_sandbox_tasks_exist():
         "blender_product",
         "fusion_mounting_plate",
         "fusion_shovel_handle",
+        "security_web_bugs",
+        "security_memory_bugs",
+        "security_log_attack",
+        "security_hidden_orders",
+        "thinking_network_rules",
+        "thinking_code_trace",
+        "thinking_logic_shifts",
     }
     kinds = {t.kind for t in SANDBOX_TASKS.values()}
     assert kinds == {
@@ -669,7 +676,7 @@ def test_minecraft_requires_an_orbitable_camera():
     task = SANDBOX_TASKS["minecraft_world"]
     check = next(c for c in task.checks if c.name == "camera_orbit")
     pattern = re.compile(str(check.value))
-    assert "orbit" in task.prompt.lower()
+    assert "look around" in task.prompt
     static = (
         "const camera = new THREE.PerspectiveCamera();"
         "camera.position.set(20, 15, 20); camera.lookAt(0, 0, 0);"
@@ -780,6 +787,19 @@ def test_cad_variant_swaps_to_the_sculta_engine():
     assert build_command_for(task) == "sculta eval --strict --out part.stl part.sculta"
 
 
+def test_every_sculta_test_brings_its_skill_and_asks_for_sculta():
+    from lm_optimizer.services.sandbox_lab import cad_variant
+
+    for task_id in ("cad_mounting_plate", "cad_shovel_handle", "cad_text_plate"):
+        prompt = cad_variant(SANDBOX_TASKS[task_id], "sculta").prompt
+        assert "--- SKILL: sculta ---" in prompt and "### Core Rules" in prompt
+        assert "sculta-mcp" not in prompt  # no tools in this session
+        body = prompt.split("--- TASK ---")[1]
+        assert "part.sculta" in body and "build123d" not in body and "model.py" not in body
+        plain = cad_variant(SANDBOX_TASKS[task_id], "build123d").prompt
+        assert "--- SKILL: build123d ---" in plain and "sculta" not in plain.lower()
+
+
 def test_cad_variant_defaults_to_build123d():
     """build123d is the default CAD engine (working LensWright route); sculta is optional."""
     from lm_optimizer.services.sandbox_lab import cad_variant
@@ -831,9 +851,11 @@ def test_blender_is_mcp_only():
 def test_sampling_temperature_is_one_decision_for_cli_and_api():
     from lm_optimizer.services.sandbox_lab import CREATIVE_TASKS, sampling_temperature
 
-    assert sampling_temperature("minecraft_world") == 0.7
-    assert sampling_temperature("minecraft_iterate") == 0.7
-    assert sampling_temperature("company_website") == 0.7
+    # Creative pages use the model's own settings, as a chat window does.
+    assert sampling_temperature("minecraft_world") is None
+    assert sampling_temperature("minecraft_iterate") is None
+    assert sampling_temperature("company_website") is None
+    assert sampling_temperature("email_write", "default") is None
     # Exact-answer and JSON tool-call tasks stay deterministic.
     assert sampling_temperature("email_write") == 0.0
     assert sampling_temperature("blender_city") == 0.0

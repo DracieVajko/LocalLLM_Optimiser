@@ -46,6 +46,8 @@ SETTINGS_KEYS = (
     # (LM Studio vs Unsloth), so they must not supersede each other. Rows
     # recorded before this key existed have backend None and group as before.
     "backend",
+    # One take and many retakes are two different tests. Absent in older rows.
+    "retakes",
 )
 
 
@@ -55,7 +57,7 @@ def _history_path(path: Path | None) -> Path:
 
 def normalize_settings(
     *,
-    temperature: float = 0.0,
+    temperature: float | None = 0.0,
     max_output_tokens: int = 2048,
     thinking: bool = False,
     reasoning_effort: str | None = None,
@@ -81,7 +83,8 @@ def normalize_settings(
     if threads not in (None, ""):
         threads_value = str(threads).strip().lower()
     return {
-        "temperature": float(temperature),
+        # None: the settings the server uses for this model, as its chat does.
+        "temperature": None if temperature is None else float(temperature),
         "max_output_tokens": int(max_output_tokens),
         "thinking": bool(thinking),
         "reasoning_effort": effort,
@@ -98,7 +101,7 @@ def settings_from_reasoning(
     *,
     context_length: int | None,
     max_output_tokens: int,
-    temperature: float = 0.0,
+    temperature: float | None = 0.0,
     kv_quant: str | None = None,
     threads: str | int | None = None,
 ) -> dict[str, Any]:
@@ -131,7 +134,11 @@ def fingerprint(
         "origin": "frontier" if str(origin).lower() == "frontier" else "local",
         "prompt_sha": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         "task_version": task_version,
-        "settings": {key: (settings or {}).get(key) for key in SETTINGS_KEYS},
+        "settings": {
+            key: (settings or {}).get(key)
+            for key in SETTINGS_KEYS
+            if key != "retakes" or (settings or {}).get(key)
+        },
     }
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return "rk1:" + hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
@@ -313,6 +320,9 @@ def record_run(
         "first_pass_success": bool(result.get("first_pass_success")),
         "final_success": bool(result.get("final_success")),
         "repair_count": result.get("repair_count", 0),
+        "self_corrections": sum(
+            int(attempt.get("self_corrections") or 0) for attempt in result.get("attempts") or []
+        ),
         "final_score": result.get("final_score") if measured else None,
         "penalized_score": result.get("penalized_score") if measured else None,
         "generation_tok_s": result.get("generation_tok_s"),
@@ -324,6 +334,8 @@ def record_run(
         "completion_tokens": result.get("completion_tokens"),
         "thinking_chars": result.get("thinking_chars", 0) or 0,
         "thinking_present": bool(result.get("thinking_chars", 0)),
+        # Tokens and seconds of all model calls: input, thinking, output.
+        "usage": result.get("usage"),
         "first_pass_score": first_pass_score,
         # Best attempt score (a repair can make the artifact worse).
         "best_score": result.get("best_score") if measured else None,

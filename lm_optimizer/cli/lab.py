@@ -435,7 +435,7 @@ def quality_lab(
     asyncio.run(_run())
 async def _chat(
     client, model: str, prompt: str, max_tokens: int, reasoning: str = "off",
-    images: list[str] | None = None, temperature: float = 0.0,
+    images: list[str] | None = None, temperature: float | None = 0.0,
     timeout_cap_s: float | None = None, retry: bool = True,
 ) -> str:
     # The reasoning value is passed through as-is (off/on/low/medium/high/
@@ -1199,7 +1199,7 @@ def _run_sandbox_one(
     *,
     custom_prompt: str | None = None,
     context_length: int | None = None,
-    reasoning: str = "off",
+    reasoning: str = "default",
     origin: str = "local",
     kv_quant: str | None = None,
     threads: str | int | None = None,
@@ -1209,6 +1209,7 @@ def _run_sandbox_one(
     min_speed: float = 1.0,
     max_output_tokens: int = 0,
     cad_engine: str = "",
+    retakes: str = "improve",
     definition_override: SandboxTask | None = None,
 ) -> dict:
     """Execute one sandbox task for one model and return the result dict."""
@@ -1279,10 +1280,14 @@ def _run_sandbox_one(
     from lm_optimizer.services.sandbox_lab import (
         cad_variant,
         mcp_task,
+        with_retakes,
+        with_thinking_room,
     )
 
     definition = mcp_task(definition)
-    definition = cad_variant(definition, cad_engine)
+    if not max_output_tokens:  # a limit the user typed is meant as typed
+        definition = with_thinking_room(definition, reasoning)
+    definition = with_retakes(cad_variant(definition, cad_engine), retakes)
     if custom_prompt and task_id != "company_website" and not image_description:
         definition = _apply_custom_prompt(definition, custom_prompt)
 
@@ -1315,7 +1320,7 @@ def _run_sandbox_one(
     run_meta: dict = {}
     from lm_optimizer.services.sandbox_lab import sampling_temperature
 
-    temperature = sampling_temperature(task_id)
+    temperature = sampling_temperature(task_id, reasoning)
 
     async def _run_with_gate():
         client = _client()
@@ -1352,7 +1357,7 @@ def _run_sandbox_one(
                         f"(requested {requested_context}); the requested load "
                         "config was not applied.[/yellow]"
                     )
-            run_meta["context_length"] = reported_context
+            run_meta["context_length"] = runner.context_length = reported_context
             run_meta["config_verification"] = config_verification
             settings = settings_from_reasoning(
                 reasoning,
@@ -1365,6 +1370,11 @@ def _run_sandbox_one(
             # Which backend produced this run: the same model+task on two
             # backends is exactly the comparison backend-compare reports.
             settings["backend"] = getattr(client, "backend_name", "") or ""
+            if definition.kind.value != "blender":
+                settings["retakes"] = retakes
+            from lm_optimizer.services.model_eligibility import sees_pictures
+
+            runner.sees = sees_pictures(model)
             run_meta["settings"] = settings
 
             try:
@@ -1389,10 +1399,13 @@ def _run_sandbox_one(
                 )
 
             async def _generate(feedback: str) -> str:
-                prompt = definition.prompt
-                if feedback:
-                    prompt = feedback + "\n\n" + definition.prompt
-                images = None
+                from lm_optimizer.services.sandbox_lab import (
+                    compose_prompt,
+                    feedback_images,
+                )
+
+                prompt = compose_prompt(definition.prompt, feedback)
+                images = feedback_images(feedback)
                 if getattr(definition, "image_path", ""):
                     import base64
                     from pathlib import Path
@@ -1416,60 +1429,16 @@ def _run_sandbox_one(
                     timeout_cap_s=policy.timeout_s,
                     retry=False,
                 )
-                # Keep the stats and thinking channel across continuation
-                # calls: plain string concatenation would silently drop both
-                # and make the run look unmeasured.
-                from lm_optimizer.services.sandbox_runner import GeneratedText
+                from lm_optimizer.services.sandbox_runner import finish_answer
 
-                produced = str(first)
-                segments = [getattr(first, "stats", {}) or {}]
-                thinking = getattr(first, "thinking", "") or ""
-                # Continuation: if the reply looks truncated, keep asking.
-                # Carry the original task and the full prior output; a tail-only
-                # prompt makes small models answer "I cannot continue..." and
-                # that prose used to corrupt the artifact.
-                from lm_optimizer.services.sandbox_runner import (
-                    _is_continuation_refusal,
-                    _looks_complete,
-                )
+                async def _ask(text: str):
+                    return await _chat(
+                        client, lease.model, text, definition.max_output_tokens,
+                        reasoning=reasoning, temperature=temperature,
+                        timeout_cap_s=policy.timeout_s, retry=False,
+                    )
 
-                max_cont = 3
-                for _ in range(max_cont):
-                    if _looks_complete(produced, definition):
-                        break
-                    if not produced.strip():
-                        break
-                    try:
-                        extra = await _chat(
-                            client,
-                            lease.model,
-                            "You are continuing a single artifact generation task.\n\n"
-                            "ORIGINAL TASK:\n" + definition.prompt + "\n\n"
-                            "YOUR PREVIOUS OUTPUT (so far):\n" + produced + "\n\n"
-                            "Continue from exactly where the previous output stopped. "
-                            "Output ONLY the remaining code/text, no repetition, no "
-                            "apology, and never mention missing context.",
-                            definition.max_output_tokens,
-                            reasoning=reasoning,
-                            images=None,
-                            temperature=temperature,
-                            timeout_cap_s=policy.timeout_s,
-                            retry=False,
-                        )
-                        if not extra.strip() or _is_continuation_refusal(extra):
-                            break
-                        extra_stats = getattr(extra, "stats", {}) or {}
-                        if extra_stats:
-                            segments.append(extra_stats)
-                        thinking += getattr(extra, "thinking", "") or ""
-                        produced = produced + str(extra)
-                    except Exception:
-                        break
-                from lm_optimizer.services.sandbox_runner import merge_generation_stats
-
-                return GeneratedText(
-                    produced, thinking=thinking, stats=merge_generation_stats(segments)
-                )
+                return await finish_answer(first, _ask, definition, feedback)
 
             try:
                 return await runner.run_async(_generate)
@@ -1541,7 +1510,7 @@ def sandbox(
         None, "--context", help="Force context length (default: best config, min 4096)"
     ),
     reasoning: str = typer.Option(
-        "off",
+        "default",
         "--reasoning",
         help="Reasoning level: off|on|low|medium|high|xhigh|default (unknown values fall back)",
     ),
@@ -1567,6 +1536,12 @@ def sandbox(
         "",
         "--cad-engine",
         help="CAD engine for cad tasks: build123d (default) or sculta",
+    ),
+    retakes: str = typer.Option(
+        "improve",
+        "--retakes",
+        help="none = one take, improve = retake while the score rises, or a number (0-10). "
+        "The model always checks its own work before it hands it in.",
     ),
     threads: str = typer.Option(
         "",
@@ -1631,6 +1606,7 @@ def sandbox(
             min_speed=min_speed,
             max_output_tokens=_output_override(max_output_tokens),
             cad_engine=cad_engine,
+            retakes=retakes,
         )
 
     try:
@@ -1711,11 +1687,11 @@ def sandbox_iterate(
     context_length: int | None = typer.Option(
         None, "--context", help="Force context length; iterations raise it when needed"
     ),
-    reasoning: str = typer.Option("off", "--reasoning"),
+    reasoning: str = typer.Option("default", "--reasoning"),
     max_output_tokens: int = typer.Option(
         0,
         "--max-output-tokens",
-        help="0 = saved setting, else task default (12288 creative, 16384 iteration)",
+        help="0 = saved setting, else task default (20480 creative, 24576 iteration; thinking gets 16384 more)",
     ),
     min_speed: float = typer.Option(1.0, "--min-speed"),
     kv_quant: str = typer.Option("", "--kv-quant"),
@@ -2105,7 +2081,7 @@ def sandbox_all(
         None, "--context", help="Force context length for every run"
     ),
     reasoning: str = typer.Option(
-        "off",
+        "default",
         "--reasoning",
         help="Reasoning level: off|on|low|medium|high|xhigh|default",
     ),
@@ -2118,6 +2094,12 @@ def sandbox_all(
         "",
         "--cad-engine",
         help="CAD engine for cad tasks: build123d (default) or sculta",
+    ),
+    retakes: str = typer.Option(
+        "improve",
+        "--retakes",
+        help="none = one take, improve = retake while the score rises, or a number (0-10). "
+        "The model always checks its own work before it hands it in.",
     ),
 ):
     """Run every sandbox task (or a subset) for one model.
@@ -2154,6 +2136,7 @@ def sandbox_all(
                 reasoning=reasoning,
                 max_output_tokens=_output_override(max_output_tokens),
                 cad_engine=cad_engine,
+                retakes=retakes,
             )
         except Exception as exc:
             failed += 1
@@ -2190,7 +2173,7 @@ def sandbox_matrix(
         None, "--context", help="Force context length for every run"
     ),
     reasoning: str = typer.Option(
-        "off",
+        "default",
         "--reasoning",
         help="Reasoning level: off|on|low|medium|high|xhigh|default",
     ),
@@ -2206,6 +2189,12 @@ def sandbox_matrix(
         "",
         "--cad-engine",
         help="CAD engine for cad tasks: build123d (default) or sculta",
+    ),
+    retakes: str = typer.Option(
+        "improve",
+        "--retakes",
+        help="none = one take, improve = retake while the score rises, or a number (0-10). "
+        "The model always checks its own work before it hands it in.",
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print the matrix without running anything"
@@ -2286,6 +2275,7 @@ def sandbox_matrix(
                         reasoning=reasoning,
                         max_output_tokens=_output_override(max_output_tokens),
                         cad_engine=cad_engine,
+                        retakes=retakes,
                     )
                     entry.update(
                         {

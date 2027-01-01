@@ -39,6 +39,17 @@ class StlStats:
     #: meaningful for one watertight component; otherwise genus is None.
     euler: int = 0
     genus: int | None = None
+    #: Bounding box of every separate body, the largest first.
+    bodies: tuple[tuple[Vec3, Vec3], ...] = ()
+
+    def body_list(self, limit: int = 3) -> str:
+        """Where the separate bodies are, so that a gap between them can be seen."""
+        shown = [
+            " ".join(f"{axis} {a:.2f}..{b:.2f}" for axis, a, b in zip("xyz", lo, hi))
+            for lo, hi in self.bodies[:limit]
+        ]
+        more = len(self.bodies) - len(shown)
+        return "; ".join(shown) + (f"; and {more} more" if more > 0 else "")
 
     @property
     def size(self) -> Vec3:
@@ -143,7 +154,18 @@ def measure_stl(path: Path) -> StlStats:
         for a, b in ((ks[0], ks[1]), (ks[1], ks[2]), (ks[2], ks[0])):
             directed[(a, b)] = directed.get((a, b), 0) + 1
 
-    components = len({find(k) for k in unique})
+    boxes: dict[Vec3, tuple[Vec3, Vec3]] = {}
+    for point in unique:
+        root = find(point)
+        lo, hi = boxes.get(root, (point, point))
+        boxes[root] = (tuple(map(min, lo, point)), tuple(map(max, hi, point)))
+
+    def extent(box: tuple[Vec3, Vec3]) -> float:
+        side = _sub(box[1], box[0])
+        return side[0] * side[1] * side[2]
+
+    bodies = tuple(sorted(boxes.values(), key=extent, reverse=True))
+    components = len(bodies)
     watertight = all(
         count == 1 and directed.get((b, a), 0) == 1
         for (a, b), count in directed.items()
@@ -182,6 +204,7 @@ def measure_stl(path: Path) -> StlStats:
         bbox_max=(max(xs), max(ys), max(zs)),
         euler=euler,
         genus=genus,
+        bodies=bodies,
     )
 
 

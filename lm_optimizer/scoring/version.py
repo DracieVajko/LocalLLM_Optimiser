@@ -8,4 +8,4 @@ versions must never be averaged together; scoreboards group by
 Bumped whenever the way a score is computed changes (see CHANGELOG).
 """
 
-SCORING_VERSION = 10
+SCORING_VERSION = 11

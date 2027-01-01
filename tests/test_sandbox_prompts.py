@@ -8,12 +8,11 @@ from lm_optimizer.services import sandbox_lab as lab
 def test_minecraft_prompt_uses_atlas_placeholder_not_the_blob():
     assert len(lab.MINECRAFT_ATLAS_BASE64) > 1000
     assert lab.MINECRAFT_ATLAS_BASE64.startswith("iVBORw0KGgo")
-    assert "ATLAS_URI" in lab.MINECRAFT_BASE_PROMPT
-    assert "NearestFilter" in lab.MINECRAFT_BASE_PROMPT
-    assert "flat colours" in lab.MINECRAFT_BASE_PROMPT
     # The model must never be asked to reproduce the 5 KB base64 blob.
     assert lab.MINECRAFT_ATLAS_BASE64 not in lab.MINECRAFT_BASE_PROMPT
-    assert lab.MINECRAFT_ATLAS_PLACEHOLDER in lab.MINECRAFT_BASE_PROMPT
+    # It draws its own textures; only older runs carry the placeholder.
+    assert lab.MINECRAFT_ATLAS_PLACEHOLDER not in lab.MINECRAFT_BASE_PROMPT
+    assert "your own block textures" in " ".join(lab.MINECRAFT_BASE_PROMPT.split())
 
 
 def test_minecraft_atlas_is_injected_after_generation():
@@ -37,13 +36,13 @@ def test_minecraft_output_budget_fits_a_full_scene():
     assert lab.MINECRAFT_WORLD_TASK.timeout_s >= 600.0
 
 
-def test_minecraft_repair_feedback_carries_the_atlas_hint():
+def test_minecraft_repair_feedback_does_not_ask_for_an_atlas():
     feedback = lab.build_repair_feedback(
         lab.MINECRAFT_WORLD_TASK,
         1,
         failing_checks=list(lab.MINECRAFT_WORLD_TASK.checks[:2]),
     )
-    assert lab.MINECRAFT_ATLAS_PLACEHOLDER in feedback
+    assert lab.MINECRAFT_ATLAS_PLACEHOLDER not in feedback
     assert "never paste base64" in feedback
     # The repair loop must not hand the model a finished world to copy: that
     # turns a creative benchmark into a paste task.
@@ -79,15 +78,14 @@ def test_continuation_refusal_is_rejected():
 def test_minecraft_prompt_is_a_creative_brief_not_a_checklist():
     p = lab.MINECRAFT_BASE_PROMPT
     # The model gets a goal and the runtime contract, not a build spec.
-    assert "Be creative" in p
-    assert "cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" in p
-    for token in ("orbit", "place blocks", "destroy blocks"):
+    assert "original" in p
+    for token in ("look around", "place blocks", "destroy blocks"):
         assert token in p, token
     # No prescribed objects, counts or scene layout.
     for forbidden in ("At least 2 trees", "must contain", "waterfall", "cabin"):
         assert forbidden not in p, forbidden
     # Short enough to leave the output budget to the model.
-    assert len(p) < 2000
+    assert len(p) < 500
 
 
 def test_minecraft_iteration_prompt_carries_the_world_without_the_blob():
@@ -179,11 +177,11 @@ def test_grouped_score_rewards_a_finished_world_over_a_broken_checklist():
 
 def test_minecraft_checks_require_texture_and_content():
     names = {c.name for c in lab.MINECRAFT_WORLD_TASK.checks}
-    assert {"uses_texture_atlas", "applies_face_uvs", "has_trees",
+    assert {"uses_texture_atlas", "applies_face_uvs",
             "can_place_blocks", "can_destroy_blocks", "camera_aimed_at_island",
             "renders_content"} <= names
     # Dropped from the spec on purpose: they asked for a simple builder.
-    assert not {"has_water", "has_waterfall", "has_house", "has_block_palette",
+    assert not {"has_grass", "has_stone", "has_trees", "has_water", "has_waterfall", "has_house", "has_block_palette",
                 "has_freecam"} & names
     # Textures matter for the score, but a missing atlas is not a hard gate.
     atlas = next(c for c in lab.MINECRAFT_WORLD_TASK.checks

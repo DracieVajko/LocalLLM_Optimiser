@@ -94,3 +94,25 @@ def test_history_is_judged_again_and_kept(tmp_path):
         p.read_text(encoding="utf-8") for p in tmp_path.glob("sandbox_runs.before-*.jsonl")
     ] == [before]
     assert rescore_history(path) == []
+
+
+def test_the_best_attempt_of_a_stored_world_counts(tmp_path):
+    world = (
+        "<!DOCTYPE html><html><script src='three.min.js'></script><script>"
+        "const ATLAS_URI = '__MINECRAFT_ATLAS_URI__'; {} </script></html>"
+    )
+    row = _run(tmp_path, "w", "minecraft_world", world.format("let first = 1;"), scoring_version=10)
+    folder = tmp_path / "w"
+    with (folder / "model_output.txt").open("a", encoding="utf-8") as file:
+        file.write(f"===== attempt 1 =====\n{world.format('let second = 1;')}\n")
+    attempts = [{"score": 0.3, "failing": []}, {"score": 0.0, "failing": ["renders_content"]}]
+    (folder / "debug.json").write_text(json.dumps({"attempts": attempts}), encoding="utf-8")
+    (folder / "index.html").write_text("second", encoding="utf-8")
+    path = tmp_path / "sandbox_runs.jsonl"
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    rescore_history(path)
+    new = json.loads(path.read_text(encoding="utf-8"))
+    assert new["final_score"] == new["best_score"] == new["first_pass_score"]
+    assert new["repair_count"] == 1 and "renders_content" not in new["critical_failures"]
+    assert "let first" in (folder / "index.html").read_text(encoding="utf-8")

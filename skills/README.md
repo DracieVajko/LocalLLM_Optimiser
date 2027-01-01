@@ -1,6 +1,6 @@
 # Agent skills — CAD and 3D modeling
 
-45 agent skills (`SKILL.md` files with their references, scripts and assets)
+48 agent skills (`SKILL.md` files with their references, scripts and assets)
 for computer-aided design, Blender scene building, rendering, simulation and
 manufacturing checks. Loaded by `lm_optimizer.services.skills` and exposed to
 the Blender MCP agent through the `list_skills` / `read_skill` tools and to
@@ -13,7 +13,7 @@ people through `lm-optimizer skills`.
 | `original/` | 1 | `blender-studio`: studio-in-a-folder product film method | This repository |
 | `blender/` | 28 | Blender 5.x core, modeling, materials, rigging, animation, rendering, export, QA — plus 45 headless Blender tools | [EL4CTEO/blender-skills](https://github.com/EL4CTEO/blender-skills) (MIT) |
 | `blender-agent/` | 5 | Isolated MCP sessions, staged scene construction, visual gates, voxel dioramas, rig verification | [oh-ashen-one/blender-agent-skills](https://github.com/oh-ashen-one/blender-agent-skills) (MIT) |
-| `cad/` | 5 | `cad` (build123d parametric modeling), `engineering-drawing`, `fea`, `print3d`, `sendcutsend` | MIT (see `SOURCES.json`) |
+| `cad/` | 8 | `cad` (build123d parametric modeling), `build123d`, `sculta` and `fusion` (short rules added to the tests of that engine), `engineering-drawing`, `fea`, `print3d`, `sendcutsend` | MIT (see `SOURCES.json`) |
 | `modeling/` | 4 | Blender Python integration, Geometry Nodes, hard-surface modeling, rigging/animation | Installed agent skills (MIT) |
 | `render/` | 1 | Photoreal Cycles renders of CAD models and products | Installed agent skill (MIT) |
 | `simulation/` | 1 | URDF/SRDF/MJCF robot and world descriptions | Installed agent skill (MIT) |

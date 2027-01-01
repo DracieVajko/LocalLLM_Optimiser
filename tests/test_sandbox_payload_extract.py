@@ -125,3 +125,15 @@ def test_web_search_rejects_prose_without_fence():
     )
     assert "is_python_code" in [check.name for check in critical]
     assert score < 0.9
+
+
+def test_words_around_the_code_never_reach_the_file():
+    page = "<!DOCTYPE html>\n<html><body>x</body></html>"
+    answer = "Here it is:\n```html\n" + page + "\n```\n\n### Features\n1. **Pretty**\n"
+    assert extract_payload(answer, "index.html").strip() == page
+    for name, lang, code in (
+        ("model.py", "python", "import math\npart = 1"),
+        ("part.sculta", "", 'units("mm")\npart = box(1, 2, 3)'),
+    ):
+        answer = f"Install it:\n```bash\npip\n```\nThen:\n```{lang}\n{code}\n```\nIt makes a box.\n"
+        assert extract_payload(answer, name).strip() == code

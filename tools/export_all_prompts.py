@@ -95,7 +95,7 @@ def export_compare(out: Path, index: list[tuple[str, str]]) -> None:
 
 def export_constants(out: Path, index: list[tuple[str, str]]) -> None:
     targets = [
-        ("lm_optimizer.services.sandbox_lab", ["MCP_SYSTEM_SPEC", "SCULTA_SYSTEM_SPEC", "MINECRAFT_BASE_PROMPT", "MINECRAFT_TECHNICAL_CONTRACT", "CITY_MAP_LAYOUT"]),
+        ("lm_optimizer.services.sandbox_lab", ["MCP_SYSTEM_SPEC", "SCULTA_SYSTEM_SPEC", "MINECRAFT_BASE_PROMPT", "CITY_MAP_LAYOUT"]),
         ("lm_optimizer.services.research_agent", ["SYSTEM_PROMPT"]),
         ("lm_optimizer.services.matrix", ["PROMPT"]),
         ("lm_optimizer.services.speculative", ["PROBE_PROMPT"]),

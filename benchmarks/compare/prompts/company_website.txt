@@ -1,9 +1,7 @@
 Design a marketing website for "Northwind Studio", a fictional small design and engineering consultancy. Give it its own visual identity and specific, believable copy - it should not look like a generic template.
 
-One index.html with inline CSS (a little inline JS is fine). No build step, no external assets or network calls: no CDN fonts, images, scripts or stylesheets.
+Put everything into one index.html that works offline: your own CSS, JavaScript and inline SVG graphics, as much as you like.
 
-It needs: a sticky header with the company name and navigation; a hero with a headline, one sentence of supporting copy and a primary call-to-action button; at least three services with a title and short description each; an about section; at least one testimonial with a named author; a contact form (name, email, message, submit button); and a footer with the company name and a copyright line.
+Visitors should find a navigation, a headline with a call-to-action button, the services, something about the studio, a testimonial, a contact form and a footer. Write real copy, and make it look good on a phone and on a desktop. Layout, style, sections and animations are up to you.
 
-It should work on mobile (<= 600px) and desktop, with a real media query. Use semantic sections, a single h1 and labelled inputs. Include at least 150 words of real visible copy.
-
-Output only the complete HTML document starting with <!DOCTYPE html>, no markdown fences, no explanations.
+Output only the complete HTML document .
