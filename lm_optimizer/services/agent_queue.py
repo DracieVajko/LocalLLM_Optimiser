@@ -96,6 +96,9 @@ def _cancel_flag(batch: str) -> Path:
 
 def add(tests: list[dict[str, Any]]) -> str:
     batch, now = str(uuid.uuid4()), time.time()
+    taken = {item["created"] for item in items()}
+    while now in taken:  # the Windows clock can stand still between two batches
+        now += 1e-6
     for order, test in enumerate(tests):
         _write(
             {**test, "id": f"{batch}-{order:04d}", "batch": batch, "order": order,

@@ -472,3 +472,29 @@ def test_the_http_mode_needs_the_token_and_a_local_caller():
         assert status(Authorization="") == 401
         assert status(Host="evil.example") == 421
         assert status(Origin="https://evil.example") == 403
+
+
+def test_batches_added_in_the_same_moment_keep_their_order(queue, monkeypatch):
+    monkeypatch.setattr(queue.time, "time", lambda: 1_800_000_000.0)
+    added = [queue.add([{"task": "install"}]) for _ in range(12)]
+    assert [item["batch"] for item in queue.items()] == added
+
+
+def test_blender_on_a_mac_is_found_without_searching_other_apps(tmp_path, monkeypatch):
+    from lm_optimizer.services import blender_locate, component_paths
+
+    for name in ("BLENDER_PATH", "BLENDER_EXE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(component_paths, "configured_path", lambda _name: None)
+    monkeypatch.setattr(blender_locate, "which", lambda _name: None)
+    monkeypatch.setattr(blender_locate, "_INSTALL_ROOTS", ())
+    monkeypatch.setattr(blender_locate, "_MAC_APPLICATIONS", (tmp_path,))
+    monkeypatch.setattr(blender_locate.sys, "platform", "darwin")
+    other = tmp_path / "Xcode.app" / "Contents" / "MacOS" / "Blender"
+    other.parent.mkdir(parents=True)
+    other.touch()
+    assert blender_locate.find_blender() is None
+    blender = tmp_path / "Blender 5.3.app" / "Contents" / "MacOS" / "Blender"
+    blender.parent.mkdir(parents=True)
+    blender.touch()
+    assert blender_locate.find_blender() == str(blender)
