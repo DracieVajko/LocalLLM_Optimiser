@@ -592,7 +592,7 @@ impl NativeApp {
     fn charts(&mut self, ui: &mut egui::Ui, pal: &Palette, rows: &[RunRow]) {
         let (mut model, mut run) = (None, None);
         let selected = self.results.selected.clone();
-        ui.columns(2, |cols| {
+        card_row(ui, "result-charts", 2, |cols| {
             chart_card(&mut cols[0], pal, tr("Average test score"), tr("Out of 100. Click a model to see only its runs."), |ui| {
                 model = bar_chart(ui, pal, &by_model(rows, test_score, ""), 100.0, "", 5);
             });
@@ -1189,27 +1189,21 @@ fn row_background(ui: &egui::Ui, pal: &Palette, rect: Rect, selected: bool, hove
 fn card(ui: &mut egui::Ui, pal: &Palette, size: Vec2, add: impl FnOnce(&mut egui::Ui)) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect(rect, egui::CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
-    let inner = rect.shrink(14.0);
+    let inner = rect.shrink(16.0);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Min)));
     child.set_clip_rect(inner.expand(4.0).intersect(ui.clip_rect()));
     add(&mut child);
 }
 
 pub(super) fn chart_card(ui: &mut egui::Ui, pal: &Palette, title: &str, hint: &str, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::NONE
-        .fill(pal.card)
-        .stroke(Stroke::new(1.0, pal.border))
-        .corner_radius(egui::CornerRadius::same(14))
-        .inner_margin(egui::Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_min_height(182.0);
-            ui.spacing_mut().item_spacing.y = 3.0;
-            ui.label(egui::RichText::new(title).size(15.0).strong().color(pal.text));
-            ui.label(egui::RichText::new(hint).size(13.0).color(pal.muted));
-            ui.add_space(4.0);
-            add(ui);
-        });
+    super::card(ui, pal, |ui| {
+        ui.set_min_height(182.0);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.label(egui::RichText::new(title).size(15.0).strong().color(pal.text));
+        ui.label(egui::RichText::new(hint).size(13.0).color(pal.muted));
+        ui.add_space(4.0);
+        add(ui);
+    });
 }
 
 fn picker(ui: &mut egui::Ui, id: &str, name: &str, value: &mut String, options: &[(String, String)]) {

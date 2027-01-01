@@ -261,11 +261,11 @@
 
   window.__REF_LOAD = async function () {
     window.__REF_ERRORS.length = 0;
-    const [models, runs, sandbox, status, stats, mtp, schedule, settings, loaded, prism, prismOutputs, sandboxTasks, ladder] = await Promise.all([
+    const [models, runs, sandbox, status, stats, mtp, schedule, settings, loaded, modelNames, prismOutputs, sandboxTasks, ladder] = await Promise.all([
       getJSON('/api/models'), getJSON('/api/runs?limit=500'), getJSON('/api/sandbox/runs?limit=500'),
       getJSON('/api/status'), getJSON('/api/stats'), getJSON('/api/lab/mtp-models'),
       getJSON('/api/schedule/jobs'), getJSON('/api/settings'), getJSON('/api/lab/loaded-models'),
-      getJSON('/api/prism/tests'), getJSON('/api/prism/outputs'), getJSON('/api/lab/sandbox-tasks'),
+      getJSON('/api/model-names'), getJSON('/api/prism/outputs'), getJSON('/api/lab/sandbox-tasks'),
       getJSON('/api/lab/ladder')
     ]);
 
@@ -282,7 +282,8 @@
     window.__REF_SCHEDULE = schedule && schedule.jobs ? schedule.jobs : [];
     window.__REF_SETTINGS = settings || {};
     window.__REF_LOADED = loaded && loaded.models ? loaded.models : [];
-    window.__REF_PRISM = prism || window.__REF_PRISM;
+    window.__REF_MODEL_NAMES = modelNames || {};
+    const prism = window.__REF_PRISM;
     window.__REF_PRISM_OUTPUTS = prismOutputs && prismOutputs.outputs ? prismOutputs.outputs : [];
     window.__REF_SANDBOX_TASKS = sandboxTasks && sandboxTasks.tasks ? sandboxTasks.tasks : [];
     window.__REF_LADDER = ladder && ladder.models ? ladder.models : [];
@@ -314,10 +315,10 @@
       lmConnected: Boolean(active.connected),
       endpoints: [
         {
-          name: 'LM Studio',
+          name: { 'unsloth': 'Unsloth', 'unsloth-managed': 'Unsloth', 'ollama': 'Ollama', 'llama-cpp': 'llama.cpp', 'llamacpp': 'llama.cpp', 'strata': 'Strata' }[String(active.provider || '').toLowerCase()] || 'LM Studio',
           url: active.url || 'http://127.0.0.1:1234',
           status: active.connected ? 'online' : 'offline',
-          active: (active.provider || 'lm-studio') === 'lm-studio'
+          active: true
         },
         {
           name: 'Image endpoint',
@@ -328,6 +329,17 @@
       ],
       stats: stats || {}
     };
+    // An image server that is off takes two seconds to answer: never let the
+    // whole page wait for it.
+    window.__REF_RELOAD_PRISM().then((fresh) => {
+      const endpoints = window.__REF_SYSTEM.endpoints;
+      const image = endpoints.find((item) => item.name === 'Image endpoint');
+      if (image && fresh) {
+        image.url = fresh.url || image.url;
+        image.status = fresh.reachable ? 'online' : 'offline';
+      }
+      if (window.__REF_ON_PRISM) window.__REF_ON_PRISM();
+    });
   };
 
   window.__REF_REPROBE = async function () {

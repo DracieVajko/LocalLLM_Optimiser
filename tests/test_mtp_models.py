@@ -64,3 +64,14 @@ def test_resolve_config_writes_json(monkeypatch, tmp_path):
     data = json.loads(p.read_text(encoding="utf-8"))
     assert data["gpu_ratio"] == 0.8
     assert "generation" not in data
+
+
+def test_a_page_does_not_start_a_closed_lm_studio(monkeypatch):
+    calls = []
+    monkeypatch.setattr(lms_cli, "run_lms", lambda *a, **k: calls.append(a) or (0, "[]"))
+    monkeypatch.setattr(mtp_models, "lm_studio_running", lambda: False)
+    assert mtp_models.list_lms_models(may_start=False) == []
+    assert calls == []
+    monkeypatch.setattr(mtp_models, "lm_studio_running", lambda: True)
+    mtp_models.list_lms_models(may_start=False)
+    assert calls == [("ls", "--json")]
