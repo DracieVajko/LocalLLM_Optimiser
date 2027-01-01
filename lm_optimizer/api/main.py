@@ -20,6 +20,7 @@ from lm_optimizer.api.websocket import ws_router
 from lm_optimizer.config import config
 from lm_optimizer.logging_config import get_logger, setup_logging
 from lm_optimizer.paths import package_dir
+from lm_optimizer.services import temp_files
 from lm_optimizer.services.best_effort import log_best_effort
 from lm_optimizer.services.saved_settings import apply_saved_settings, lm_studio_url
 from lm_optimizer.services.secret_store import protect_stored_secrets
@@ -42,8 +43,10 @@ async def lifespan(app: FastAPI) -> dict[str, Any]:
     # In the background: a model program that is closed must not hold back the
     # start. The function never raises.
     warmup = asyncio.create_task(_routes.warm_capability_cache())
+    cleaning = asyncio.create_task(asyncio.to_thread(temp_files.remove_old))
     yield
     warmup.cancel()
+    cleaning.cancel()
     try:
         opt = registry.optimizer
         if opt is not None and opt.state is not None:
@@ -197,6 +200,12 @@ app.include_router(blender_router, prefix="/api")
 from lm_optimizer.api.component_routes import router as component_router
 
 app.include_router(component_router, prefix="/api")
+from lm_optimizer.api.temp_routes import router as temp_router
+
+app.include_router(temp_router, prefix="/api")
+from lm_optimizer.api.rating_routes import router as rating_router
+
+app.include_router(rating_router, prefix="/api")
 app.include_router(ws_router)
 # Static files
 app.mount("/static", StaticFiles(directory=str(package_dir() / "ui" / "static")), name="static")

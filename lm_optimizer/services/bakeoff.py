@@ -32,11 +32,21 @@ from lm_optimizer.services.sandbox_history import (
     normalize_settings,
     record_run,
 )
-from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, SandboxPolicy
+from lm_optimizer.services.model_eligibility import sees_pictures
+from lm_optimizer.services.sandbox_lab import (
+    SANDBOX_TASKS,
+    SandboxPolicy,
+    compose_prompt,
+    sampling_temperature,
+    with_thinking_room,
+    feedback_images,
+    with_retakes,
+)
 from lm_optimizer.services.sandbox_runner import (
     SandboxRunner,
     apply_retention,
     build_command_for,
+    finish_answer,
 )
 
 CANDIDATES = {
@@ -95,6 +105,7 @@ def task_settings(
     kv_quant: str | None = None,
     threads: str | int | None = None,
     min_speed: float = 1.0,
+    temperature: float | None = 0.0,
 ) -> dict:
     """Settings that decide whether two bakeoff runs are the same test.
 
@@ -110,7 +121,7 @@ def task_settings(
     else:
         wire = reasoning_effort
     return normalize_settings(
-        temperature=0.0,
+        temperature=temperature,
         max_output_tokens=max_output_tokens,
         thinking=wire not in (None, "off"),
         reasoning_effort=wire,
@@ -214,7 +225,9 @@ async def _run_task(
     threads: str | int | None = None,
     min_speed: float = 1.0,
 ) -> dict:
-    definition = SANDBOX_TASKS[task_id]
+    definition = with_retakes(SANDBOX_TASKS[task_id])
+    wire = reasoning_effort if thinking else "off"
+    definition = with_thinking_room(definition, wire)
 
     settings = task_settings(
         thinking=thinking,
@@ -226,7 +239,10 @@ async def _run_task(
         kv_quant=kv_quant,
         threads=threads,
         min_speed=min_speed,
+        temperature=sampling_temperature(task_id, wire),
     )
+    if definition.kind.value != "blender":
+        settings["retakes"] = "improve"
     run_key = fingerprint(model, task_id, definition.prompt, settings, origin, task_version=_task_version(task_id))
     # The model must receive exactly the reasoning value the fingerprint assumes.
     reasoning_value = settings["reasoning_effort"] if settings["thinking"] else "off"
@@ -244,11 +260,12 @@ async def _run_task(
     metrics: dict = {"attempts": [], "gen_s": 0.0, "tokens": 0, "thinking_chars": 0}
 
     async def generate(feedback: str) -> str:
-        prompt = definition.prompt
-        if feedback:
-            prompt = feedback + "\n\n" + prompt
+        first = await ask(compose_prompt(definition.prompt, feedback), feedback)
+        return await finish_answer(first, ask, definition, feedback)
+
+    async def ask(prompt: str, feedback: str = "") -> str:
         started = time.perf_counter()
-        images = None
+        images = feedback_images(feedback)
         if getattr(definition, "image_path", ""):
             import base64
             from pathlib import Path
@@ -261,7 +278,7 @@ async def _run_task(
             model=model,
             input_text=prompt,
             images=images,
-            temperature=0.0,
+            temperature=settings["temperature"],
             max_output_tokens=definition.max_output_tokens,
             reasoning=reasoning_value,
         )
@@ -304,6 +321,8 @@ async def _run_task(
         workdir=workdir,
         command=build_command_for(definition),
         model=model,
+        context_length=context,
+        sees=await asyncio.to_thread(sees_pictures, model),
     )
     result = await runner.run_async(generate)
     payload = result.as_dict()

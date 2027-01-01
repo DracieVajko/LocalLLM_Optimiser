@@ -14,15 +14,18 @@ import asyncio
 import base64
 import json
 import logging
+import os
+import re
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
 import httpx
+import psutil
 from websockets.exceptions import WebSocketException
 
 from lm_optimizer.paths import which
+from lm_optimizer.services.temp_files import temp_folder
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +106,7 @@ def capture(
     full_page: bool = True,
     debug: bool = False,
     selector: str | None = None,
+    play: bool = False,
     browser: Path | None = None,
     launch_timeout_s: float = 20.0,
 ) -> Path:
@@ -111,13 +115,16 @@ def capture(
     ``selector`` clips the screenshot to one element (e.g. ``"canvas"``), which
     is how the voxel tasks check that the rendered scene exists instead of
     measuring the page chrome around it.
+
+    ``play`` starts a game first, takes the picture in the game and then plays
+    for a moment, so that errors which only come while playing are seen too.
     """
     browser = browser or find_browser()
     if browser is None:
         raise ScreenshotError("no Chromium-based browser found")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+    with temp_folder("browser") as profile:
         proc = subprocess.Popen(
             [
                 str(browser),
@@ -143,6 +150,8 @@ def capture(
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            # Its own temporary files belong into the folder that is removed.
+            env={**os.environ, "TEMP": profile, "TMP": profile, "TMPDIR": profile},
         )
         try:
             port = _wait_for_port(
@@ -159,6 +168,7 @@ def capture(
                     full_page=full_page,
                     debug=debug,
                     selector=selector,
+                    play=play,
                 )
             )
         except (TimeoutError, OSError, httpx.HTTPError, WebSocketException) as exc:
@@ -167,15 +177,100 @@ def capture(
             reason = str(exc) or "the browser did not answer in time"
             raise ScreenshotError(f"{type(exc).__name__}: {reason}") from exc
         finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            _close(proc)
 
     if not out.exists() or out.stat().st_size == 0:
         raise ScreenshotError(f"chrome produced no image for {url}")
     return out
+
+
+def _close(proc: subprocess.Popen) -> None:
+    """End the browser with its helper processes.
+
+    A helper that still runs holds the profile open, and it could not be removed.
+    """
+    family: list[psutil.Process] = []
+    try:
+        browser = psutil.Process(proc.pid)
+        family = [*browser.children(recursive=True), browser]
+    except psutil.Error:
+        pass
+    for process in family:
+        try:
+            process.terminate()
+        except psutil.Error:
+            continue
+    _, alive = psutil.wait_procs(family, timeout=5)
+    for process in alive:
+        try:
+            process.kill()
+        except psutil.Error:
+            continue
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+#: The button or line that starts a game, as the middle of its box.
+_FIND_START = r"""(function(){
+  var words = /\b(play|start|begin|enter|explore|launch|continue|ascend|click (to|anywhere)|tap to)\b/i;
+  var hits = Array.from(document.querySelectorAll('button,a,[role=button],div,p,span,h1,h2,h3')).filter(function(el){
+    var text = (el.innerText || '').trim(), box = el.getBoundingClientRect();
+    if (!text || text.length > 60 || !words.test(text) || box.width < 4 || box.height < 4) return false;
+    var top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return top && (el.contains(top) || top.contains(el));
+  });
+  var el = hits.find(function(e){ return e.matches('button,a,[role=button]'); }) || hits.pop();
+  if (!el) return null;
+  var r = el.getBoundingClientRect();
+  return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]);
+})()"""
+
+
+def _largest(selector: str) -> str:
+    """The biggest match: a game may draw its block icons on small canvases."""
+    return (
+        "Array.from(document.querySelectorAll(" + json.dumps(selector) + ")).sort(function(a,b){"
+        "return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight;})[0]"
+    )
+
+
+#: How long the harness plays at most; a software-drawn game can be slow.
+PLAY_LIMIT_S = 12.0
+
+
+async def _click(call, x: float, y: float, button: str = "left") -> None:
+    await call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+    for kind in ("mousePressed", "mouseReleased"):
+        await call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button=button, clickCount=1)
+
+
+async def _start_game(call, width: int, height: int) -> None:
+    """Start like a person: the start button, or the middle of the page."""
+    found = await call("Runtime.evaluate", expression=_FIND_START, returnByValue=True)
+    value = (found.get("result") or {}).get("value")
+    x, y = json.loads(value) if value else (width / 2, height / 2)
+    await _click(call, x, y)
+    await asyncio.sleep(1.5)
+
+
+async def _play(call, width: int, height: int) -> None:
+    """Look around, walk, choose, place and break a block, and zoom."""
+    x, y = width / 2, height / 2
+    for step in range(1, 5):
+        await call("Input.dispatchMouseEvent", type="mouseMoved", x=x + 30 * step, y=y + 25 * step)
+    for key, code, number in (
+        ("w", "KeyW", 87), ("a", "KeyA", 65), ("s", "KeyS", 83), ("d", "KeyD", 68),
+        (" ", "Space", 32), ("2", "Digit2", 50),
+    ):  # fmt: skip
+        for kind in ("keyDown", "keyUp"):
+            await call("Input.dispatchKeyEvent", type=kind, key=key, code=code, windowsVirtualKeyCode=number)
+            await asyncio.sleep(0.15)
+    for button in ("left", "right", "left", "right"):
+        await _click(call, x, y, button)
+        await asyncio.sleep(0.2)
+    await call("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y, deltaX=0, deltaY=120)
 
 
 def _note_event(reply: dict, notes: list[str]) -> None:
@@ -241,6 +336,7 @@ async def _shoot(
     full_page: bool,
     debug: bool = False,
     selector: str | None = None,
+    play: bool = False,
 ) -> None:
     from websockets.asyncio.client import connect
 
@@ -253,6 +349,16 @@ async def _shoot(
         counter = 0
         notes: list[str] = []
 
+        async def heard(reply: dict) -> None:
+            nonlocal counter
+            if reply.get("method") == "Page.javascriptDialogOpening":
+                # An open alert() stops the page and everything asked of it.
+                counter += 1
+                await ws.send(json.dumps(
+                    {"id": counter, "method": "Page.handleJavaScriptDialog", "params": {"accept": True}}
+                ))
+            _note_event(reply, notes)
+
         async def call(method: str, **params: object) -> dict:
             nonlocal counter
             counter += 1
@@ -260,14 +366,16 @@ async def _shoot(
             await ws.send(
                 json.dumps({"id": message_id, "method": method, "params": params})
             )
+            deadline = time.monotonic() + 60
             while True:
-                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=60))
+                # Events of a noisy page must not extend the wait for the answer.
+                left = max(0.0, deadline - time.monotonic())
+                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=left))
                 if reply.get("id") == message_id:
                     if "error" in reply:
                         raise ScreenshotError(f"{method}: {reply['error']}")
                     return reply.get("result", {})
-                if debug:
-                    _note_event(reply, notes)
+                await heard(reply)
 
         await call("Page.enable")
         await call("Runtime.enable")
@@ -279,29 +387,42 @@ async def _shoot(
             deviceScaleFactor=1,
             mobile=False,
         )
+        if play:
+            # Only a page in front may lock the mouse, which most games wait for.
+            await call("Page.bringToFront")
+            await call("Emulation.setFocusEmulationEnabled", enabled=True)
         await call("Page.navigate", url=url)
         await asyncio.sleep(wait_s)
+        if play:
+            await _start_game(call, width, height)
 
         # Drain Runtime/Log events; they carry the real exception text for a
         # blank canvas. This is evidence for the repair loop, not a solution.
-        remaining = 0.6
-        while remaining > 0:
-            try:
-                reply = json.loads(
-                    await asyncio.wait_for(ws.recv(), timeout=min(remaining, 0.2))
+        # By the clock, not until silence: a game that throws in every frame
+        # never goes silent, and one such page used to stop all tests after it.
+        async def collect_errors() -> None:
+            deadline = time.monotonic() + 1.0
+            while (remaining := deadline - time.monotonic()) > 0:
+                try:
+                    reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=remaining))
+                except TimeoutError:
+                    break
+                await heard(reply)
+            evidence = list(
+                dict.fromkeys(  # the same error in every frame is one error
+                    note
+                    for note in notes
+                    if (note.startswith("EXCEPTION") or note.lower().startswith("error:"))
+                    # A browser without a window may have no mouse lock and no sound.
+                    and not re.search("pointer ?lock|AudioContext", note, re.IGNORECASE)
                 )
-            except TimeoutError:
-                remaining -= 0.2
-                continue
-            _note_event(reply, notes)
-        evidence = [
-            note
-            for note in notes
-            if note.startswith("EXCEPTION") or note.lower().startswith("error:")
-        ]
-        if evidence:
-            sidecar = out.with_name(out.name + ".console.txt")
-            sidecar.write_text("\n".join(evidence[:10])[:5000], encoding="utf-8")
+            )
+            evidence.sort(key=lambda note: not note.startswith("EXCEPTION"))
+            if evidence:
+                sidecar = out.with_name(out.name + ".console.txt")
+                sidecar.write_text("\n".join(evidence[:10])[:5000], encoding="utf-8")
+
+        await collect_errors()
         if debug:
             for line in notes:
                 print(f"[console] {line}")
@@ -315,7 +436,7 @@ async def _shoot(
             await call(
                 "Runtime.evaluate",
                 expression=(
-                    "(function(){var el=document.querySelector(" + json.dumps(selector) + ");"
+                    "(function(){var el=" + _largest(selector) + ";"
                     "if(el){el.style.setProperty('border','none','important');"
                     "el.style.setProperty('outline','none','important');"
                     "el.style.setProperty('box-shadow','none','important');}})()"
@@ -324,9 +445,9 @@ async def _shoot(
             result = await call(
                 "Runtime.evaluate",
                 expression=(
-                    "(function(){var el=document.querySelector("
-                    + json.dumps(selector)
-                    + ");if(!el)return null;var r=el.getBoundingClientRect();"
+                    "(function(){var el="
+                    + _largest(selector)
+                    + ";if(!el)return null;var r=el.getBoundingClientRect();"
                     "return JSON.stringify({x:r.x,y:r.y,w:r.width,h:r.height});})()"
                 ),
                 returnByValue=True,
@@ -368,6 +489,13 @@ async def _shoot(
             **({"clip": clip} if clip else {}),
         )
         out.write_bytes(base64.b64decode(shot["data"]))
+        if play:
+            # The picture is safe; a game too slow to play is not an error.
+            try:
+                await asyncio.wait_for(_play(call, width, height), timeout=PLAY_LIMIT_S)
+            except (TimeoutError, ScreenshotError) as exc:
+                logger.info("playing the game ended early: %s", exc)
+            await collect_errors()
 
 
 def main() -> int:

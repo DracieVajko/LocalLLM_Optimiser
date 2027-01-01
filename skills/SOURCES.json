@@ -28,6 +28,23 @@
       "license": "MIT",
       "description": "Parametric build123d CAD modeling, inspection, export and manufacturing checks."
     },
+    "cad/sculta": {
+      "source": "wrong-nebula/sculta (skills/sculta, npm package sculta-3d)",
+      "url": "https://github.com/wrong-nebula/sculta",
+      "license": "MIT",
+      "version": "0.6.0",
+      "description": "Rules, limits and worked examples for Sculta-Pipe, the script language of the Sculta 3D engine."
+    },
+    "cad/build123d": {
+      "source": "LocalLLM Optimiser repository",
+      "license": "MIT",
+      "description": "Short rules and examples for one plain build123d script, added to the build123d tests."
+    },
+    "cad/fusion": {
+      "source": "LocalLLM Optimiser repository",
+      "license": "MIT",
+      "description": "Short rules and an example for Autodesk Fusion's Python API through its MCP server, added to the Fusion test."
+    },
     "cad/engineering-drawing": {
       "source": "installed agent skill (engineering-drawing)",
       "license": "MIT",

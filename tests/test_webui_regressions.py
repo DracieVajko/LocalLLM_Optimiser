@@ -101,7 +101,7 @@ def test_workspace_shows_a_loading_placeholder_before_data_arrives():
 def test_run_preview_has_input_output_thinking_tabs():
     html = _read("templates/workspace.html")
     assert (
-        "[['input', 'Input'], ['output', 'Output'], ['thinking', 'Thinking'], ['artifacts', 'Artifacts']]"
+        "[['input', 'Input'], ['output', 'Output'], ['thinking', 'Thinking'], ['checks', 'Checks'], ['artifacts', 'Artifacts']]"
         in html
     )
     assert "async function ensureThinking" in html

@@ -347,7 +347,67 @@ def _vision_model_dir(model_id: str):
     return candidates[0] if candidates else None
 
 
+def _unsloth_vision(model_id: str) -> bool:
+    """What Unsloth says about its own model; its files are not in LM Studio's folder."""
+    import httpx
+
+    from lm_optimizer.backends.base import server_root
+    from lm_optimizer.config import config
+    from lm_optimizer.services.host.unsloth import _resolve_api_key
+
+    root = server_root(config.unsloth_base_url)
+    try:
+        response = httpx.get(
+            f"{root}/v1/models",
+            headers={"Authorization": f"Bearer {_resolve_api_key(None)}"},
+            timeout=5.0,
+        )
+        response.raise_for_status()
+        models = response.json().get("data") or []
+        return any(
+            model.get("id") == model_id and (model.get("capabilities") or {}).get("vision") is True
+            for model in models
+        )
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
+def _served_vision(model_id: str, base_url: str) -> bool:
+    """What a server with an OpenAI-compatible API (Strata, vLLM, ...) says about its model."""
+    import httpx
+
+    from lm_optimizer.backends.base import server_root
+
+    try:
+        response = httpx.get(
+            f"{server_root(base_url)}/v1/models",
+            timeout=5.0,
+        )
+        response.raise_for_status()
+        return any(
+            "image" in ((model.get("architecture") or {}).get("input_modalities") or [])
+            for model in response.json().get("data") or []
+            if model.get("id") == model_id
+        )
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
+def sees_pictures(model_id: str) -> bool:
+    """:func:`has_vision` for a bonus: when nobody can tell, no picture is sent."""
+    try:
+        return bool(has_vision(model_id))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def has_vision(model_id: str) -> bool:
+    from lm_optimizer.config import config
+
+    if config.backend == "unsloth":
+        return _unsloth_vision(model_id)
+    if config.engine_base_url and config.backend not in ("lm-studio", "ollama", "llama-cpp"):
+        return _served_vision(model_id, config.engine_base_url)
     d = _vision_model_dir(model_id)
     if d is None:
         return False

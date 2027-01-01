@@ -8,6 +8,14 @@ use super::*;
 /// The engine refuses a lower quality: such a winner is not trustworthy.
 const LOWEST_QUALITY: f64 = 0.90;
 const CONTEXTS: [i64; 8] = [2048, 4096, 8192, 16384, 32768, 65536, 131_072, 262_144];
+/// The offered sizes, ending with the largest one the model itself takes.
+fn contexts(limit: Option<i64>) -> Vec<i64> {
+    let limit = limit.filter(|limit| *limit > 0);
+    let mut sizes: Vec<i64> = CONTEXTS.into_iter().filter(|size| *size < limit.unwrap_or(i64::MAX)).collect();
+    sizes.extend(limit);
+    sizes
+}
+
 const PROFILES: [&str; 4] = ["balanced", "speed", "quality", "context"];
 const PRESETS: [&str; 3] = ["quick", "standard", "thorough"];
 
@@ -243,8 +251,8 @@ impl NativeApp {
             .models
             .iter()
             .find(|model| jstr(model, "id") == self.search_run.model)
-            .and_then(|model| ji(model, "context_limit"))
-            .unwrap_or(i64::MAX);
+            .and_then(|model| ji(model, "context_limit"));
+        let sizes = contexts(limit);
         let before = self.search_run.request();
         panel(ui, pal, tr("What to search"), tr("The model must not be loaded in another program at the same time"), |ui| {
             if self.models.iter().filter(|model| can_search(model)).count() == 0 {
@@ -258,7 +266,11 @@ impl NativeApp {
                     named_combo(ui, "search-model", tr("Model"), &truncate(&search.model, 60), |ui| {
                         for model in self.models.iter().filter(|model| can_search(model)) {
                             let id = jstr(model, "id");
-                            ui.selectable_value(&mut search.model, id.to_string(), id);
+                            let name = match ji(model, "context_limit") {
+                                Some(limit) => format!("{id} · {}", trf!("up to {} tokens", limit)),
+                                None => id.to_string(),
+                            };
+                            ui.selectable_value(&mut search.model, id.to_string(), name);
                         }
                     });
                     ui.end_row();
@@ -277,10 +289,25 @@ impl NativeApp {
                     });
                     ui.end_row();
                     ui.label(tr("Largest context to try"));
-                    search.context = search.context.min(limit.max(CONTEXTS[0]));
+                    search.context = search.context.min(sizes.last().copied().unwrap_or(search.context));
                     named_combo(ui, "search-context", tr("Largest context to try"), &trf!("{} tokens", search.context), |ui| {
-                        for context in CONTEXTS.into_iter().filter(|value| *value <= limit.max(CONTEXTS[0])) {
-                            ui.selectable_value(&mut search.context, context, trf!("{} tokens", context));
+                        for context in sizes {
+                            let name = if Some(context) == limit { trf!("{} tokens (the most this model supports)", context) } else { trf!("{} tokens", context) };
+                            ui.selectable_value(&mut search.context, context, name);
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("");
+                    ui.horizontal(|ui| {
+                        let text = match limit {
+                            Some(limit) => trf!("This model supports up to {} tokens.", limit),
+                            None => tr("The model program did not say how much context this model supports.").to_string(),
+                        };
+                        ui.label(egui::RichText::new(text).size(13.0).color(pal.muted));
+                        if let Some(limit) = limit.filter(|limit| *limit != search.context) {
+                            if ui.button(tr("Use the maximum")).clicked() {
+                                search.context = limit;
+                            }
                         }
                     });
                     ui.end_row();
@@ -487,6 +514,14 @@ mod tests {
         assert_eq!(request["advanced_settings"], json!({"min_context": 2048, "max_context": 2048}));
         // Saved repeat counts are used only when the request does not name them.
         assert!(request["advanced_settings"].get("benchmark_repetitions").is_none());
+    }
+
+    #[test]
+    fn the_largest_context_of_the_model_is_offered() {
+        assert_eq!(contexts(Some(40960)), [2048, 4096, 8192, 16384, 32768, 40960]);
+        assert_eq!(contexts(Some(1_048_576)).last(), Some(&1_048_576));
+        assert_eq!(contexts(Some(1024)), [1024]);
+        assert_eq!(contexts(None), CONTEXTS);
     }
 
     #[test]

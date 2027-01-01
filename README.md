@@ -101,7 +101,7 @@ model sandbox - reproducible tasks with real acceptance checks (HTML, CAD/STL,
 Blender MCP, vision) - so two models can be compared on the same prompt and the
 artifacts inspected. The workspace ships as a full native desktop app (pure Rust / egui), an optional
 browser Web UI for headless/SSH machines (`API/server`), and a CLI; it bundles
-45 CAD / 3D-modeling agent skills.
+48 CAD / 3D-modeling agent skills.
 
 - 🔍 **Probes what your server actually accepts** - unknown load keys are
   rejected before a model loads, so the capability list is measured, not assumed.
@@ -328,7 +328,7 @@ Verify the installation:
 ```bash
 llmoptimiser --version
 llmoptimiser status --quick
-llmoptimiser skills list            # 45 bundled CAD / 3D modeling skills
+llmoptimiser skills list            # 48 bundled CAD / 3D modeling skills
 ```
 
 ## 6. Quick start
@@ -581,7 +581,14 @@ final validation → optional context phase) is documented in
 
 A sandbox task gives a model a prompt, an isolated working directory and a
 set of acceptance checks. On failure the model gets a generic hint (never the
-check name, expected value or solution) and may repair its output once.
+check name, expected value or solution) and its own file, and may try again.
+`--retakes` says how often: `none` is one take, `improve` (the default) goes on
+while the score rises, a number allows that many.
+
+Before every hand-in the model looks at its own work: the file, what the browser
+reported and, if it can see, a picture of the page. It may correct it up to three
+times. That is not a retake, and it is told nothing about the scoring.
+
 Vision tasks do not get a repair attempt: a perception question has no honest
 repair path.
 
@@ -620,14 +627,15 @@ The task definitions live in
 the checks and their semantics are described in
 [`docs/benchmarks/scoring_reference.md`](docs/benchmarks/scoring_reference.md).
 
-### Built-in tasks (22)
+### Built-in tasks (31)
 
 | Group | Tasks |
 |---|---|
 | Writing / text | `email_write`, `calendar_event`, `chaos_notes`, `language_puzzle` |
 | Web | `company_website`, `minecraft_world` |
 | Research | `research_synthesis` |
-| Security | `security_code_review` |
+| Security | `security_code_review`, `security_web_bugs`, `security_memory_bugs`, `security_log_attack`, `security_hidden_orders` |
+| Thinking | `thinking_network_rules`, `thinking_code_trace`, `thinking_logic_shifts` |
 | CAD | `cad_mounting_plate`, `cad_shovel_handle`, `cad_text_plate` |
 | Autodesk Fusion | `fusion_mounting_plate`, `fusion_shovel_handle` (experimental) |
 | Blender | `blender_city`, `blender_product` |

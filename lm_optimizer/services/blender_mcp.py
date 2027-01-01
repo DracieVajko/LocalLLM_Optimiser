@@ -16,10 +16,9 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from lm_optimizer.paths import which
+from lm_optimizer.services.blender_bridge import default_port
 
 BLENDER_HOST = "127.0.0.1"
-BLENDER_PORT = 9876
 TIMEOUT = 30.0
 
 
@@ -38,7 +37,7 @@ def _send(command: dict, timeout: float = TIMEOUT) -> dict:
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.settimeout(timeout)
     try:
-        s.connect((BLENDER_HOST, BLENDER_PORT))
+        s.connect((BLENDER_HOST, default_port()))
         s.sendall((json.dumps(command) + "\n").encode("utf-8"))
         buf = b""
         deadline = time.time() + timeout

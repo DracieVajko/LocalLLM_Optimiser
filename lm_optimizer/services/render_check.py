@@ -13,11 +13,12 @@ failing every model on a machine without a browser.
 from __future__ import annotations
 
 import re
-import tempfile
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from lm_optimizer.services.png_stats import ImageStats, measure_png
+from lm_optimizer.services.temp_files import temp_folder
 
 #: The page is given time to run its JS and build a scene before capture.
 DEFAULT_WAIT_S = 6.0
@@ -48,7 +49,9 @@ def _console_detail(target: Path) -> str:
         return ""
     if not lines:
         return ""
-    return " | console: " + "; ".join(lines[:2])[:300]
+    # The folder is no business of the model; the line number helps it.
+    shown = re.sub(r"file:///[^\s)]*/", "", "; ".join(lines[:4]))
+    return " | console: " + shown[:500]
 
 
 def measure_html(
@@ -58,6 +61,8 @@ def measure_html(
     width: int = 1280,
     height: int = 900,
     require: str = "content",
+    keep: Path | None = None,
+    play: bool = False,
 ) -> RenderVerdict:
     """Screenshot *html_path* and classify what was rendered.
 
@@ -82,7 +87,7 @@ def measure_html(
         return RenderVerdict(False, True, "no browser installed; render not verified")
 
     selector = "canvas" if require == "canvas" else None
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with temp_folder("check") as tmp:
         target = Path(tmp) / "render.png"
         try:
             capture(
@@ -93,6 +98,7 @@ def measure_html(
                 wait_s=wait_s,
                 full_page=False,
                 selector=selector,
+                play=play,
             )
         except SelectorNotFound:
             return RenderVerdict(
@@ -108,6 +114,8 @@ def measure_html(
                 (f"skipped: screenshot failed: {exc}"[:200])
                 + _console_detail(target),
             )
+        if keep is not None:
+            shutil.copyfile(target, keep)
         try:
             stats = measure_png(target)
         except (OSError, ValueError) as exc:
@@ -154,6 +162,7 @@ def vision_verify(
     question: str = "Does this rendered page show a 3D voxel world with water, trees, and a house?",
     vision_model: str = "",
     wait_s: float = DEFAULT_WAIT_S,
+    play: bool = False,
 ) -> tuple[bool | None, str]:
     """Optional vision-model verification of a rendered HTML artifact.
 
@@ -176,7 +185,7 @@ def vision_verify(
     if not html_path.exists():
         return False, "vision check: missing file"
 
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with temp_folder("check") as tmp:
         target = Path(tmp) / "render.png"
         try:
             capture(
@@ -187,6 +196,7 @@ def vision_verify(
                 wait_s=wait_s,
                 full_page=False,
                 selector="canvas",
+                play=play,
             )
         except (ScreenshotError, SelectorNotFound) as exc:
             return False, f"vision check: screenshot failed: {exc}"[:200]
