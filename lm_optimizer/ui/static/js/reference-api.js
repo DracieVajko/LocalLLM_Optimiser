@@ -362,9 +362,9 @@
     }, 10000);
   };
 
-  window.__REF_START_SANDBOX_RUN = async function (task, model, reasoning, minSpeed) {
+  window.__REF_START_SANDBOX_RUN = async function (task, model, reasoning, minSpeed, retakes) {
     const payload = {
-      task: task, model: model, reasoning: reasoning || 'off',
+      task: task, model: model, reasoning: reasoning || 'off', retakes: retakes || 'improve',
       min_speed: (minSpeed == null ? (window.__REF_SETTINGS && window.__REF_SETTINGS.min_speed_tok_s) : minSpeed) || 1.0
     };
     return req('/api/lab/sandbox-run', 'POST', payload);

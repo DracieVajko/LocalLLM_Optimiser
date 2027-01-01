@@ -144,6 +144,11 @@ def strip_reasoning_preamble(text: str) -> str:
     return remaining
 
 
+#: Script files for which only the code block of an answer counts.
+_FENCED_CODE = (".js", ".mjs", ".cjs", ".ts", ".py", ".sculta")
+_CODE_BLOCK = re.compile(r"^[ \t]*```[\w+#.-]*[ \t]*\r?\n(.*?)^[ \t]*```[ \t]*\r?$", re.S | re.M)
+
+
 def extract_payload(text: str, filename: str) -> str:
     """Trim reasoning preamble and markdown fences from a model artifact.
 
@@ -155,6 +160,13 @@ def extract_payload(text: str, filename: str) -> str:
     """
     if not text:
         return text
+    suffix = Path(filename).suffix.lower()
+    if suffix in _FENCED_CODE:
+        # A chat shows the code block apart from the words around it. Left in
+        # the file, one sentence after the code would stop the script.
+        blocks = _CODE_BLOCK.findall(text)
+        if blocks:
+            text = max(blocks, key=len)
     # Remove fence lines anywhere (``` or ```js on their own line). Keep the
     # original bytes when nothing needs removing.
     raw_lines = text.splitlines()
@@ -166,7 +178,6 @@ def extract_payload(text: str, filename: str) -> str:
     else:
         cleaned = text
 
-    suffix = Path(filename).suffix.lower()
     if suffix in (".js", ".mjs", ".cjs", ".ts"):
         start = _first_matching_line(cleaned, _CODE_START)
         if start > 0:
@@ -175,6 +186,10 @@ def extract_payload(text: str, filename: str) -> str:
         start = _first_matching_line(cleaned, _HTML_START)
         if start > 0:
             cleaned = cleaned[start:]
+        # Words after the page would be shown on top of it.
+        end = cleaned.lower().rfind("</html>")
+        if end != -1 and cleaned[end + len("</html>") :].strip():
+            cleaned = cleaned[: end + len("</html>")]
     elif suffix == ".py":
         start = _first_matching_line(cleaned, _PY_START)
         if start > 0:
@@ -201,17 +216,26 @@ def _first_matching_line(text: str, pattern: re.Pattern) -> int:
         offset += len(line)
     return 0
 
+from lm_optimizer.services.token_usage import add_usage, split_usage
 from lm_optimizer.services.sandbox_lab import (
+    AttemptEvaluation,
     RepairAttempt,
     SandboxPolicy,
     SandboxResult,
     SandboxTask,
     build_repair_feedback,
+    previous_answer,
+    says_finished,
+    self_check_request,
+    what_the_page_shows,
+    what_the_part_shows,
     evaluate_attempt,
     postprocess_sandbox_output,
     repair_penalty,
 )
 
+#: Picture of the page as the last check saw it.
+RENDER_PICTURE = "render.png"
 #: Sidecar files that hold model text not written into the artefact itself.
 #: ``thinking.log`` is the model's reasoning channel; ``model_output.txt`` is
 #: the complete raw reply, including any reasoning preamble that
@@ -547,6 +571,10 @@ class SandboxRunner:
     #: Blender MCP bridge: "auto" (stdio when mcp-for-blender is installed,
     #: else direct socket), "stdio" or "socket". Env: BLENDER_MCP_BACKEND.
     mcp_backend: str = ""
+    #: Context of the loaded model, when the program reports it.
+    context_length: int | None = None
+    #: The model can look at a picture of its result.
+    sees: bool = False
 
     def _collected_artifacts(self) -> list[str]:
         """Files on disk that count as artifacts.
@@ -615,16 +643,49 @@ class SandboxRunner:
                 result.backend_connection_status = "BACKEND_UNAVAILABLE"
                 logger.warning("cad backend unavailable", error=cad_error)
                 return result
-        feedback = ""
+        feedback = evidence = ""
+        best: tuple[float, int, str, AttemptEvaluation] | None = None
+        last: tuple[float, int, str, AttemptEvaluation] | None = None
+
+        def keep_scored_attempt() -> bool:
+            """An empty repair is a failed repair: the scored attempt still counts."""
+            scored = last if self.task.kind.value == "cad" else best
+            if scored is None:
+                return False
+            score, number, text, evaluation = scored
+            self._materialise(text)
+            result.final_score = score
+            result.penalized_score = score * repair_penalty(number)
+            result.repair_count = attempt
+            result.score_groups = evaluation.groups
+            result.critical_failures = [c.name for c in evaluation.critical]
+            return True
+
         debug_attempts: list[dict] = []
         render_unverified = ""
-        for attempt in range(self.task.max_repair_attempts + 1):
-            started = time.perf_counter()
+        attempt = review = corrected = idle = 0
+        answer = kept = ""
+        furthest: tuple[float, int] | None = None
+        started, spent = time.perf_counter(), 0.0
+        while True:
             gen_started = time.perf_counter()
             try:
-                produced = generate(feedback)
-                if inspect.isawaitable(produced):
-                    produced = await produced
+                try:
+                    produced = generate(feedback)
+                    if inspect.isawaitable(produced):
+                        produced = await produced
+                except Exception as exc:
+                    if review:  # the work itself is there; only the look at it failed
+                        log_best_effort("self-check", exc)
+                        produced = "DONE"
+                    elif feedback == evidence:
+                        raise
+                    else:
+                        # The previous file may not have fitted: ask without it.
+                        log_best_effort("repair with the previous file", exc)
+                        produced = generate(evidence)
+                        if inspect.isawaitable(produced):
+                            produced = await produced
             except Exception as e:
                 result.error = f"{type(e).__name__}: {e}"[:200]
                 result.status = "not_measured"
@@ -651,19 +712,28 @@ class SandboxRunner:
                 )
                 break
             gen_s = time.perf_counter() - gen_started
+            spent += gen_s
+            artifact_name, _ = self._primary_artifact()
+            finished = bool(review) and says_finished(
+                produced,
+                answer,
+                artifact_name,
+                extract_payload(_postprocess_generated(self.task.id, produced), artifact_name),
+            )
             # Capture server timing and thinking immediately. Empty/not-measured
             # runs must still carry the real speed, token counts and thinking
             # size, otherwise the history cannot explain what happened.
-            stats = getattr(produced, "stats", {}) or {}
-            gen_tps = stats.get("tokens_per_second")
-            ttft = stats.get("time_to_first_token_seconds")
-            input_tokens = stats.get("input_tokens")
-            output_tokens = stats.get("total_output_tokens")
-            prefill = (
-                float(input_tokens) / float(ttft)
-                if input_tokens and ttft
-                else None
-            )
+            if not finished:  # the speed of a one-word reply says nothing
+                stats = getattr(produced, "stats", {}) or {}
+                gen_tps = stats.get("tokens_per_second")
+                ttft = stats.get("time_to_first_token_seconds")
+                input_tokens = stats.get("input_tokens")
+                output_tokens = stats.get("total_output_tokens")
+                prefill = (
+                    float(input_tokens) / float(ttft)
+                    if input_tokens and ttft
+                    else None
+                )
             thinking_chars = len(getattr(produced, "thinking", "") or "")
             result.generate_s = round((result.generate_s or 0.0) + gen_s, 2)
             if gen_tps is not None:
@@ -677,6 +747,12 @@ class SandboxRunner:
             if output_tokens is not None:
                 result.completion_tokens = int(output_tokens)
             result.thinking_chars += thinking_chars
+            result.usage = add_usage(
+                result.usage,
+                split_usage(
+                    getattr(produced, "stats", {}) or {}, thinking_chars, len(produced or ""), gen_s
+                ),
+            )
             logger.info(
                 "sandbox attempt generated",
                 task=self.task.id,
@@ -688,200 +764,226 @@ class SandboxRunner:
             )
 
             # Retain every piece of model text not written into the artefact.
-            self._write_text_sidecars(produced, attempt)
+            self._write_text_sidecars(produced, attempt, review, finished)
 
-            if not (produced or "").strip():
-                # A model that returns nothing (crashed engine, empty completion)
-                # was never actually measured. Scoring the empty artifact would
-                # report a 0.00 quality result for a 0.2 s non-run.
-                result.status = "not_measured"
-                result.error = result.error or "empty model output"
-                debug_attempts.append(
-                    {
-                        "attempt": attempt,
-                        "generate_s": round(gen_s, 1),
-                        "output_chars": 0,
-                        "error": "empty model output",
-                    }
-                )
-                logger.warning(
-                    "sandbox attempt produced no text",
-                    task=self.task.id,
-                    model=self.model,
-                    attempt=attempt,
-                )
-                break
-
-            # The model returns the file contents; write them into the
-            # isolated workdir. Task-owned post-processing (Minecraft atlas
-            # injection) must run before materialisation and scoring, but
-            # after the raw sidecar so debugging keeps the unmodified reply.
-            produced = _postprocess_generated(self.task.id, produced)
-            self._materialise(produced)
-            artifact_name, artifact_path = self._primary_artifact()
-            try:
-                artifact_empty = (
-                    artifact_path.is_file()
-                    and not artifact_path.read_text(
-                        encoding="utf-8", errors="replace"
-                    ).strip()
-                )
-            except OSError:
-                artifact_empty = False
-            if artifact_empty:
-                # The model replied, but the answer was only a reasoning
-                # preamble (or an unusable fence). There is no artifact to
-                # view or score, so this is not a quality measurement.
-                result.status = "not_measured"
-                result.error = "empty artifact after reasoning removal"
-                debug_attempts.append(
-                    {
-                        "attempt": attempt,
-                        "generate_s": round(gen_s, 1),
-                        "output_chars": len(produced or ""),
-                        "error": result.error,
-                        "artifact": artifact_name,
-                    }
-                )
-                logger.warning(
-                    "sandbox attempt produced no usable artifact",
-                    task=self.task.id,
-                    model=self.model,
-                    attempt=attempt,
-                    artifact=artifact_name,
-                )
-                break
-            if self.task.kind.value in ("blender", "cad"):
-                # A repair attempt must be judged on its own output, not on
-                # artifacts left behind by an earlier attempt.
-                self._clear_generated_outputs()
-
-            execution = ExecutionResult(
-                ok=True, exit_code=0, stdout="", stderr="", duration_s=0.0
-            )
-            cad_engine = (getattr(self.task, "cad_engine", "") or "build123d").strip().lower()
-            if self.task.kind.value == "cad" and cad_engine in CAD_APPS:
-                execution = await self._run_cad_app(CAD_APPS[cad_engine], produced, generate)
-            elif self.task.kind.value == "cad" and cad_engine != "sculta":
-                execution = self._run_build123d_script(artifact_path)
-            elif self.command:
-                execution = run_command(
-                    self.command, self.workdir, self.policy, self.policy.timeout_s
-                )
-
-            files = self._scoring_files(read_workdir_files(self.workdir))
-            # Web tasks get the static HTML/JS validation automatically
-            # (spec 13.1 criteria achievable without a browser engine).
-            custom = dict(self.custom_checks or {})
-            if any(check.name == "renders_content" for check in self.task.checks):
-                html_name = next(
-                    (
-                        name
-                        for name in files
-                        if name.lower().endswith((".html", ".htm"))
-                    ),
-                    None,
-                )
-                if html_name is not None:
-                    from lm_optimizer.services.render_check import (
-                        renders_content_async,
+            if not finished:
+                if not (produced or "").strip():
+                    # A model that returns nothing (crashed engine, empty completion)
+                    # was never actually measured. Scoring the empty artifact would
+                    # report a 0.00 quality result for a 0.2 s non-run.
+                    if not keep_scored_attempt():
+                        result.status = "not_measured"
+                        result.error = result.error or "empty model output"
+                    debug_attempts.append(
+                        {
+                            "attempt": attempt,
+                            "generate_s": round(gen_s, 1),
+                            "output_chars": 0,
+                            "error": "empty model output",
+                        }
                     )
-
-                    required = next(
-                        (
-                            str(check.value or "content")
-                            for check in self.task.checks
-                            if check.name == "renders_content"
-                        ),
-                        "content",
+                    logger.warning(
+                        "sandbox attempt produced no text",
+                        task=self.task.id,
+                        model=self.model,
+                        attempt=attempt,
                     )
-                    ok, detail = await renders_content_async(
-                        self.workdir / html_name, require=required
-                    )
-                    if ok is None:
-                        render_unverified = detail
-                    custom["renders_content"] = (ok, detail)
-                    # Optional vision-model verification of the same render.
-                    # Disabled unless a vision model is configured in settings;
-                    # it never overrides renders_content.
-                    if any(check.name == "vision_verify" for check in self.task.checks):
-                        import asyncio as _asyncio
+                    break
 
-                        try:
-                            from lm_optimizer.database.repositories import settings_repo
-
-                            vision_model = (settings_repo.get("vision_model", "") or "").strip()
-                        except Exception:
-                            vision_model = ""
-                        from lm_optimizer.services.render_check import vision_verify
-
-                        # The task owns the question: a creative world is judged
-                        # on polish, not on whether it contains objects the
-                        # prompt never asked for.
-                        vision_question = next(
-                            (
-                                str(check.value)
-                                for check in self.task.checks
-                                if check.name == "vision_verify"
-                                and isinstance(check.value, str)
-                                and check.value.strip()
-                            ),
-                            "",
-                        )
-                        v_ok, v_detail = await _asyncio.to_thread(
-                            vision_verify,
-                            self.workdir / html_name,
-                            question=(
-                                vision_question
-                                or "Does this rendered page show a 3D voxel world?"
-                            ),
-                            vision_model=vision_model,
-                        )
-                        custom["vision_verify"] = (v_ok, v_detail)
-            if self.task.kind.value == "web":
+                # The model returns the file contents; write them into the
+                # isolated workdir. Task-owned post-processing (Minecraft atlas
+                # injection) must run before materialisation and scoring, but
+                # after the raw sidecar so debugging keeps the unmodified reply.
+                produced = _postprocess_generated(self.task.id, produced)
+                self._materialise(produced)
+                artifact_name, artifact_path = self._primary_artifact()
                 try:
-                    from lm_optimizer.services.web_validator import (
-                        validate_web_files,
+                    artifact_empty = (
+                        artifact_path.is_file()
+                        and not artifact_path.read_text(
+                            encoding="utf-8", errors="replace"
+                        ).strip()
+                    )
+                except OSError:
+                    artifact_empty = False
+                if artifact_empty:
+                    # The model replied, but the answer was only a reasoning
+                    # preamble (or an unusable fence). There is no artifact to
+                    # view or score, so this is not a quality measurement.
+                    empty = "empty artifact after reasoning removal"
+                    if not keep_scored_attempt():
+                        result.status = "not_measured"
+                        result.error = empty
+                    debug_attempts.append(
+                        {
+                            "attempt": attempt,
+                            "generate_s": round(gen_s, 1),
+                            "output_chars": len(produced or ""),
+                            "error": empty,
+                            "artifact": artifact_name,
+                        }
+                    )
+                    logger.warning(
+                        "sandbox attempt produced no usable artifact",
+                        task=self.task.id,
+                        model=self.model,
+                        attempt=attempt,
+                        artifact=artifact_name,
+                    )
+                    break
+                if self.task.kind.value in ("blender", "cad"):
+                    # A repair attempt must be judged on its own output, not on
+                    # artifacts left behind by an earlier attempt.
+                    self._clear_generated_outputs()
+
+                execution = ExecutionResult(
+                    ok=True, exit_code=0, stdout="", stderr="", duration_s=0.0
+                )
+                cad_engine = (getattr(self.task, "cad_engine", "") or "build123d").strip().lower()
+                if self.task.kind.value == "cad" and cad_engine in CAD_APPS:
+                    execution = await self._run_cad_app(CAD_APPS[cad_engine], produced, generate)
+                elif self.task.kind.value == "cad" and cad_engine != "sculta":
+                    execution = self._run_build123d_script(artifact_path)
+                elif self.command:
+                    execution = run_command(
+                        self.command, self.workdir, self.policy, self.policy.timeout_s
                     )
 
-                    for check in validate_web_files(files):
-                        custom[check.name] = (check.passed, check.detail)
-                except Exception as e:
-                    logger.warning("Web validation failed", error=str(e)[:160])
+                files = self._scoring_files(read_workdir_files(self.workdir))
+                # Web tasks get the static HTML/JS validation automatically
+                # (spec 13.1 criteria achievable without a browser engine).
+                custom = dict(self.custom_checks or {})
+                if any(check.name == "renders_content" for check in self.task.checks):
+                    html_name = next(
+                        (
+                            name
+                            for name in files
+                            if name.lower().endswith((".html", ".htm"))
+                        ),
+                        None,
+                    )
+                    if html_name is not None:
+                        from lm_optimizer.services.render_check import (
+                            renders_content_async,
+                        )
 
-            if self.task.kind.value == "blender":
-                if self.command:
-                    blend_exec = execution
-                else:
-                    # No blender executable on this host: an empty command
-                    # must never read as a successful run. The whole attempt is
-                    # "not measured" (not a 0.00 quality result) because the
-                    # host cannot execute the artifact.
-                    blend_exec = ExecutionResult(
-                        ok=False,
-                        exit_code=None,
-                        stdout="",
-                        stderr="",
-                        duration_s=0.0,
-                        error=(
+                        # A start screen hides the game and its errors.
+                        play = any(c.name == "plays_without_errors" for c in self.task.checks)
+                        required = next(
+                            (
+                                str(check.value or "content")
+                                for check in self.task.checks
+                                if check.name == "renders_content"
+                            ),
+                            "content",
+                        )
+                        ok, detail = await renders_content_async(
+                            self.workdir / html_name,
+                            require=required,
+                            keep=self.workdir / RENDER_PICTURE,
+                            play=play,
+                        )
+                        if ok is None:
+                            render_unverified = detail
+                        custom["renders_content"] = (ok, detail)
+                        if play:
+                            broken = "EXCEPTION" in detail.partition("console:")[2]
+                            custom["plays_without_errors"] = (
+                                None if ok is None else not broken,
+                                detail if broken else "no errors",
+                            )
+                        # Optional vision-model verification of the same render.
+                        # Disabled unless a vision model is configured in settings;
+                        # it never overrides renders_content.
+                        if any(check.name == "vision_verify" for check in self.task.checks):
+                            import asyncio as _asyncio
+
+                            try:
+                                from lm_optimizer.database.repositories import settings_repo
+
+                                vision_model = (settings_repo.get("vision_model", "") or "").strip()
+                            except Exception:
+                                vision_model = ""
+                            from lm_optimizer.services.render_check import vision_verify
+
+                            # The task owns the question: a creative world is judged
+                            # on polish, not on whether it contains objects the
+                            # prompt never asked for.
+                            vision_question = next(
+                                (
+                                    str(check.value)
+                                    for check in self.task.checks
+                                    if check.name == "vision_verify"
+                                    and isinstance(check.value, str)
+                                    and check.value.strip()
+                                ),
+                                "",
+                            )
+                            v_ok, v_detail = await _asyncio.to_thread(
+                                vision_verify,
+                                self.workdir / html_name,
+                                question=(
+                                    vision_question
+                                    or "Does this rendered page show a 3D voxel world?"
+                                ),
+                                vision_model=vision_model,
+                                play=play,
+                            )
+                            custom["vision_verify"] = (v_ok, v_detail)
+                if self.task.kind.value == "web":
+                    try:
+                        from lm_optimizer.services.web_validator import (
+                            validate_web_files,
+                        )
+
+                        for check in validate_web_files(files):
+                            custom[check.name] = (check.passed, check.detail)
+                    except Exception as e:
+                        logger.warning("Web validation failed", error=str(e)[:160])
+
+                if self.task.kind.value == "blender":
+                    if self.command:
+                        blend_exec = execution
+                    else:
+                        # No blender executable on this host: an empty command
+                        # must never read as a successful run. The whole attempt is
+                        # "not measured" (not a 0.00 quality result) because the
+                        # host cannot execute the artifact.
+                        blend_exec = ExecutionResult(
+                            ok=False,
+                            exit_code=None,
+                            stdout="",
+                            stderr="",
+                            duration_s=0.0,
+                            error=(
+                                "blender executable not found; install Blender "
+                                "or set BLENDER_PATH"
+                            ),
+                        )
+                        result.status = "not_measured"
+                        result.error = (
                             "blender executable not found; install Blender "
                             "or set BLENDER_PATH"
-                        ),
-                    )
-                    result.status = "not_measured"
-                    result.error = (
-                        "blender executable not found; install Blender "
-                        "or set BLENDER_PATH"
-                    )
-                custom.update(self._blender_validation(blend_exec))
-            evaluation = evaluate_attempt(
-                self.task,
-                files,
-                stdout=execution.stdout,
-                stderr=execution.stderr,
-                exit_code=execution.exit_code,
-                custom_results=custom or None,
-            )
+                        )
+                    custom.update(self._blender_validation(blend_exec))
+                evaluation = evaluate_attempt(
+                    self.task,
+                    files,
+                    stdout=execution.stdout,
+                    stderr=execution.stderr,
+                    exit_code=execution.exit_code,
+                    custom_results=custom or None,
+                )
+                answer = extract_payload(produced, artifact_name)
+                kept = produced
+                corrected = review
+                if review < self.task.self_checks and not render_unverified:
+                    request = self._self_check(answer, custom, execution)
+                    if request:
+                        review += 1
+                        feedback = evidence = request
+                        continue
+            produced = kept or produced
             score, failing, critical = (
                 evaluation.score,
                 evaluation.failing,
@@ -913,18 +1015,21 @@ class SandboxRunner:
                 duration_s=time.perf_counter() - started,
                 generation_tok_s=float(gen_tps) if gen_tps is not None else None,
                 prefill_tok_s=prefill,
-                generate_s=round(gen_s, 2),
+                generate_s=round(spent, 2),
                 ttft_s=float(ttft) if ttft is not None else None,
                 prompt_tokens=int(input_tokens) if input_tokens is not None else None,
                 completion_tokens=int(output_tokens) if output_tokens is not None else None,
                 thinking_chars=thinking_chars,
                 failing_checks=[c.name for c in failing],
+                check_details={c.name: c.detail[:300] for c in failing if c.detail},
+                self_corrections=corrected,
             )
             result.attempts.append(record)
             debug_attempts.append(
                 {
                     "attempt": attempt,
-                    "generate_s": round(gen_s, 1),
+                    "generate_s": round(spent, 1),
+                    "self_corrections": corrected,
                     "total_s": round(time.perf_counter() - started, 1),
                     "output_chars": len(produced or ""),
                     "exit_code": execution.exit_code,
@@ -955,24 +1060,51 @@ class SandboxRunner:
             # Each attempt replaces the verdict: a repaired success must not
             # keep the critical failures of the attempt it repaired.
             result.critical_failures = [c.name for c in critical]
+            last = (score, attempt, produced, evaluation)
+            if best is None or score > best[0]:
+                best = last
             if passed:
                 result.final_success = True
                 result.final_score = score
                 result.penalized_score = score * repair_penalty(attempt)
                 result.repair_count = attempt
                 break
-            if attempt == self.task.max_repair_attempts:
+            progress = (score, -len(failing))
+            idle = 0 if furthest is None or progress > furthest else idle + 1
+            furthest = progress if furthest is None else max(furthest, progress)
+            gives_up = bool(self.task.patience) and idle >= self.task.patience
+            if attempt >= self.task.max_repair_attempts or gives_up:
                 result.final_score = score
                 result.penalized_score = score * repair_penalty(attempt)
                 result.repair_count = attempt
                 break
-            feedback = build_repair_feedback(
+            evidence = build_repair_feedback(
                 self.task,
                 attempt=attempt + 1,
-                stdout=execution.stdout,
+                stdout="\n".join(filter(None, (execution.stdout, self._part_seen()))),
                 stderr=execution.stderr,
                 failing_checks=failing,
             )
+            feedback = evidence + previous_answer(
+                self.task, answer, self.context_length
+            )
+            attempt += 1
+            review = corrected = 0
+            started, spent = time.perf_counter(), 0.0
+        if (
+            best is not None
+            and not result.final_success
+            and result.status == "measured"
+            and self.task.kind.value != "cad"  # its parts come from running the last file
+            and best[1] != result.attempts[-1].attempt
+        ):
+            # A repair that made it worse does not count: keep the better file.
+            score, attempt, produced, evaluation = best
+            self._materialise(produced)
+            result.final_score = score
+            result.penalized_score = score * repair_penalty(attempt)
+            result.score_groups = evaluation.groups
+            result.critical_failures = [c.name for c in evaluation.critical]
         result.artifacts = self._collected_artifacts()
         if render_unverified:
             # A critical render check that could not run on this host is not a
@@ -1121,6 +1253,9 @@ class SandboxRunner:
             result.completion_tokens = int(stats["total_output_tokens"])
         if stats.get("time_to_first_token_seconds") is not None:
             result.ttft_s = float(stats["time_to_first_token_seconds"])
+        result.usage = split_usage(
+            stats, len(session.thinking), len(session.output), session.generate_s
+        )
 
         self._write_text_sidecars(
             GeneratedText(session.output, thinking=session.thinking, stats=stats),
@@ -1435,7 +1570,31 @@ class SandboxRunner:
                 custom["blender_command_failed"] = (False, detail[:300])
         return custom
 
-    def _write_text_sidecars(self, produced: GeneratedText | str, attempt: int) -> None:
+    def _part_seen(self) -> str:
+        """The exported part as a person would see it; "" when there is none."""
+        if self.task.kind.value != "cad":
+            return ""
+        return what_the_part_shows(self.workdir / "part.stl")
+
+    def _self_check(
+        self, answer: str, custom: dict[str, tuple[bool | None, str]], execution: ExecutionResult
+    ) -> str | None:
+        """What the model is shown of its own work before it hands it in."""
+        seen, image = "", ""
+        if "renders_content" in custom:
+            seen = what_the_page_shows(custom["renders_content"][1], answer)
+            picture = self.workdir / RENDER_PICTURE
+            if self.sees and picture.is_file():
+                image = str(picture)
+        elif self.task.kind.value == "cad":
+            output = (execution.stderr or execution.stdout or execution.error or "").strip()
+            seen = output[-1500:] or ("It ran without an error." if execution.ok else "It failed.")
+            seen = "\n".join(filter(None, (seen, self._part_seen())))
+        return self_check_request(self.task, answer, seen, image, self.context_length)
+
+    def _write_text_sidecars(
+        self, produced: GeneratedText | str, attempt: int, review: int = 0, done: bool = False
+    ) -> None:
         """Retain model text that is not part of the generated artefact.
 
         Two files are written into the work directory (one set per attempt):
@@ -1454,17 +1613,19 @@ class SandboxRunner:
             # genuinely nothing to record.
             if not (produced or "").strip():
                 return
+        title = f"attempt {attempt}" + (f" check {review}" if review else "")
+        title += " done" if done else ""
         try:
             self.workdir.mkdir(parents=True, exist_ok=True)
             raw = str(produced or "")
             if raw.strip():
                 # Append so a repair loop accumulates the full trail.
                 with (self.workdir / RAW_OUTPUT_SIDECAR).open("a", encoding="utf-8") as fh:
-                    fh.write(f"===== attempt {attempt} =====\n{raw}\n")
+                    fh.write(f"===== {title} =====\n{raw}\n")
             thinking = getattr(produced, "thinking", "") or ""
             if thinking.strip():
                 with (self.workdir / THINKING_SIDECAR).open("a", encoding="utf-8") as fh:
-                    fh.write(f"===== attempt {attempt} =====\n{thinking}\n")
+                    fh.write(f"===== {title} =====\n{thinking}\n")
         except OSError as exc:
             log_best_effort("could not write text sidecars", exc)
 
@@ -1723,6 +1884,44 @@ def _looks_complete(text: str, task) -> bool:
         return t.count("```") >= 2
     # Text tasks: accept any non-empty ending.
     return len(t) > 50
+
+
+async def finish_answer(first, ask, task, feedback: str = ""):
+    """Ask for the rest of an answer that was cut off; shared by every start.
+
+    ``ask(prompt)`` is one model call. Statistics and thinking of all pieces are
+    kept, and a code fence repeated at the seam is dropped.
+    """
+    from lm_optimizer.services.sandbox_lab import SelfCheck
+
+    produced = str(first or "")
+    segments = [getattr(first, "stats", {}) or {}]
+    thinking = getattr(first, "thinking", "") or ""
+    for _ in range(3):
+        if not produced.strip() or _looks_complete(produced, task):
+            break
+        if isinstance(feedback, SelfCheck) and len(produced) < 600:
+            break  # "DONE" is a whole answer
+        try:
+            extra = await ask(
+                "You are continuing a single artifact generation task.\n\n"
+                "ORIGINAL TASK:\n" + task.prompt + "\n\n"
+                "YOUR PREVIOUS OUTPUT (so far):\n" + produced + "\n\n"
+                "Continue from exactly where the previous output stopped. "
+                "Output ONLY the remaining code/text, no repetition, no "
+                "apology, and never mention missing context."
+            )
+        except Exception as exc:
+            log_best_effort("continuing a cut-off answer", exc)
+            break
+        if not extra.strip() or _is_continuation_refusal(extra):
+            break
+        segments.append(getattr(extra, "stats", {}) or {})
+        thinking += getattr(extra, "thinking", "") or ""
+        produced += re.sub(r"\A\s*```[a-zA-Z]*\n", "", str(extra))
+    return GeneratedText(
+        produced, thinking=thinking, stats=merge_generation_stats([s for s in segments if s])
+    )
 
 
 async def run_sandbox_task(

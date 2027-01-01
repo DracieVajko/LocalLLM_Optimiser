@@ -393,6 +393,14 @@ def _served_vision(model_id: str, base_url: str) -> bool:
         return False
 
 
+def sees_pictures(model_id: str) -> bool:
+    """:func:`has_vision` for a bonus: when nobody can tell, no picture is sent."""
+    try:
+        return bool(has_vision(model_id))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def has_vision(model_id: str) -> bool:
     from lm_optimizer.config import config
 

@@ -19,13 +19,22 @@ from lm_optimizer.services.sandbox_history import _history_path, _load_entries, 
 from lm_optimizer.services.sandbox_lab import (
     SANDBOX_TASKS,
     evaluate_attempt,
+    postprocess_sandbox_output,
     repair_penalty,
 )
 from lm_optimizer.services.sandbox_runner import extract_payload
 
 #: Oldest version whose untouched tasks were judged by the same rules as now.
 _SAME_RULES_SINCE = 9
-_REJUDGED = ("language_puzzle", "research_synthesis")
+_REJUDGED = (
+    "language_puzzle",
+    "research_synthesis",
+    "security_code_review",
+    "minecraft_world",
+    "minecraft_iterate",
+)
+#: Found out by running the page. That verdict is kept, only the text is read again.
+_FROM_A_RUN = ("renders_content", "plays_without_errors", "vision_verify")
 _MISSING_PROGRAM = "'sculta' is not recognized"
 
 
@@ -37,38 +46,57 @@ def _debug(folder: Path) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _judge_again(row: dict[str, Any], folder: Path, debug: dict[str, Any]) -> bool:
+def _judge_again(
+    row: dict[str, Any], folder: Path, debug: dict[str, Any], kept: list[tuple[Path, str]]
+) -> bool:
     """Score the stored replies with today's checks; False when they are gone."""
     task = SANDBOX_TASKS.get(str(row.get("task")))
     try:
         replies = split_attempts((folder / "model_output.txt").read_text(encoding="utf-8"))
     except OSError:
         return False
+    # What the model handed in: its last correction of each attempt.
+    replies = list({r["attempt"]: r for r in replies if not r.get("done")}.values())
     if task is None or not replies:
         return False
-    judged = []
+    attempts = debug.get("attempts") if isinstance(debug.get("attempts"), list) else []
+    ran = [check.name for check in task.checks if check.name in _FROM_A_RUN]
+    if ran and len(attempts) < len(replies):
+        return False
+    judged, files = [], []
     for number, reply in enumerate(replies):
-        result = evaluate_attempt(
-            task, {task.artifacts[0]: extract_payload(reply["text"], task.artifacts[0])}
+        text = postprocess_sandbox_output(
+            task.id, extract_payload(reply["text"], task.artifacts[0])
         )
+        files.append(text)
+        # The picture judge is optional: without its complaint nothing says that it ran.
+        known = {
+            name: (False, "") if name in (attempts[number].get("failing") or [])
+            else (True if name == "renders_content" else None, "")
+            for name in ran
+        }  # fmt: skip
+        result = evaluate_attempt(task, {task.artifacts[0]: text}, custom_results=known or None)
         judged.append(result)
         if not result.failing:
             break  # It would have stopped here: no repair was needed.
-    last = judged[-1]
     scores = [round(result.score, 4) for result in judged]
+    if judged[-1].failing:  # the best attempt counts, the first one when they are equal
+        number = scores.index(max(scores))
+    last = judged[number]
+    if number != len(replies) - 1 and (folder / task.artifacts[0]).is_file():
+        kept.append((folder / task.artifacts[0], files[number]))
     row.update(
-        final_score=scores[-1],
+        final_score=scores[number],
         first_pass_score=scores[0],
         best_score=max(scores),
         penalized_score=round(last.score * repair_penalty(number), 4),
-        repair_count=number,
+        repair_count=len(judged) - 1,
         first_pass_success=not judged[0].failing,
         final_success=not last.failing,
         critical_failures=[check.name for check in last.critical],
         score_groups=last.groups,
     )
-    attempts = debug.get("attempts")
-    if isinstance(attempts, list) and len(attempts) >= len(judged):
+    if len(attempts) >= len(judged):
         debug["attempts"] = attempts[: len(judged)]
         for attempt, result in zip(debug["attempts"], judged, strict=True):
             attempt.update(
@@ -91,6 +119,7 @@ def rescore_history(path: Path | None = None, *, write: bool = True) -> list[dic
     lines: list[str] = []
     changes: list[dict[str, Any]] = []
     notes: list[tuple[Path, dict[str, Any]]] = []
+    kept: list[tuple[Path, str]] = []  # the file of the attempt that counts
     for line, row in entries:
         version = int((row or {}).get("scoring_version") or 0)
         if (
@@ -121,11 +150,19 @@ def rescore_history(path: Path | None = None, *, write: bool = True) -> list[dic
                 error="The CAD program 'sculta' was not installed, so the answer was never tried.",
             )
         elif name.startswith("vision_") or name in _REJUDGED:
-            if not _judge_again(row, folder, debug):
+            if not _judge_again(row, folder, debug, kept):
                 lines.append(line)  # The reply is gone; the old verdict stays as it was.
                 continue
             if debug.get("attempts") != old_debug["attempts"]:
                 notes.append((folder, {"before_rescore": old_debug, **debug}))
+        elif len(attempts) > 1 and not row.get("final_success"):
+            scores = [float(a.get("score") or 0) for a in attempts]
+            number = scores.index(max(scores))
+            row.update(
+                final_score=round(scores[number], 4),
+                penalized_score=round(scores[number] * repair_penalty(number), 4),
+                critical_failures=list(attempts[number].get("critical") or []),
+            )
         row["scoring_version"] = SCORING_VERSION
         if any(row.get(key) != old[key] for key in ("status", "final_score", "final_success")):
             row.setdefault("before_rescore", old)
@@ -151,5 +188,7 @@ def rescore_history(path: Path | None = None, *, write: bool = True) -> list[dic
             )
         if len(_load_entries(target)) != len(entries):
             raise RuntimeError("A test was saved in the meantime. Run the command again.")
+        for file, text in kept:  # every reply stays in model_output.txt
+            file.write_text(text, encoding="utf-8")
         _write_entries(target, lines)
     return changes

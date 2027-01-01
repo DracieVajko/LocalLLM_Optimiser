@@ -3313,16 +3313,21 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
 
     """
     import uuid as _uuid
-    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS
+    from lm_optimizer.services.sandbox_lab import SANDBOX_TASKS, with_retakes
 
     task_id = str(payload.get("task") or "")
     model = str(payload.get("model") or "")
-    reasoning = str(payload.get("reasoning") or "off")
+    reasoning = str(payload.get("reasoning") or "default")
     min_speed = _parse_min_speed(payload)
     max_output_tokens = _parse_max_output_tokens(payload)
     cad_engine = str(payload.get("cad_engine") or "")
+    retakes = str(payload.get("retakes") or "improve")
     if task_id not in SANDBOX_TASKS:
         raise HTTPException(status_code=400, detail=f"Unknown sandbox task: {task_id}")
+    try:
+        with_retakes(SANDBOX_TASKS[task_id], retakes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     if not model:
         raise HTTPException(status_code=400, detail="model is required")
     job_id = str(_uuid.uuid4())
@@ -3334,6 +3339,7 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
         "min_speed": min_speed,
         "max_output_tokens": max_output_tokens,
         "cad_engine": cad_engine,
+        "retakes": retakes,
     }
     _live_runs[job_id] = LiveRun(job_id, task_id, model)
     background.add_task(
@@ -3345,6 +3351,7 @@ def lab_sandbox_run(payload: dict, background: BackgroundTasks) -> dict[str, Any
         min_speed,
         max_output_tokens,
         cad_engine,
+        retakes,
     )
     return {"job_id": job_id, "status": "pending", "poll_url": f"/lab/sandbox-run/{job_id}"}
 
@@ -3390,10 +3397,11 @@ async def _run_sandbox_job(
     job_id: str,
     task_id: str,
     model: str,
-    reasoning: str = "off",
+    reasoning: str = "default",
     min_speed: float = 1.0,
     max_output_tokens: int = 0,
     cad_engine: str = "",
+    retakes: str = "improve",
 ) -> None:
     """Background worker: run the sandbox task with the repair loop."""
     from datetime import datetime as _dt
@@ -3416,13 +3424,17 @@ async def _run_sandbox_job(
     from lm_optimizer.services.sandbox_lab import (
         cad_variant,
         mcp_task,
+        with_retakes,
+        with_thinking_room,
     )
 
     definition = mcp_task(definition)
-    definition = cad_variant(definition, cad_engine)
+    if not max_output_tokens:  # a limit the user typed is meant as typed
+        definition = with_thinking_room(definition, reasoning)
+    definition = with_retakes(cad_variant(definition, cad_engine), retakes)
     from lm_optimizer.services.sandbox_lab import sampling_temperature
 
-    temperature = sampling_temperature(task_id)
+    temperature = sampling_temperature(task_id, reasoning)
     stamp = _dt.now().strftime("%Y%m%d_%H%M%S")
     base_dir = Path("results") / "sandbox" / task_id
     workdir = base_dir / stamp
@@ -3444,12 +3456,13 @@ async def _run_sandbox_job(
         # Blender returns no command: the live MCP session is the only backend.
         command=build_command_for(definition),
         model=model,
+        context_length=getattr(sandbox_config, "context_length", None),
     )
     client = None
     lease = None
     launch_command = ""
     live = _live_runs.setdefault(job_id, LiveRun(job_id, task_id, model))
-    attempts_started = 0
+    attempts_started = checks_started = 0
     try:
         _sandbox_jobs[job_id]["status"] = "running"
         live.phase = "loading"
@@ -3491,15 +3504,36 @@ async def _run_sandbox_job(
             }
             return
 
+        reasoning_value = None if reasoning.strip().lower() in ("", "default") else reasoning
+
+        async def _ask(text: str, images: list[str] | None):
+            return await client.chat_completion(
+                model=model,
+                input_text=text,
+                images=images,
+                temperature=temperature,
+                max_output_tokens=definition.max_output_tokens,
+                reasoning=reasoning_value,
+                timeout_cap_s=policy.timeout_s,
+                retry=False,
+            )
+
         async def _generate(feedback: str) -> str:
-            nonlocal attempts_started
-            live.begin_attempt(attempts_started)
-            attempts_started += 1
-            prompt = definition.prompt
-            if feedback:
-                prompt = feedback + "\n\n" + definition.prompt
-            reasoning_value = None if reasoning.strip().lower() in ("", "default") else reasoning
-            images = None
+            from lm_optimizer.services.sandbox_runner import finish_answer
+            from lm_optimizer.services.sandbox_lab import (
+                SelfCheck,
+                compose_prompt,
+                feedback_images,
+            )
+
+            nonlocal attempts_started, checks_started
+            if isinstance(feedback, SelfCheck):
+                checks_started += 1
+            else:
+                attempts_started, checks_started = attempts_started + 1, 0
+            live.begin_attempt(attempts_started - 1, checks_started)
+            prompt = compose_prompt(definition.prompt, feedback)
+            images = feedback_images(feedback)
             image_path = getattr(definition, "image_path", "")
             if image_path:
                 from pathlib import Path as _Path
@@ -3510,16 +3544,7 @@ async def _run_sandbox_job(
                     mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
                     b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
                     images = [f"data:{mime};base64,{b64}"]
-            response = await client.chat_completion(
-                model=model,
-                input_text=prompt,
-                images=images,
-                temperature=temperature,
-                max_output_tokens=definition.max_output_tokens,
-                reasoning=reasoning_value,
-                timeout_cap_s=policy.timeout_s,
-                retry=False,
-            )
+            response = await _ask(prompt, images)
             choices = response.get("choices") or []
             if not choices:
                 return ""
@@ -3535,8 +3560,22 @@ async def _run_sandbox_job(
                 thinking = getattr(response, "thinking_text", "") or ""
             stats = response.get("_stats") if isinstance(response, dict) else None
             live.finish_attempt(content, thinking)
-            return GeneratedText(content, thinking=thinking, stats=stats or {})
+            first = GeneratedText(content, thinking=thinking, stats=stats or {})
 
+            async def _rest(text: str) -> GeneratedText:
+                more = await _ask(text, None)
+                parts = more.get("choices") or [{}]
+                return GeneratedText(
+                    (parts[0].get("message") or {}).get("content") or "",
+                    thinking=more.get("thinking_text") or "",
+                    stats=more.get("_stats") or {},
+                )
+
+            return await finish_answer(first, _rest, definition, feedback)
+
+        from lm_optimizer.services.model_eligibility import sees_pictures
+
+        runner.sees = await asyncio.to_thread(sees_pictures, model)
         started = time.perf_counter()
         # run() wraps asyncio.run and cannot be called from this running loop.
         with live_output.listen(live.add):
@@ -3557,6 +3596,8 @@ async def _run_sandbox_job(
             temperature=temperature,
         )
         settings["backend"] = getattr(client, "backend_name", "") or ""
+        if definition.kind.value != "blender":
+            settings["retakes"] = retakes
         if launch_command:
             settings["launch_command"] = launch_command
         _record_run(

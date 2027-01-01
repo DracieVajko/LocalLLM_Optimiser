@@ -626,3 +626,28 @@ def test_a_scene_that_cannot_be_saved_is_never_cleared(tmp_path: Path):
     assert result.connected is False
     assert result.connection_status == "SCENE_NOT_SAVED"
     assert "MCP_BACKUP" in ran[-1]
+
+
+def test_the_status_check_uses_the_chosen_port(monkeypatch):
+    from lm_optimizer.services import blender_mcp
+
+    asked = []
+
+    class Socket:
+        def __init__(self, *_args):
+            pass
+
+        def settimeout(self, _seconds):
+            pass
+
+        def connect(self, address):
+            asked.append(address)
+            raise ConnectionRefusedError
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("BLENDER_MCP_PORT", "9877")
+    monkeypatch.setattr(blender_mcp.socket, "socket", Socket)
+    blender_mcp._send({"type": "get_scene_info"})
+    assert asked == [("127.0.0.1", 9877)]

@@ -68,22 +68,7 @@ python tools/compare_models.py --provider chatgpt --task minecraft_world --clipb
 Prompt:
 
 ```text
-Create a beautiful, playable Minecraft Skyblock world in a single self-contained HTML file using Three.js.
-
-Technical contract (the harness depends on it):
-- One self-contained index.html. The only external script is Three.js r160:
-  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-- The harness injects a Minecraft Pixel Perfection texture atlas (CC BY-SA 4.0) after generation. Never paste base64. In your JS write exactly
-  const ATLAS_URI = "__MINECRAFT_ATLAS_URI__";
-  and load it with new THREE.TextureLoader().load(ATLAS_URI); set magFilter/minFilter to THREE.NearestFilter and map cube faces to atlas tiles with UVs instead of painting blocks in flat colours or generating your own textures.
-  Atlas: 5 columns x 4 rows of 16x16 tiles as (column,row): grass top(0,0) grass side(1,0) dirt(2,0) stone(3,0) gravel(4,0); log side(0,1) log top(1,1) leaves(2,1) water(3,1) sand(4,1); chest front(0,2) chest side(1,2) chest top(2,2) planks(3,2) brick(4,2); furnace front(0,3) furnace side(1,3) furnace top(2,3) glass(3,3).
-- The camera must be able to orbit the island freely and zoom in and out.
-  THREE.OrbitControls is NOT part of three.min.js: either import it as a module (examples/jsm plus an importmap) or implement the orbit yourself (pointer events update yaw/pitch, then camera.position is recomputed).
-- The player must be able to place blocks and destroy blocks.
-
-Be creative! Design the island, environment, structures, vegetation, animations, atmosphere and gameplay yourself. Aim for an impressive, detailed and immersive result rather than a basic technical demo - the first rendered frame should already look finished.
-
-Output only the complete HTML file in a markdown code fence.
+Create an original block-building game on a floating island in a single HTML file with Three.js. Give it its own name, look and colors, draw your own block textures, and make it beautiful and detailed. The player can look around, zoom, place blocks and destroy blocks, and the island is visible as soon as the page opens.
 ```
 
 ## company_website
@@ -99,13 +84,11 @@ Prompt:
 ```text
 Design a marketing website for "Northwind Studio", a fictional small design and engineering consultancy. Give it its own visual identity and specific, believable copy - it should not look like a generic template.
 
-One index.html with inline CSS (a little inline JS is fine). No build step, no external assets or network calls: no CDN fonts, images, scripts or stylesheets.
+Put everything into one index.html that works offline: your own CSS, JavaScript and inline SVG graphics, as much as you like.
 
-It needs: a sticky header with the company name and navigation; a hero with a headline, one sentence of supporting copy and a primary call-to-action button; at least three services with a title and short description each; an about section; at least one testimonial with a named author; a contact form (name, email, message, submit button); and a footer with the company name and a copyright line.
+Visitors should find a navigation, a headline with a call-to-action button, the services, something about the studio, a testimonial, a contact form and a footer. Write real copy, and make it look good on a phone and on a desktop. Layout, style, sections and animations are up to you.
 
-It should work on mobile (<= 600px) and desktop, with a real media query. Use semantic sections, a single h1 and labelled inputs. Include at least 150 words of real visible copy.
-
-Output only the complete HTML document starting with <!DOCTYPE html>, no markdown fences, no explanations.
+Output only the complete HTML document .
 ```
 
 ## research_synthesis

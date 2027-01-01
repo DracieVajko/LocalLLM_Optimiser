@@ -1350,6 +1350,8 @@ tbody tr:hover { background: var(--surface-warm); }
 
 </style>
       <link rel="stylesheet" href="/static/css/workspace-components.css?v=49" />
+      <link rel="stylesheet" href="/static/css/look.css?v=49" />
+      <script src="/static/js/look.js?v=49"></script>
       <script src="/static/js/i18n.js?v=49"></script>
       <script src="/static/js/reference-api.js?v=49"></script>
   </head>
@@ -1384,6 +1386,10 @@ tbody tr:hover { background: var(--surface-warm); }
           <button class="nav-item" type="button" data-view="summaries">
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M8 16v-5M12 16V8M16 16v-3"/></svg>
             <span>Summaries</span>
+          </button>
+          <button class="nav-item" type="button" data-view="ratings">
+            <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 6 6.3.6-4.8 4.3 1.5 6.5L12 17l-5.7 3.4 1.5-6.5L3 9.6 9.3 9z"/></svg>
+            <span>Model ratings</span>
           </button>
           <button class="nav-item" type="button" data-view="compare">
             <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h12M13 5l3 3-3 3M20 16H8M11 13l-3 3 3 3"/></svg>
@@ -1512,7 +1518,9 @@ tbody tr:hover { background: var(--surface-warm); }
         <label class="field"><span>Model</span><select id="nr-model"></select></label>
         <label class="field"><span>Sandbox task</span><select id="nr-task"></select></label>
         <p class="snapshot-note" id="nr-blender-note" hidden>Blender tasks drive the live MCP session in Blender — the harness saves <code>scene.blend</code> and renders <code>preview.png</code> through the same connection. There is no script mode.</p>
-        <label class="field"><span>Reasoning — on/off, strength, or any server value</span><input type="text" id="nr-reasoning" list="reasoning-levels" value="off" placeholder="off / low / medium / high / xhigh / default" /><datalist id="reasoning-levels"><option value="off"></option><option value="on"></option><option value="low"></option><option value="medium"></option><option value="high"></option><option value="xhigh"></option><option value="default"></option></datalist></label>
+        <label class="field"><span>Reasoning — on/off, strength, or any server value</span><input type="text" id="nr-reasoning" list="reasoning-levels" value="default" placeholder="off / low / medium / high / xhigh / default" /><datalist id="reasoning-levels"><option value="off"></option><option value="on"></option><option value="low"></option><option value="medium"></option><option value="high"></option><option value="xhigh"></option><option value="default"></option></datalist></label>
+        <label class="field" id="nr-retakes-field"><span>Retakes</span><select id="nr-retakes"><option value="improve">While it keeps improving</option><option value="none">One take, no retakes</option><option value="1">1 retake</option><option value="2">2 retakes</option><option value="3">3 retakes</option><option value="5">5 retakes</option></select></label>
+        <p class="snapshot-note" id="nr-retakes-note">The model always looks at its result and may correct it before it hands it in. That is not a retake.</p>
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" type="button" data-close-dialog>Cancel</button>
@@ -1560,6 +1568,7 @@ tbody tr:hover { background: var(--surface-warm); }
     </dialog>
 
     <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+    <script src="/static/js/ratings.js?v=49"></script>
     <script>(() => {
   'use strict';
 
@@ -1743,7 +1752,7 @@ tbody tr:hover { background: var(--surface-warm); }
     modelDetailId: null,     drawerId: null, drawerTab: 'output', pageRunId: null, pageTab: 'output', previewArtifactId: null, previewArtifactUrl: '',
     compareA: null, compareB: null, compareModelA: null, compareModelB: null,
     compareSection: 'sandbox', summarySection: 'all',
-    aiCompare: { mode: 'runs', modelA: '', modelB: '', judge: '', scope: 'tests', seed: 42, job: null, status: '', verdict: null, error: '', progress: { done: 0, total: 0, current_task: '' } },
+    aiCompare: { mode: 'models', modelA: '', modelB: '', judge: '', scope: 'tests', seed: 42, job: null, status: '', verdict: null, error: '', progress: { done: 0, total: 0, current_task: '' } },
     aiPollTimer: null,
     theme: 'light', navOpen: false,
     loadedModels: new Set(loadJSON('llm-optimiser-loaded-models', [])),
@@ -2383,7 +2392,7 @@ tbody tr:hover { background: var(--surface-warm); }
 
   function previewContent(r, tab, scope) {
     const tabs = r.sandbox
-      ? [['input', 'Input'], ['output', 'Output'], ['thinking', 'Thinking'], ['artifacts', 'Artifacts']].concat(r.logs ? [['logs', 'Logs']] : [])
+      ? [['input', 'Input'], ['output', 'Output'], ['thinking', 'Thinking'], ['checks', 'Checks'], ['artifacts', 'Artifacts']].concat(r.logs ? [['logs', 'Logs']] : [])
       : [['output', 'Output'], ['logs', 'Logs'], ['thinking', 'Thinking'], ['timing', 'Timing'], ['artifacts', 'Artifacts']];
     let body;
     if (tab === 'input') {
@@ -2404,7 +2413,8 @@ tbody tr:hover { background: var(--surface-warm); }
           : `<div class="empty">${icon('info')}<h3>No separate thinking trace</h3><p>${r.thinkingEnabled ? 'Thinking was enabled, but this model returned no separate reasoning channel. ' : 'Thinking was disabled for this run. '}The complete raw reply is preserved in <code>model_output.txt</code> (Artifacts tab), including any reasoning the model put in the content.</p></div>`;
     }
     else if (tab === 'timing') body = `<div class="timeline">${timelineRow(r, 'This run · ' + modelLabel(r.modelId), Math.max(totalMs(r), 1))}<div class="timeline-legend">${Object.keys(STAGE_CLASS).map((k) => `<span class="legend-item"><span class="legend-swatch ${STAGE_CLASS[k]}"></span>${k}</span>`).join('')}</div></div><div class="mt-4">${timingTable(r)}</div><p class="snapshot-note mt-3">From prompt processing to finish${r.thinkingEnabled ? ', including a ' + esc(r.thinkingEffort || 'medium') + ' thinking step' : '; no thinking trace was captured'}.</p>`;
-    else if (tab === 'artifacts') body = artifactList(r);
+    else if (tab === 'checks') body = `<div data-rt-slot="checks" data-run="${esc(r.id)}"></div>`;
+    else if (tab === 'artifacts') body = artifactList(r) + (r.sandbox ? `<div class="rt mt-4" data-rt-slot="files" data-run="${esc(r.id)}"></div>` : '');
     else if (r.sandbox && r.noOutput) body = `<div class="empty">${icon('file')}<h3>No viewable output</h3><p>The model reply did not contain a usable answer or artifact, so this run is not a pass. Open the raw response to audit what it produced.</p></div>`;
     else if (r.sandbox && r.pruned) {
       const n = (r.artifactsMissing || []).length;
@@ -2431,6 +2441,7 @@ tbody tr:hover { background: var(--surface-warm); }
         ${r.toolCallCount != null ? `<div><span>MCP tool calls</span><b>${num(r.toolCallCount, 0)}${r.toolCallErrors ? ' · ' + num(r.toolCallErrors, 0) + ' error' + (r.toolCallErrors === 1 ? '' : 's') : ''}</b></div>` : ''}
         ${r.renderMs != null ? `<div><span>Harness render</span><b>${fmtSeconds(r.renderMs)}</b></div>` : ''}
       </div>
+      ${r.sandbox ? `<div data-rt-slot="usage" data-run="${esc(r.id)}" data-reading="${Number(r.prefillTps) || 0}" data-total="${Number(r.latencyMs) || 0}"></div>` : ''}
       <details class="config-details"><summary>Configuration used for this run</summary><div class="config-grid">${Object.entries(r.config || {}).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('')}</div></details>
       <div style="display:grid;gap:var(--space-4)"><div><div class="section-row"><h3 style="font-size:var(--text-sm);margin:0">Prompt</h3><button class="btn btn-secondary btn-sm" type="button" data-action="open-prompt" data-id="${esc(r.id)}">${icon('eye')} View prompt</button></div><p class="snapshot-note">${esc((r.prompt || '(no prompt recorded)').slice(0, 160))}${(r.prompt || '').length > 160 ? '…' : ''}</p></div>
       <div><div class="tabs" role="tablist" aria-label="Run detail sections">${tabs.map(([v, l]) => `<button class="tab ${tab === v ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === v}" data-action="preview-tab" data-scope="${scope}" data-tab="${v}" data-id="${esc(r.id)}">${l}</button>`).join('')}</div><div style="padding-top:var(--space-4)">${body}</div></div></div>`;
@@ -2461,7 +2472,7 @@ tbody tr:hover { background: var(--surface-warm); }
     const optimiseRuns = runs.filter((r) => (r.kind || 'sandbox') === 'optimize');
     const sandboxRuns = runs.filter((r) => (r.kind || 'sandbox') === 'sandbox');
     return `<div class="view">
-      ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · context ${fmtContext(m.context)}${m.isMoe ? ' · MoE (' + (m.numExperts || '?') + ' experts)' : ''}`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
+      ${viewHead(m.name, 'Model detail', `${m.id} · ${m.params} · ${m.quant} · context ${fmtContext(m.context)}${m.isMoe ? ' · MoE (' + (m.numExperts || '?') + ' experts)' : ''}`, `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="models">All models ${icon('arrowRight')}</button><button class="btn btn-secondary btn-sm" type="button" data-rt="delete" data-model="${esc(m.id)}" data-status="all">${icon('trash')} Delete results…</button><button class="btn btn-primary btn-sm" type="button" data-action="open-model-run" data-model="${esc(m.id)}">${icon('plus')} New run</button>`)}
       <div class="notice">${icon('info')}<span>Decode is generation throughput; prefill is prompt processing. GPU layer, thread and offload counts are not reported by /api/models, so they are not shown here.</span></div>
       <div class="rating-line rating-line-panel"><span>Your rating for this model</span>${ratingStars('model', m.id)}${loadPill(m.id)}</div>
       <section class="kpi-grid">${cards.map(([l, v, s]) => `<article class="panel kpi"><span class="kpi-label">${esc(l)}</span><strong class="kpi-value kpi-value--sm">${esc(v)}</strong><span class="kpi-sub">${esc(s)}</span></article>`).join('')}</section>
@@ -2524,7 +2535,7 @@ tbody tr:hover { background: var(--surface-warm); }
       const runs = state.runs.filter((r) => r.modelId === m.id);
       return `<article class="panel model-card"><button class="model-card-open-btn" type="button" data-action="open-model" data-model="${esc(m.id)}"><div class="model-card-head"><span class="model-avatar">${esc(m.label.slice(0, 2).toUpperCase())}</span>${loadPill(m.id)}</div><h3 title="${esc(m.name)}">${esc(m.label)}</h3>${modelFacts(m) ? `<p class="snapshot-note">${esc(modelFacts(m))}</p>` : ''}<div class="model-card-stats">${avg(runs, 'decodeTps') == null ? '' : `<span><b>${num(avg(runs, 'decodeTps'), 1)}</b> decode t/s</span>`}<span><b>${runs.length}</b> runs</span></div></button><div class="rating-line"><span>Your rating</span>${ratingStars('model', m.id, true)}</div><span class="model-card-open">Open detail ${icon('arrowRight')}</span></article>`;
     }).join('');
-    return `<div class="view">${viewHead('Models', 'Workspace', 'Pick a model to see every generated run, min/max speeds, quality, context sizes and its best configuration.')}
+    return `<div class="view">${viewHead('Models', 'Workspace', 'Pick a model to see every generated run, min/max speeds, quality, context sizes and its best configuration.')}<div data-rt-slot="models"></div>
       <div class="notice">${icon('info')}<span>${state.loadedModels.size ? `Loaded in the optimiser: <strong>${esc(MODELS.filter((x) => state.loadedModels.has(x.id)).map((x) => x.label).join(', '))}</strong>. Other models are available on disk.` : 'No model is currently loaded in the optimiser. Use Load on a model to mark it resident in memory.'}</span></div>
       <section class="model-cards">${cards}</section></div>`;
   }
@@ -2682,7 +2693,7 @@ tbody tr:hover { background: var(--surface-warm); }
         <dt>GPU</dt><dd>${esc((SYSTEM && SYSTEM.gpu) || 'Not reported')}</dd>
         <dt>Saved settings</dt><dd>Through <code>/api/settings</code></dd>
       </dl><div class="page-actions mt-4"><button class="btn btn-secondary btn-sm" type="button" data-action="reprobe-endpoints">${icon('refresh')} Test all connections</button><button class="btn btn-ghost btn-sm" type="button" data-action="nav" data-view="cli">${icon('terminal')} CLI &amp; scripts</button></div></div></section>
-    </div>`;
+    </div><div class="mt-4" data-rt-slot="look"></div>`;
 
     const endpoints = `<section class="panel"><div class="panel-head"><div><h2>Inference endpoints</h2><p>Base URLs used by the API, CLI and status checks</p></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="reprobe-endpoints">${icon('refresh')} Test all connections</button>${saveBtn}</div></div><div class="panel-body"><div class="form-grid">
       <label class="field"><span>LM Studio URL</span><input class="field-input" id="st-lms" value="${esc(s.lm_studio_url || '')}"/></label>
@@ -2891,11 +2902,18 @@ tbody tr:hover { background: var(--surface-warm); }
       <div class="table-wrap mt-4"><table><thead><tr><th>Task</th><th>A score</th><th>B score</th><th>Judge winner</th><th>Blind label</th><th>Evidence</th><th>Flags</th></tr></thead><tbody>${rows || '<tr><td colspan="7">No tasks</td></tr>'}</tbody></table></div>
     </div></section>`;
   }
+  function renderRatings() {
+    return `<div class="view">${viewHead('Model ratings', 'Analysis', 'Every test counts once, however often it was repeated. Results of older scoring rules are not mixed in.')}<div data-rt-slot="ratings"></div></div>`;
+  }
+  document.addEventListener('ratings:deleted', () => state.sandboxSelected.clear());
+  document.addEventListener('ratings:model', (e) => { state.view = 'model'; state.modelDetailId = e.detail; renderView(); });
+
   function renderCompare() {
     const runs = state.runs;
     const chatModels = MODELS.filter((m) => m.kind === 'chat');
     if (!chatModels.length) return `<div class="view">${viewHead('Compare', 'Analysis', 'No chat models are available.')}<section class="panel"><div class="empty">${icon('compare')}<h3>No models to compare</h3><p>Install or load a model first.</p></div></section></div>`;
-    const modeToggle = `<div class="segment-toggle" role="group" aria-label="Comparison mode"><button type="button" class="${state.aiCompare.mode === 'runs' ? 'is-active' : ''}" data-action="set-compare-mode" data-mode="runs">Run vs run</button><button type="button" class="${state.aiCompare.mode === 'ai' ? 'is-active' : ''}" data-action="set-compare-mode" data-mode="ai">AI model compare</button></div>`;
+    const modeToggle = `<div class="segment-toggle" role="group" aria-label="Comparison mode"><button type="button" class="${state.aiCompare.mode === 'models' ? 'is-active' : ''}" data-action="set-compare-mode" data-mode="models">Models</button><button type="button" class="${state.aiCompare.mode === 'runs' ? 'is-active' : ''}" data-action="set-compare-mode" data-mode="runs">Run vs run</button><button type="button" class="${state.aiCompare.mode === 'ai' ? 'is-active' : ''}" data-action="set-compare-mode" data-mode="ai">AI model compare</button></div>`;
+    if (state.aiCompare.mode === 'models') return `<div class="view">${viewHead('Compare', 'Analysis', 'Choose the models first, then the tests all of them did. Only the same tests are compared.')}${modeToggle}<div data-rt-slot="compare"></div></div>`;
     if (state.aiCompare.mode === 'ai') return `<div class="view">
       ${viewHead('Compare', 'Analysis', 'AI judge reviews scores and outputs together, then picks a winner.', `<button class="btn btn-secondary btn-sm" type="button" data-action="nav" data-view="sandbox">${icon('flask')} Sandbox</button>`)}
       ${modeToggle}
@@ -3094,9 +3112,9 @@ tbody tr:hover { background: var(--surface-warm); }
 
   function renderView() {
     const root = $('#view-root');
-    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, artifacts: renderArtifacts, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule, ladder: renderLadder, settings: renderSettings };
+    const views = { overview: renderOverview, runs: renderRuns, sandbox: renderSandbox, models: renderModels, model: renderModel, summaries: renderSummaries, ratings: renderRatings, artifacts: renderArtifacts, prism: renderPrism, cli: renderCli, compare: renderCompare, system: renderSystem, mtp: renderMtp, schedule: renderSchedule, ladder: renderLadder, settings: renderSettings };
     root.innerHTML = errorBanner() + ((views[state.view] || renderOverview)());
-    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', artifacts: 'Artifacts', prism: 'Image endpoint', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule', ladder: 'Ladder', settings: 'Settings' };
+    const labels = { overview: 'Overview', runs: 'Runs', sandbox: 'Sandbox', models: 'Models', model: 'Model detail', summaries: 'Summaries', ratings: 'Model ratings', artifacts: 'Artifacts', prism: 'Image endpoint', cli: 'CLI & scripts', compare: 'Compare', system: 'System info', mtp: 'MTP models', schedule: 'Schedule', ladder: 'Ladder', settings: 'Settings' };
     $('#crumb-current').textContent = labels[state.view] || 'Overview';
     $$('.nav-item').forEach((el) => {
       const active = el.dataset.view === state.view || (state.view === 'model' && el.dataset.view === 'models');
@@ -3631,29 +3649,8 @@ tbody tr:hover { background: var(--surface-warm); }
         renderView();
         break;
       }
-      case 'delete-sandbox-selected': {
-        const ids = [...state.sandboxSelected];
-        if (!ids.length) break;
-        confirmAction(`Delete ${ids.length} selected sandbox run(s) and their files?`, 'Delete', async () => {
-          const res = await window.__REF_DELETE_SANDBOX({ run_ids: ids });
-          state.sandboxSelected.clear();
-          toast(res ? `Deleted ${res.records_deleted} run(s) and ${res.directories_deleted} folder(s)` : 'Delete failed', !res);
-          if (res) await window.__REF_RELOAD();
-          else renderView();
-        });
-        break;
-      }
-      case 'delete-sandbox-status': {
-        const status = el.dataset.status;
-        const label = status === 'not_measured' ? 'not measured' : status;
-        confirmAction(`Delete all ${label} sandbox runs and their files?`, 'Delete', async () => {
-          const res = await window.__REF_DELETE_SANDBOX({ statuses: [status] });
-          toast(res ? `Deleted ${res.records_deleted} run(s) and ${res.directories_deleted} folder(s)` : 'Delete failed', !res);
-          if (res) await window.__REF_RELOAD();
-          else renderView();
-        });
-        break;
-      }
+      case 'delete-sandbox-selected': window.Ratings.remove('all', 'all', [...state.sandboxSelected]); break;
+      case 'delete-sandbox-status': window.Ratings.remove('all', 'all', state.runs.filter((r) => r.sandbox && r.status === el.dataset.status).map((r) => r.id)); break;
       case 'set-sandbox-mode': state.sandboxMode = el.dataset.mode === 'test' ? 'test' : 'model'; renderView(); break;
       case 'close-model-group': state.sandboxTouched = true; state.sandboxModel = null; state.sandboxRunId = null; renderView(); break;
       case 'select-sandbox-run': state.sandboxRunId = id; renderView(); break;
@@ -3861,7 +3858,9 @@ tbody tr:hover { background: var(--surface-warm); }
     function syncBlenderMode() {
       const taskInfo = (window.__REF_SANDBOX_TASKS || []).find((t) => t.id === taskSel.value);
       const note = $('#nr-blender-note');
-      if (note) note.hidden = !(taskInfo && taskInfo.kind === 'blender');
+      const live = !!(taskInfo && taskInfo.kind === 'blender');
+      if (note) note.hidden = !live;
+      $('#nr-retakes-field').hidden = $('#nr-retakes-note').hidden = live;
     }
     modelSel.onchange = () => renderTaskOptions();
     taskSel.onchange = syncBlenderMode;
@@ -3914,10 +3913,10 @@ tbody tr:hover { background: var(--surface-warm); }
       toast('This model does not support vision — pick a text task', true);
       return;
     }
-    const reasoning = ($('#nr-reasoning').value || 'off').trim();
+    const reasoning = ($('#nr-reasoning').value || 'default').trim();
     const btn = $('#nr-submit');
     btn.disabled = true; btn.textContent = 'Starting…';
-    const started = await window.__REF_START_SANDBOX_RUN(task, model, reasoning, null);
+    const started = await window.__REF_START_SANDBOX_RUN(task, model, reasoning, null, $('#nr-retakes').value);
     btn.disabled = false; btn.textContent = 'Start run';
     if (!started || !started.job_id) { toast('Could not start the run — backend error', true); return; }
     $('#new-run-dialog').close();

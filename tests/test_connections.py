@@ -68,6 +68,7 @@ def test_a_connected_program_offers_its_tools(fusion):
     task = cad_variant(SANDBOX_TASKS["fusion_mounting_plate"])
     assert "- export: Export a file" in task.prompt
     assert task.cad_engine == "fusion"
+    assert "--- SKILL: fusion ---" in task.prompt
 
 
 def test_an_unreleased_server_is_planned_and_has_no_test_yet():

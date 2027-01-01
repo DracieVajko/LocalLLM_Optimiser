@@ -49,6 +49,7 @@ class LiveRun:
         self.started = time.time()
         self.phase = "waiting"
         self.attempt = 0
+        self.check = 0
         self.pieces = 0
         self._first: float | None = None
         self._last: float | None = None
@@ -56,8 +57,9 @@ class LiveRun:
         self._thinking: list[str] = []
         self._lock = threading.Lock()
 
-    def begin_attempt(self, attempt: int) -> None:
+    def begin_attempt(self, attempt: int, check: int = 0) -> None:
         with self._lock:
+            self.check = check
             self.attempt, self.phase, self.pieces = attempt, "generating", 0
             self._first = self._last = None
             self._output, self._thinking = [], []
@@ -86,6 +88,7 @@ class LiveRun:
             answer: dict[str, Any] = {
                 "phase": self.phase,
                 "attempt": self.attempt,
+                "check": self.check,
                 "elapsed_s": round(time.time() - self.started, 1),
                 # Pieces of a stream are close to tokens, not exactly tokens.
                 "pieces": self.pieces,

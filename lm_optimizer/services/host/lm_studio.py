@@ -899,7 +899,7 @@ class LMStudioClient:
         model: str,
         input_text: str,
         images: list[str] | None = None,
-        temperature: float = 0.7,
+        temperature: float | None = 0.7,
         max_output_tokens: int = 512,
         top_p: float | None = None,
         top_k: int | None = None,
@@ -931,17 +931,16 @@ class LMStudioClient:
             body: dict = {
                 "model": model,
                 "input": content_parts,
-                "temperature": temperature,
                 "max_output_tokens": max_output_tokens,
             }
         else:
             body: dict = {
                 "model": model,
                 "input": input_text,
-                "temperature": temperature,
                 "max_output_tokens": max_output_tokens,
             }
         for key, value in (
+            ("temperature", temperature),  # left out: the model's own setting
             ("top_p", top_p),
             ("top_k", top_k),
             ("min_p", min_p),

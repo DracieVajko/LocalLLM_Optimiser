@@ -6,7 +6,9 @@ use std::sync::Arc as Shared;
 
 /// More than this is slow to lay out; Copy still takes everything.
 const SHOWN_CHARS: usize = 60_000;
-const ROW_HEIGHT: f32 = 46.0;
+fn row_height() -> f32 {
+    scaled(46.0)
+}
 const LIVE: &str = "live:";
 
 pub(super) enum ResultsMsg {
@@ -14,6 +16,7 @@ pub(super) enum ResultsMsg {
     Picture(String, Result<egui::ColorImage, String>),
     Live(Result<Value, String>),
     Started(Result<Value, String>),
+    Opened(Result<Value, String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,6 +112,8 @@ pub(super) struct Bar {
     pub id: String,
     pub label: String,
     pub value: f64,
+    /// The number as it is written next to the bar; None writes value and unit.
+    pub text: Option<String>,
     pub hover: String,
 }
 
@@ -127,7 +132,7 @@ pub(super) fn by_model(rows: &[RunRow], number: impl Fn(&RunRow) -> Option<f64>,
         .map(|(id, label, values)| {
             let mean = values.iter().sum::<f64>() / values.len() as f64;
             let hover = trf!("{}: average {} {} from {} runs", label, format!("{mean:.1}"), unit, values.len());
-            Bar { id, label, value: mean, hover }
+            Bar { id, label, value: mean, text: None, hover }
         })
         .collect();
     bars.sort_by(|a, b| b.value.total_cmp(&a.value));
@@ -140,13 +145,13 @@ pub(super) fn test_score(row: &RunRow) -> Option<f64> {
 }
 
 /// One line of text cut to the width with an ellipsis.
-fn fitted(ui: &egui::Ui, text: &str, size: f32, color: Color32, width: f32) -> Arc<egui::Galley> {
+pub(super) fn fitted(ui: &egui::Ui, text: &str, size: f32, color: Color32, width: f32) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(size), color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(8.0));
     ui.painter().layout_job(job)
 }
 
-fn put(ui: &egui::Ui, pos: Pos2, galley: Arc<egui::Galley>, color: Color32) {
+pub(super) fn put(ui: &egui::Ui, pos: Pos2, galley: Arc<egui::Galley>, color: Color32) {
     ui.painter().galley(pos - Vec2::new(0.0, galley.size().y / 2.0), galley, color);
 }
 
@@ -165,7 +170,7 @@ pub(super) fn bar_chart(ui: &mut egui::Ui, pal: &Palette, bars: &[Bar], max: f64
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &bar.hover));
         if response.hovered() {
-            ui.painter().rect_filled(rect, egui::CornerRadius::same(6), pal.card_alt);
+            ui.painter().rect_filled(rect, round(6), pal.card_alt);
         }
         let y = rect.center().y;
         put(ui, Pos2::new(rect.left() + 4.0, y), fitted(ui, &bar.label, 13.0, pal.text, name_width - 12.0), pal.text);
@@ -173,8 +178,13 @@ pub(super) fn bar_chart(ui: &mut egui::Ui, pal: &Palette, bars: &[Bar], max: f64
         let length = ((bar.value / max.max(0.001)).clamp(0.0, 1.0) as f32 * full).max(2.0);
         let line = Rect::from_min_size(Pos2::new(rect.left() + name_width, y - 6.0), Vec2::new(length, 12.0));
         ui.painter().rect_filled(line, egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, pal.accent);
-        let value = if unit.is_empty() { format!("{:.0}", bar.value) } else { format!("{:.1} {unit}", bar.value) };
+        let value = match &bar.text {
+            Some(text) => text.clone(),
+            None if unit.is_empty() => format!("{:.0}", bar.value),
+            None => format!("{:.1} {unit}", bar.value),
+        };
         put(ui, Pos2::new(line.right() + 7.0, y), fitted(ui, &value, 13.0, pal.text, value_width), pal.text);
+        copy_menu(&response, &bar.hover);
         if response.on_hover_text(&bar.hover).clicked() {
             clicked = Some(bar.id.clone());
         }
@@ -187,7 +197,7 @@ pub(super) fn bar_chart(ui: &mut egui::Ui, pal: &Palette, bars: &[Bar], max: f64
 }
 
 /// A round number not smaller than the value: 1, 2 or 5 times a power of ten.
-fn round_up(value: f64) -> f64 {
+pub(super) fn round_up(value: f64) -> f64 {
     let power = 10f64.powf(value.max(1.0).log10().floor());
     [1.0, 2.0, 5.0, 10.0].into_iter().map(|step| step * power).find(|limit| *limit >= value).unwrap_or(value)
 }
@@ -277,7 +287,7 @@ fn when(iso: &str) -> String {
     format!("{}.{}. {}", part(8, 10).trim_start_matches('0'), part(5, 7).trim_start_matches('0'), part(11, 16))
 }
 
-fn seconds(value: Option<f64>) -> String {
+pub(super) fn seconds(value: Option<f64>) -> String {
     match value {
         Some(value) if value >= 90.0 => trf!("{} min {} s", (value / 60.0) as i64, (value % 60.0) as i64),
         Some(value) if value > 0.0 => format!("{value:.1} s"),
@@ -293,7 +303,7 @@ fn tile(ui: &mut egui::Ui, pal: &Palette, label: &str, value: &str) {
     });
 }
 
-fn message(ui: &mut egui::Ui, pal: &Palette, text: &str) {
+pub(super) fn message(ui: &mut egui::Ui, pal: &Palette, text: &str) {
     ui.add(egui::Label::new(egui::RichText::new(text).size(14.0).color(pal.muted)).wrap());
 }
 
@@ -325,6 +335,7 @@ fn setting_label(key: &str) -> String {
         "kv_ram" => tr("Context kept in RAM").into(),
         "kv_quant" => tr("Context compression").into(),
         "threads" => tr("Processor threads").into(),
+        "retakes" => tr("Retakes").into(),
         "flash_attention" => tr("Flash attention").into(),
         "offload_kv_cache_to_gpu" => tr("Context on the graphics card").into(),
         "eval_batch_size" => tr("Batch size").into(),
@@ -379,6 +390,8 @@ impl NativeApp {
                     self.refresh();
                 }
             }
+            ResultsMsg::Opened(Ok(_)) => {}
+            ResultsMsg::Opened(Err(reason)) => self.push_error(reason),
             ResultsMsg::Started(Ok(job)) => {
                 self.results.starting = false;
                 self.new_run_open = false;
@@ -398,6 +411,7 @@ impl NativeApp {
 
     /// Open the run that a watched test has just written.
     pub(super) fn results_refreshed(&mut self) {
+        self.ratings.outdated();
         let Some((task, model, known)) = self.results.ended.take() else { return };
         let watched = self.results.selected.as_ref().is_none_or(|id| id.starts_with(LIVE));
         let new = self.all_runs().into_iter().find(|row| row.task == task && row.model_id == model && !known.contains(&row.id));
@@ -418,6 +432,7 @@ impl NativeApp {
             "model": self.new_run_model,
             "reasoning": self.new_run_reasoning,
             "cad_engine": self.new_run_cad,
+            "retakes": self.new_run_retakes,
             "min_speed": self.form.min_speed_tok_s.parse::<f64>().unwrap_or(1.0),
         });
         let tx = self.tx.clone();
@@ -536,6 +551,19 @@ impl NativeApp {
             if used && ui.button(tr("Clear filters")).clicked() {
                 self.clear_filters();
             }
+            if ui.button(tr("Delete results…")).clicked() {
+                let (model, status) = (self.model_filter.clone(), self.status_filter.clone());
+                let known = ["success", "failed", "not_measured"].contains(&status.as_str());
+                self.cleanup_choose(&model, if known { &status } else { "all" });
+            }
+            if !self.cleanup.ticked.is_empty() {
+                if ui.button(egui::RichText::new(trf!("Delete ticked: {}", self.cleanup.ticked.len())).color(pal.error)).clicked() {
+                    self.cleanup_ticked();
+                }
+                if ui.button(tr("Untick all")).clicked() {
+                    self.cleanup.ticked.clear();
+                }
+            }
             let label = if self.results.charts { tr("Hide charts") } else { tr("Show charts") };
             if ui.add(egui::Button::new(egui::RichText::new(label).color(pal.accent)).frame(false)).clicked() {
                 self.results.charts = !self.results.charts;
@@ -636,13 +664,23 @@ impl NativeApp {
                 let active = sorted == column;
                 let color = if active || response.hovered() { pal.text } else { pal.muted };
                 let text = if active { format!("{name} {}", if down { "▼" } else { "▲" }) } else { name.to_string() };
-                put(ui, rect.left_center() + Vec2::new(10.0, 0.0), fitted(ui, &text, 13.0, color, width - 12.0), color);
+                let indent = if column == Column::Model { 36.0 } else { 10.0 };
+                put(ui, rect.left_center() + Vec2::new(indent, 0.0), fitted(ui, &text, 13.0, color, width - indent - 2.0), color);
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("Sort by: {}", name)));
                 if response.clicked() {
                     self.results.sort = (column, if active { !down } else { column != Column::Model });
                 }
             }
         });
+        let head = Rect::from_min_size(Pos2::new(ui.min_rect().left() + 8.0, ui.min_rect().top() + 4.0), Vec2::splat(20.0));
+        let mut all = !rows.is_empty() && rows.iter().all(|row| self.cleanup.ticked.contains(&row.id));
+        let tick = ui.put(head, egui::Checkbox::without_text(&mut all));
+        tick.widget_info(|| egui::WidgetInfo::labeled(egui::Role::CheckBox, true, tr("Tick all shown results")));
+        if tick.on_hover_text(tr("Tick all shown results")).changed() {
+            for row in rows {
+                if all { self.cleanup.ticked.insert(row.id.clone()) } else { self.cleanup.ticked.remove(&row.id) };
+            }
+        }
         ui.painter().hline(ui.min_rect().x_range(), ui.min_rect().bottom(), Stroke::new(1.0, pal.border));
         for job in self.results.live.clone().iter().filter(|job| job_active(job)) {
             self.live_row(ui, pal, job, width);
@@ -653,16 +691,16 @@ impl NativeApp {
             return;
         }
         let mut chosen = None;
-        egui::ScrollArea::vertical().id_salt("results-table").auto_shrink([false, false]).show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
+        egui::ScrollArea::vertical().id_salt("results-table").auto_shrink([false, false]).show_rows(ui, row_height(), rows.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for row in &rows[range] {
-                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height()), Sense::click());
                 let selected = self.results.selected.as_ref() == Some(&row.id);
                 row_background(ui, pal, rect, selected, response.hovered());
                 let mut x = rect.left() + 10.0;
                 let y = rect.center().y;
-                put(ui, Pos2::new(x, y - 9.0), fitted(ui, &row.model_label, 14.0, pal.text, widths[0] - 16.0), pal.text);
-                put(ui, Pos2::new(x, y + 9.0), fitted(ui, &row.name, 13.0, pal.muted, widths[0] - 16.0), pal.muted);
+                put(ui, Pos2::new(x + 26.0, y - 9.0), fitted(ui, &row.model_label, 14.0, pal.text, widths[0] - 42.0), pal.text);
+                put(ui, Pos2::new(x + 26.0, y + 9.0), fitted(ui, &row.name, 13.0, pal.muted, widths[0] - 42.0), pal.muted);
                 x += widths[0];
                 let (icon, color, state) = state_of(pal, &row.status);
                 paint_icon(ui.painter(), Rect::from_center_size(Pos2::new(x + 7.0, y), Vec2::splat(14.0)), icon, color, 2.0);
@@ -684,6 +722,14 @@ impl NativeApp {
                 put(ui, Pos2::new(x, y), fitted(ui, &when(&row.created_at), 13.0, pal.muted, widths[4]), pal.muted);
                 let spoken = format!("{}, {}, {state}, {}", row.model_label, row.name, fmt_num(score, 0));
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &spoken));
+                copy_menu(&response, &spoken);
+                let mut on = self.cleanup.ticked.contains(&row.id);
+                let place = Rect::from_center_size(Pos2::new(rect.left() + 18.0, y), Vec2::splat(20.0));
+                let tick = ui.put(place, egui::Checkbox::without_text(&mut on));
+                tick.widget_info(|| egui::WidgetInfo::labeled(egui::Role::CheckBox, true, trf!("Tick: {}", spoken)));
+                if tick.changed() {
+                    if on { self.cleanup.ticked.insert(row.id.clone()) } else { self.cleanup.ticked.remove(&row.id) };
+                }
                 if response.clicked() {
                     chosen = Some(row.id.clone());
                 }
@@ -696,7 +742,7 @@ impl NativeApp {
 
     fn live_row(&mut self, ui: &mut egui::Ui, pal: &Palette, job: &Value, width: f32) {
         let id = format!("{LIVE}{}", jstr(job, "job_id"));
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height()), Sense::click());
         let selected = self.results.selected.as_ref() == Some(&id);
         row_background(ui, pal, rect, selected, response.hovered());
         let time = ui.input(|input| input.time) as f32;
@@ -777,10 +823,12 @@ impl NativeApp {
     fn detail_title(&mut self, ui: &mut egui::Ui, pal: &Palette, model: &str, test: &str, narrow: bool) {
         ui.horizontal(|ui| {
             let width = ui.available_width() - 104.0;
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::hover());
-            put(ui, Pos2::new(rect.left(), rect.top() + 12.0), fitted(ui, test, 17.0, pal.text, width), pal.text);
-            put(ui, Pos2::new(rect.left(), rect.top() + 33.0), fitted(ui, model, 13.0, pal.muted, width), pal.muted);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{test}, {model}")));
+            ui.allocate_ui_with_layout(Vec2::new(width, 44.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_min_width(width);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add(egui::Label::new(egui::RichText::new(test).size(17.0).color(pal.text)).truncate());
+                ui.add(egui::Label::new(egui::RichText::new(model).size(13.0).color(pal.muted)).truncate());
+            });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = if narrow || self.results.wide { tr("Show the list") } else { tr("Enlarge") };
                 if ui.button(label).clicked() {
@@ -822,12 +870,18 @@ impl NativeApp {
     /// The text of one attempt, with a choice when the model needed more.
     fn attempts_text(&mut self, ui: &mut egui::Ui, pal: &Palette, id: &str, attempts: &[Value]) {
         let last = attempts.len() - 1;
-        let shown = self.results.attempt.min(last);
+        // Show what the model handed in, not its "everything is right" after it.
+        let handed_in = attempts.iter().rposition(|item| !jbool(item, "done")).unwrap_or(last);
+        let shown = if self.results.attempt > last { handed_in } else { self.results.attempt };
         let text = jstr(&attempts[shown], "text");
         ui.horizontal_wrapped(|ui| {
             if last > 0 {
-                for index in 0..attempts.len() {
-                    if ui.selectable_label(index == shown, trf!("Attempt {}", index + 1)).clicked() {
+                for (index, item) in attempts.iter().enumerate() {
+                    let mut name = trf!("Attempt {}", ji(item, "attempt").unwrap_or(index as i64) + 1);
+                    if let Some(check) = ji(item, "check").filter(|check| *check > 0) {
+                        name = format!("{name} · {}", trf!("self-check {}", check));
+                    }
+                    if ui.selectable_label(index == shown, name).clicked() {
                         self.results.attempt = index;
                     }
                 }
@@ -868,6 +922,10 @@ impl NativeApp {
             Tab::Specs => {
                 let raw = &row.raw;
                 let tokens = |key| ji(raw, key).map_or("—".to_string(), |value| value.to_string());
+                if let Some(usage) = detail.get("usage").filter(|usage| usage.is_object()) {
+                    section(ui, pal, tr("Tokens and time"));
+                    usage_table(ui, pal, usage, jf(raw, "prefill_tok_s"), row.latency_s);
+                }
                 section(ui, pal, tr("Measured"));
                 about_row(ui, pal, tr("Generation speed"), &format!("{} tok/s", fmt_num(jf(raw, "generation_tok_s"), 1)));
                 about_row(ui, pal, tr("Prompt reading speed"), &format!("{} tok/s", fmt_num(jf(raw, "prefill_tok_s"), 1)));
@@ -876,7 +934,8 @@ impl NativeApp {
                 about_row(ui, pal, tr("Writing time"), &seconds(jf(raw, "generate_s")));
                 about_row(ui, pal, tr("Tokens in the task"), &tokens("prompt_tokens"));
                 about_row(ui, pal, tr("Tokens in the answer"), &tokens("completion_tokens"));
-                about_row(ui, pal, tr("Repairs"), &tokens("repair_count"));
+                about_row(ui, pal, tr("Retakes"), &tokens("repair_count"));
+                about_row(ui, pal, tr("Own corrections"), &tokens("self_corrections"));
                 section(ui, pal, tr("Settings"));
                 about_row(ui, pal, tr("Model"), &truncate(&row.model_id, 60));
                 settings_rows(ui, pal, raw.get("settings"));
@@ -900,9 +959,7 @@ impl NativeApp {
                 }
                 for file in files {
                     ui.horizontal(|ui| {
-                        if jstr(file, "kind") != "binary" && ui.button(tr("Open")).clicked() {
-                            self.open_file(ui.ctx(), file);
-                        }
+                        self.file_buttons(ui, file);
                         ui.label(egui::RichText::new(jstr(file, "name")).size(13.5).strong());
                         ui.label(egui::RichText::new(fmt_bytes(jf(file, "size"))).size(13.0).color(pal.muted));
                     });
@@ -912,6 +969,49 @@ impl NativeApp {
                     about_row(ui, pal, tr("Folder"), jstr(&row.raw, "workdir"));
                 }
             }
+        }
+    }
+
+    /// The program the user has for this type, or the folder with the file selected.
+    fn open_outside(&self, file: &Value, what: &str) {
+        let Some(port) = self.port else { return };
+        let (tx, body) = (self.tx.clone(), json!({"file_path": jstr(file, "path"), "what": what}));
+        thread::spawn(move || {
+            let answer = search::ask(port, "POST", "/api/sandbox/open", Some(&body));
+            let _ = tx.send(WorkerMsg::Results(ResultsMsg::Opened(answer)));
+        });
+    }
+
+    /// Open and Open folder for one file of a result.
+    fn file_buttons(&self, ui: &mut egui::Ui, file: &Value) {
+        if jstr(file, "opens") == "app" {
+            if ui.button(tr("Open")).on_hover_text(tr("Opens in the program you use for this type of file")).clicked() {
+                self.open_outside(file, "file");
+            }
+        } else if jstr(file, "kind") != "binary" && ui.button(tr("Open in the browser")).clicked() {
+            self.open_file(ui.ctx(), file);
+        }
+        if ui.button(tr("Open folder")).on_hover_text(tr("Shows the file in its folder, ready to be copied or sent")).clicked() {
+            self.open_outside(file, "folder");
+        }
+    }
+
+    /// A small look at a result for the comparison of models.
+    pub(super) fn result_preview(&mut self, ui: &mut egui::Ui, pal: &Palette, row: &RunRow) {
+        self.load_detail(row);
+        let Some(detail) = self.results.details.get(&row.id).cloned() else {
+            ui.spinner();
+            return;
+        };
+        let detail = match detail.as_ref() {
+            Ok(detail) => detail,
+            Err(reason) => return message(ui, pal, &trf!("The details could not be read: {}", reason)),
+        };
+        let shown = arr(detail, "files").iter().find(|file| matches!(jstr(file, "kind"), "page" | "model" | "image"));
+        if let Some(file) = shown {
+            self.picture(ui, pal, file);
+        } else if let Some(answer) = arr(detail, "output").iter().rfind(|item| !jbool(item, "done")) {
+            text_block(ui, pal, &format!("beside-{}", row.id), &truncate(jstr(answer, "text"), 1500));
         }
     }
 
@@ -930,13 +1030,15 @@ impl NativeApp {
             self.results.pictures.insert(path.into(), Picture::Ready(texture));
         }
         let mut open = false;
+        let outside = jstr(file, "opens") == "app";
+        let name = if outside { tr("Open in its program") } else { tr("Open in the browser") };
         match self.results.pictures.get(path) {
             Some(Picture::Ready(texture)) => {
                 let limit = Vec2::new(ui.available_width(), if self.results.wide { 560.0 } else { 320.0 });
                 let picture = egui::Image::new(texture).max_size(limit).corner_radius(8).sense(Sense::click());
                 let response = ui.add(picture).on_hover_cursor(egui::CursorIcon::PointingHand);
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Open in the browser")));
-                open = response.on_hover_text(tr("Open in the browser")).clicked();
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                open = response.on_hover_text(name).clicked();
             }
             Some(Picture::Failed(reason)) => message(ui, pal, &trf!("No picture: {}", reason)),
             _ => {
@@ -947,8 +1049,10 @@ impl NativeApp {
             }
         }
         ui.add_space(4.0);
-        open |= ui.button(tr("Open in the browser")).clicked();
-        if open {
+        ui.horizontal(|ui| self.file_buttons(ui, file));
+        if open && outside {
+            self.open_outside(file, "file");
+        } else if open {
             self.open_file(ui.ctx(), file);
         }
         ui.add_space(8.0);
@@ -970,8 +1074,22 @@ impl NativeApp {
                 ui.label(egui::RichText::new(jstr(check, "name").replace('_', " ")).size(13.5).color(pal.text));
                 if !passed {
                     ui.label(egui::RichText::new(if jbool(check, "critical") { tr("failed, required") } else { tr("failed") }).size(13.0).color(pal.error));
+                    if let Some(points) = jf(check, "points").filter(|points| *points > 0.0) {
+                        ui.label(egui::RichText::new(trf!("−{} points", format!("{points:.0}"))).size(13.0).strong().color(pal.error));
+                    }
                 }
             });
+            if passed {
+                continue;
+            }
+            let reasons = arr(check, "reasons");
+            for reason in reasons {
+                let args: Vec<String> = arr(reason, "args").iter().filter_map(Value::as_str).map(str::to_string).collect();
+                reason_line(ui, pal, &i18n::fill(&tr_any(jstr(reason, "text")), &args));
+            }
+            if reasons.is_empty() {
+                reason_line(ui, pal, tr("This older run did not keep the reason. Run the test again to see it."));
+            }
         }
         if attempts.is_empty() {
             return;
@@ -1015,7 +1133,7 @@ impl NativeApp {
                 let bars: Vec<Bar> = (0..tried.len())
                     .filter_map(|index| {
                         let value = speed(&tried[index])?;
-                        Some(Bar { id: index.to_string(), label: name(index), value, hover: format!("{}: {value:.1} tok/s", name(index)) })
+                        Some(Bar { id: index.to_string(), label: name(index), value, text: None, hover: format!("{}: {value:.1} tok/s", name(index)) })
                     })
                     .collect();
                 let max = bars.iter().map(|bar| bar.value).fold(1.0, f64::max);
@@ -1101,6 +1219,9 @@ impl NativeApp {
             ui.spacing_mut().item_spacing.x = 24.0;
             tile(ui, pal, tr("Running for"), &seconds(jf(&job, "elapsed_s")));
             tile(ui, pal, tr("Attempt"), &(ji(&job, "attempt").unwrap_or(0) + 1).to_string());
+            if let Some(check) = ji(&job, "check").filter(|check| *check > 0) {
+                tile(ui, pal, tr("Self-check"), &check.to_string());
+            }
             tile(ui, pal, tr("Tokens so far"), &trf!("about {}", ji(&job, "pieces").unwrap_or(0)));
             tile(ui, pal, tr("Speed"), &jf(&job, "approx_tok_s").map_or("—".into(), |value| trf!("about {}", format!("{value:.1} tok/s"))));
         });
@@ -1119,6 +1240,48 @@ impl NativeApp {
             let start = text.char_indices().rev().nth(8_000).map_or(0, |(start, _)| start);
             text_block(ui, pal, "live", &text[start..]);
         });
+    }
+}
+
+fn reason_line(ui: &mut egui::Ui, pal: &Palette, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(26.0);
+        ui.add(egui::Label::new(egui::RichText::new(text).size(13.0).color(pal.muted)).wrap());
+    });
+}
+
+/// How many tokens were read, thought and written, and how long each took.
+fn usage_table(ui: &mut egui::Ui, pal: &Palette, usage: &Value, reading_speed: Option<f64>, total_s: Option<f64>) {
+    let about = |text: String| if jbool(usage, "estimated") { trf!("about {}", text) } else { text };
+    egui::Grid::new("usage").num_columns(4).min_col_width(column_width(ui, 4, 170.0, 16.0)).striped(true).spacing([16.0, 6.0]).show(ui, |ui| {
+        table_header(ui, pal, &[tr("Part"), tr("Tokens"), tr("Time"), tr("Speed")]);
+        let (mut all, mut time) = (0.0, 0.0);
+        for (key, clock, name) in [("input", "input_s", tr("Reading the prompt (input)")), ("thinking", "thinking_s", tr("Thinking")), ("output", "output_s", tr("Writing the answer (output)"))] {
+            // A program that did not count leaves a dash, not a zero.
+            let (counted, took) = (jf(usage, key), jf(usage, clock).filter(|took| *took > 0.0));
+            let tokens = counted.unwrap_or(0.0);
+            all += tokens;
+            time += took.unwrap_or(0.0);
+            // The program measures reading itself; the time also holds the wait before it.
+            let speed = if key == "input" { reading_speed.filter(|speed| *speed > 0.0) } else { took.filter(|_| tokens > 0.0).map(|took| tokens / took) };
+            ui.label(name);
+            ui.label(match counted {
+                None => "—".into(),
+                Some(_) if key == "input" => format!("{tokens:.0}"),
+                Some(_) => about(format!("{tokens:.0}")),
+            });
+            ui.label(seconds(took));
+            fill_cell(ui, |ui| ui.label(speed.map_or("—".into(), |speed| format!("{speed:.1} tok/s"))));
+            ui.end_row();
+        }
+        ui.label(egui::RichText::new(tr("Model together")).strong());
+        ui.label(egui::RichText::new(if jf(usage, "output").is_some() { format!("{all:.0}") } else { "—".into() }).strong());
+        ui.label(egui::RichText::new(seconds(Some(time))).strong());
+        ui.end_row();
+    });
+    about_row(ui, pal, tr("Whole test, with loading, checks and retakes"), &seconds(total_s));
+    if jbool(usage, "estimated") {
+        message(ui, pal, tr("The model program reported one number for thinking and answer together. They are divided here by the length of both texts."));
     }
 }
 
@@ -1180,15 +1343,15 @@ pub(super) fn state_of(pal: &Palette, status: &str) -> (Icon, Color32, String) {
 fn row_background(ui: &egui::Ui, pal: &Palette, rect: Rect, selected: bool, hovered: bool) {
     let inner = rect.shrink2(Vec2::new(0.0, 1.0));
     if selected {
-        ui.painter().rect_filled(inner, egui::CornerRadius::same(8), pal.accent.linear_multiply(if pal.dark { 0.16 } else { 0.10 }));
+        ui.painter().rect_filled(inner, round(8), pal.accent.linear_multiply(if pal.dark { 0.16 } else { 0.10 }));
     } else if hovered {
-        ui.painter().rect_filled(inner, egui::CornerRadius::same(8), pal.card_alt);
+        ui.painter().rect_filled(inner, round(8), pal.card_alt);
     }
 }
 
 fn card(ui: &mut egui::Ui, pal: &Palette, size: Vec2, add: impl FnOnce(&mut egui::Ui)) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect(rect, egui::CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
+    ui.painter().rect(rect, round(14), pal.card, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
     let inner = rect.shrink(16.0);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Min)));
     child.set_clip_rect(inner.expand(4.0).intersect(ui.clip_rect()));
@@ -1206,7 +1369,7 @@ pub(super) fn chart_card(ui: &mut egui::Ui, pal: &Palette, title: &str, hint: &s
     });
 }
 
-fn picker(ui: &mut egui::Ui, id: &str, name: &str, value: &mut String, options: &[(String, String)]) {
+pub(super) fn picker(ui: &mut egui::Ui, id: &str, name: &str, value: &mut String, options: &[(String, String)]) {
     let selected = options.iter().find(|option| option.0 == *value).map_or(value.as_str(), |option| &option.1);
     let combo = egui::ComboBox::from_id_salt(id).width(130.0).selected_text(truncate(selected, 24)).show_ui(ui, |ui| {
         for (option, label) in options {

@@ -35,13 +35,14 @@ def run(tmp_path, monkeypatch):
 def test_detail_has_reply_thinking_attempts_and_files(run) -> None:
     detail = run_detail.run_detail(run)
     assert [part["text"] for part in detail["output"]] == ["first", "second"]
-    assert detail["thinking"] == [{"attempt": 1, "text": "hmm"}]
+    assert detail["thinking"] == [{"attempt": 1, "check": 0, "done": False, "text": "hmm"}]
     assert len(detail["attempts"]) == 2
     assert "email_write/one/email.txt" in [item["path"] for item in detail["files"]]
 
 
 def test_passed_checks_are_listed_only_for_the_current_scoring(run) -> None:
-    assert run_detail.run_detail(run)["checks"] == [{"name": "b", "passed": False, "critical": True}]
+    check = run_detail.run_detail(run)["checks"][0]
+    assert (check["name"], check["passed"], check["critical"]) == ("b", False, True)
     checks = run_detail.run_detail({**run, "scoring_version": SCORING_VERSION})["checks"]
     assert any(check["passed"] for check in checks)
     assert checks[0]["name"] == "b"

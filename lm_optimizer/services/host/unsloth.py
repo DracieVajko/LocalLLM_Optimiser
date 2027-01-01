@@ -118,6 +118,19 @@ def _error_message(exc: httpx.HTTPStatusError) -> str:
         return f"HTTP {exc.response.status_code}"
 
 
+def _context_limit(item: dict) -> int | None:
+    """The most tokens the model itself can take.
+
+    ``context_length`` is only what the loaded model was opened with and is
+    missing for the others, so the model's own limit comes first.
+    """
+    for key in ("native_context_length", "max_context_length", "context_length", "max_model_len"):
+        value = item.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+    return None
+
+
 def _timings_to_stats(timings: dict | None) -> dict:
     """Map llama-server ``timings`` onto the internal stats keys.
 
@@ -345,7 +358,7 @@ class UnslothClient:
                 ModelIdentity(
                     id=model_id,
                     name=item.get("name") or model_id,
-                    context_limit=item.get("context_length") or item.get("max_model_len"),
+                    context_limit=_context_limit(item),
                     size_bytes=item.get("size"),
                 )
             )
@@ -482,7 +495,7 @@ class UnslothClient:
         model: str,
         input_text: str,
         images: list[str] | None = None,
-        temperature: float = 0.7,
+        temperature: float | None = 0.7,
         max_output_tokens: int = 512,
         top_p: float | None = None,
         top_k: int | None = None,
@@ -511,7 +524,6 @@ class UnslothClient:
         body: dict = {
             "model": model,
             "messages": [{"role": "user", "content": content}],
-            "temperature": temperature,
             "max_tokens": max_output_tokens,
             # Unsloth Studio enables tools by default when the key is omitted
             # (``set_tool_policy_default(True)`` in ``studio run``). Every
@@ -531,6 +543,8 @@ class UnslothClient:
             {
                 key: value
                 for key, value in (
+                    # Left out, Unsloth uses what its own chat would use.
+                    ("temperature", temperature),
                     ("top_p", top_p),
                     ("top_k", top_k),
                     ("min_p", min_p),
@@ -692,6 +706,16 @@ class UnslothClient:
         second_stats["total_output_tokens"] = spent + int(
             second_stats.get("total_output_tokens") or 0
         )
+        # Everything written before the handoff was thinking.
+        later = second_stats.pop("reasoning_output_tokens", None)
+        if later is None:
+            later = (second_stats.pop("thinking_share", 0.0) or 0.0) * (
+                second_stats["total_output_tokens"] - spent
+            )
+        second_stats["reasoning_output_tokens"] = spent + round(later)
+        second_stats["thinking_seconds"] = float(stats.get("thinking_seconds") or 0.0) + float(
+            second_stats.get("thinking_seconds") or 0.0
+        )
         second_stats["answer_after_thinking"] = True
         second_stats["thinking_cut"] = result.get("_cut_reason") or "budget"
         second["_stats"] = second_stats
@@ -706,7 +730,8 @@ class UnslothClient:
         content_parts: list[str] = []
         thinking_parts: list[str] = []
         usage: dict = {}
-        chunk_tokens = 0
+        chunk_tokens = thinking_chunks = 0
+        answer_at: float | None = None
         finish_reason: str | None = None
         cut_reason: str | None = None
         raw_lines: list[str] = []
@@ -753,10 +778,13 @@ class UnslothClient:
                         first_at = time.perf_counter()
                     live_output.emit(str(text), str(think))
                     if text:
+                        if answer_at is None and str(text).strip():
+                            answer_at = time.perf_counter()
                         content_parts.append(str(text))
                         chunk_tokens += 1
                     if think:
                         thinking_parts.append(str(think))
+                        thinking_chunks += 1
                         # A repeated reasoning block will never end on its
                         # own: stop reading now and answer from what we have.
                         if not content_parts and is_looping_thinking(
@@ -798,6 +826,14 @@ class UnslothClient:
             stats["input_tokens"] = int(input_tokens)
         if output_tokens:
             stats["total_output_tokens"] = int(output_tokens)
+        details = usage.get("completion_tokens_details")
+        if isinstance(details, dict) and details.get("reasoning_tokens") is not None:
+            stats["reasoning_output_tokens"] = int(details["reasoning_tokens"])
+        elif thinking_chunks:
+            # One streamed piece is about one token in both channels.
+            stats["thinking_share"] = thinking_chunks / (thinking_chunks + chunk_tokens)
+        if thinking_chunks and first_at is not None:
+            stats["thinking_seconds"] = round((answer_at or ended) - first_at, 3)
         return {
             "id": f"resp_{int(started * 1000)}",
             "object": "chat.completion",
