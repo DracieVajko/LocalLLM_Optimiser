@@ -26,7 +26,6 @@ _INSTALL_ROOTS = (
     Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps",
     # macOS
     Path("/Applications/Blender.app/Contents/MacOS"),
-    Path("/Applications"),
     # Linux
     Path("/usr/bin"),
     Path("/usr/local/bin"),
@@ -34,6 +33,11 @@ _INSTALL_ROOTS = (
     Path("/opt/Blender"),
     Path("/snap/bin"),
 )
+
+
+#: Only apps named Blender are opened: searching all of /Applications takes minutes with Xcode.
+_MAC_APPLICATIONS = (Path("/Applications"), Path.home() / "Applications")
+_MAC_APPS = ("Blender*.app/Contents/MacOS/Blender", "Blender*/Blender*.app/Contents/MacOS/Blender")
 
 
 def find_blender(explicit: str = "") -> str | None:
@@ -82,6 +86,12 @@ def find_blender(explicit: str = "") -> str | None:
                         return str(exe)
         except OSError:
             continue
+
+    for folder in _MAC_APPLICATIONS:
+        for pattern in _MAC_APPS:
+            for exe in sorted(folder.glob(pattern), reverse=True):
+                if exe.is_file():
+                    return str(exe)
 
     if sys.platform == "win32":
         return _from_registry()

@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- AI agents can set up and use LLMOptimiser: `agent mcp` is an MCP server with tools for the status, components, models, tests, the search for the best settings, and results. `agent doctor` checks the computer, `agent setup` installs what is missing, and `agent integrate` registers it in Claude Desktop, Claude Code, OpenCode, Codex, Cursor or Windsurf. See `docs/AI_AGENTS.md`.
+- Tests that an agent starts wait in a queue and go on when the agent is closed.
+- Online and local servers with an OpenAI-compatible API can be tested (`agent providers`). The key is entered only in a terminal, and paid tests need the user's permission and have a daily limit.
 - Model ratings have their own page: graphs, a choice of models and tests, a table to sort, and what each model is good and bad at.
 - Compare starts with the models, two or more, and then offers the tests all of them did. It says which one to keep and why.
 - Delete results: ticked ones, all failed or passed, all of one model, or all of models that are no longer on this computer. The number and the models are shown first.

@@ -3,6 +3,11 @@
 Project-specific rules for agents working in this repository. They supplement
 the global agent rules; the stricter rule wins.
 
+## Setting up or using the app
+
+To install, set up or use LLMOptimiser for a user (not to change its code), follow
+`docs/AI_AGENTS.md`. Start with `python -m lm_optimizer agent doctor`.
+
 ## Web UI verification
 
 - **Do not judge layout from the OpenCode side-panel preview.** Its width and

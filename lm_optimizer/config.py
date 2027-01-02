@@ -284,6 +284,8 @@ class Config(BaseSettings):
     #: Override the selected engine's default endpoint, e.g.
     #: http://100.109.224.38:8020 for a Raspberry Pi server. Root URL (no /v1).
     engine_base_url: str = Field(default="")
+    #: Name of the saved connection that backend ``api`` uses (API_CONNECTION).
+    api_connection: str = Field(default="")
 
     @field_validator("engine_base_url", mode="before")
     @classmethod
