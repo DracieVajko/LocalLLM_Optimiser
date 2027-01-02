@@ -14,16 +14,18 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import re
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
 import httpx
+import psutil
 from websockets.exceptions import WebSocketException
 
 from lm_optimizer.paths import which
+from lm_optimizer.services.temp_files import temp_folder
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +124,7 @@ def capture(
         raise ScreenshotError("no Chromium-based browser found")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+    with temp_folder("browser") as profile:
         proc = subprocess.Popen(
             [
                 str(browser),
@@ -148,6 +150,8 @@ def capture(
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            # Its own temporary files belong into the folder that is removed.
+            env={**os.environ, "TEMP": profile, "TMP": profile, "TMPDIR": profile},
         )
         try:
             port = _wait_for_port(
@@ -173,15 +177,39 @@ def capture(
             reason = str(exc) or "the browser did not answer in time"
             raise ScreenshotError(f"{type(exc).__name__}: {reason}") from exc
         finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            _close(proc)
 
     if not out.exists() or out.stat().st_size == 0:
         raise ScreenshotError(f"chrome produced no image for {url}")
     return out
+
+
+def _close(proc: subprocess.Popen) -> None:
+    """End the browser with its helper processes.
+
+    A helper that still runs holds the profile open, and it could not be removed.
+    """
+    family: list[psutil.Process] = []
+    try:
+        browser = psutil.Process(proc.pid)
+        family = [*browser.children(recursive=True), browser]
+    except psutil.Error:
+        pass
+    for process in family:
+        try:
+            process.terminate()
+        except psutil.Error:
+            continue
+    _, alive = psutil.wait_procs(family, timeout=5)
+    for process in alive:
+        try:
+            process.kill()
+        except psutil.Error:
+            continue
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 #: The button or line that starts a game, as the middle of its box.

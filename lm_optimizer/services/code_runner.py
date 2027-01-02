@@ -21,9 +21,10 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from lm_optimizer.services.temp_files import temp_folder
 
 #: Behavioural cases: (input, expected output).
 _HIDDEN_CASES: list[tuple[list[int], list[int]]] = [
@@ -260,7 +261,7 @@ def run_find_duplicates(
     function is asked to satisfy the 200k-element performance cases within
     ``perf_timeout_s``.  An O(n^2) implementation fails the performance phase.
     """
-    with tempfile.TemporaryDirectory(prefix="lmopt-code-") as raw_tmp:
+    with temp_folder("code") as raw_tmp:
         tmpdir = Path(raw_tmp)
         (tmpdir / "solution.py").write_text(code, encoding="utf-8")
         (tmpdir / "runner.py").write_text(

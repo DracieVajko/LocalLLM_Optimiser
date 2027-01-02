@@ -21,10 +21,11 @@ import importlib.util
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from lm_optimizer.services.temp_files import temp_folder
 
 # build123d exporters we can write, mapped to file extensions.
 FORMATS = {
@@ -197,7 +198,7 @@ def run_script_detailed(
     uv_python = None if _has_build123d() else _uv_python()
     if uv_python:
         # A file, not ``-c``: Windows limits the length of a command line.
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        with temp_folder("cad") as tmp:
             script_path = Path(tmp) / "cad_model.py"
             script_path.write_text(wrapper, encoding="utf-8")
             return _run_process([*uv_python, str(script_path)], workdir, timeout, started, "uv")

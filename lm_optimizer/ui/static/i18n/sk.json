@@ -1692,5 +1692,14 @@
 "Show models that are gone": "Ukázať aj modely, ktoré už nemám",
 "No model fits this search.": "Hľadaniu nezodpovedá žiadny model.",
 "not on this computer": "nie je v počítači",
-"Choose at least one result": "Vyber aspoň jeden výsledok"
+"Choose at least one result": "Vyber aspoň jeden výsledok",
+"Temporary files": "Dočasné súbory",
+"Leftovers of tests and saved previews. Models, results and settings stay.": "Zvyšky po testoch a uložené náhľady. Modely, výsledky a nastavenia zostanú.",
+"Counting…": "Počítam…",
+"{} can be removed.": "Dá sa odstrániť {}.",
+"Nothing to remove.": "Niet čo odstrániť.",
+"Wait until the running task ends.": "Počkajte, kým sa skončí bežiaca úloha.",
+"Remove temporary files": "Odstrániť dočasné súbory",
+"Freed {}.": "Uvoľnené: {}.",
+"Freed {}. Some files are still in use and stayed.": "Uvoľnené: {}. Niektoré súbory sa ešte používajú a zostali."
 }

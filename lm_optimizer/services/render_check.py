@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import re
 import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from lm_optimizer.services.png_stats import ImageStats, measure_png
+from lm_optimizer.services.temp_files import temp_folder
 
 #: The page is given time to run its JS and build a scene before capture.
 DEFAULT_WAIT_S = 6.0
@@ -87,7 +87,7 @@ def measure_html(
         return RenderVerdict(False, True, "no browser installed; render not verified")
 
     selector = "canvas" if require == "canvas" else None
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with temp_folder("check") as tmp:
         target = Path(tmp) / "render.png"
         try:
             capture(
@@ -185,7 +185,7 @@ def vision_verify(
     if not html_path.exists():
         return False, "vision check: missing file"
 
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with temp_folder("check") as tmp:
         target = Path(tmp) / "render.png"
         try:
             capture(

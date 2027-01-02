@@ -1692,5 +1692,14 @@
 "Show models that are gone": "Afficher les modèles absents",
 "No model fits this search.": "Aucun modèle ne correspond à la recherche.",
 "not on this computer": "absent de cet ordinateur",
-"Choose at least one result": "Choisissez au moins un résultat"
+"Choose at least one result": "Choisissez au moins un résultat",
+"Temporary files": "Fichiers temporaires",
+"Leftovers of tests and saved previews. Models, results and settings stay.": "Restes de tests et aperçus enregistrés. Les modèles, les résultats et les réglages restent.",
+"Counting…": "Calcul en cours…",
+"{} can be removed.": "{} peuvent être supprimés.",
+"Nothing to remove.": "Rien à supprimer.",
+"Wait until the running task ends.": "Attendez la fin de la tâche en cours.",
+"Remove temporary files": "Supprimer les fichiers temporaires",
+"Freed {}.": "Espace libéré : {}.",
+"Freed {}. Some files are still in use and stayed.": "Espace libéré : {}. Certains fichiers sont encore utilisés et ont été conservés."
 }

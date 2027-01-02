@@ -18,6 +18,7 @@ All notable changes to this project will be documented in this file.
 - Before a model hands in its work it looks at the result: its file, the browser's errors and, if it can see, a picture of the page. It may correct it up to three times. That is not a retake, and it learns nothing about the scoring. An error that is still there after it says it is done costs a retake.
 - `llmoptimiser lab rescore` judges stored answers again after a change of the rules. No model is needed; the history is copied first.
 - CAD tests come with a skill for their engine: Sculta's own, and short new ones for build123d and Autodesk Fusion. Skills stay limited to 3D tests.
+- Settings > Safety & advanced > **Remove temporary files** shows the size of the leftovers and saved previews and removes them. Models, results and settings stay. It waits until a running task ends.
 
 ### Fixed
 - uv is updated the way it was installed, for example with winget.
@@ -48,6 +49,7 @@ All notable changes to this project will be documented in this file.
 - Opening the window or the page no longer starts LM Studio.
 - The window has one grid: the same card edges and gaps, cards in a row equally tall, and Settings and the connection states in line with the menu. In a low window the whole menu fits.
 - In the window, tables use the whole panel, the search box is in line with the buttons, and the last English texts are translated.
+- When the program was closed or killed during a check of a page, a hidden browser kept running and its profile (about 14 MB) stayed in the temporary folder. The next start ends such a browser and removes leftovers older than a day. All temporary files are now called `llmoptimiser-...`.
 
 ## [1.12.2]
 

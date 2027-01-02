@@ -672,6 +672,8 @@ pub struct NativeApp {
     restart_wanted: bool,
     components: Value,
     components_busy: bool,
+    temp_files: Value,
+    temp_files_busy: bool,
     component_paths: std::collections::HashMap<String, String>,
     search: String,
     model_filter: String,
@@ -751,6 +753,7 @@ enum WorkerMsg {
         id: String,
         data: Value,
     },
+    TempFiles(Result<Value, String>),
     Components {
         result: Result<Value, String>,
         toast: Option<String>,
@@ -980,6 +983,8 @@ impl NativeApp {
             restart_wanted: false,
             components: Value::Null,
             components_busy: false,
+            temp_files: Value::Null,
+            temp_files_busy: false,
             component_paths: std::collections::HashMap::new(),
             search: String::new(),
             model_filter: "all".into(),
@@ -1620,6 +1625,27 @@ impl NativeApp {
                         }
                     }
                     Err(error) => self.push_error(error),
+                }
+            }
+            WorkerMsg::TempFiles(result) => {
+                self.temp_files_busy = false;
+                match result {
+                    Ok(value) => {
+                        if let Some(done) = value.get("done") {
+                            let freed = fmt_bytes(done.get("freed_bytes").and_then(Value::as_f64));
+                            self.push_toast(if ji(done, "left").unwrap_or(0) > 0 {
+                                trf!("Freed {}. Some files are still in use and stayed.", freed)
+                            } else {
+                                trf!("Freed {}.", freed)
+                            });
+                        }
+                        self.temp_files = value;
+                    }
+                    Err(error) => {
+                        // Not null: a null value would ask again in every frame.
+                        self.temp_files = serde_json::json!({});
+                        self.push_error(error);
+                    }
                 }
             }
             WorkerMsg::ModelDetail { id, data } => {
@@ -2702,6 +2728,7 @@ impl NativeApp {
                 .corner_radius(round(7));
                 if ui.add(button).clicked() {
                     self.settings_tab = index;
+                    self.temp_files = Value::Null; // counted again when shown
                 }
             }
         });
@@ -2855,6 +2882,53 @@ impl NativeApp {
             });
             ui.add_space(6.0);
             notice(ui, pal, tr("The watchdog only acts on models loaded by the optimiser. It never kills an unrelated process."));
+        });
+        ui.add_space(10.0);
+        self.temp_files_panel(ui, pal);
+    }
+
+    fn temp_files_panel(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        if self.temp_files.is_null() && !self.temp_files_busy {
+            self.temp_files_request(false);
+        }
+        let data = self.temp_files.clone();
+        let items = ji(&data, "items").unwrap_or(0);
+        let task = data.get("busy").and_then(Value::as_bool).unwrap_or(false);
+        let mut remove = false;
+        panel(ui, pal, tr("Temporary files"), tr("Leftovers of tests and saved previews. Models, results and settings stay."), |ui| {
+            let size = if data.is_null() {
+                tr("Counting…").to_string()
+            } else if items > 0 {
+                trf!("{} can be removed.", fmt_bytes(data.get("bytes").and_then(Value::as_f64)))
+            } else {
+                tr("Nothing to remove.").to_string()
+            };
+            ui.label(egui::RichText::new(size).color(pal.text));
+            if task {
+                ui.label(egui::RichText::new(tr("Wait until the running task ends.")).size(13.0).color(pal.muted));
+            }
+            ui.add_space(4.0);
+            remove = ui
+                .add_enabled(items > 0 && !task && !self.temp_files_busy, egui::Button::new(tr("Remove temporary files")))
+                .clicked();
+        });
+        if remove {
+            self.temp_files_request(true);
+        }
+    }
+
+    fn temp_files_request(&mut self, clear: bool) {
+        let Some(port) = self.port else { return };
+        self.temp_files_busy = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let agent = api::agent();
+            let result = if clear {
+                api::send_json(&agent, port, "POST", "/api/temp-files/clear", None)
+            } else {
+                api::get_json(&agent, port, "/api/temp-files")
+            };
+            let _ = tx.send(WorkerMsg::TempFiles(result));
         });
     }
 
@@ -4408,6 +4482,10 @@ mod tests {
             .chain([json!({"id": "fusion", "name": "Autodesk Fusion", "state": "not_connected"}), json!({"id": "shapr3d", "name": "Shapr3D", "state": "planned"})])
             .collect();
         state.view = View::Settings;
+        state.settings_tab = 3;
+        state.temp_files = json!({"bytes": 83_000_000, "items": 6, "busy": false});
+        keep(&mut harness, "temporary-files".into());
+        let state = harness.state_mut();
         state.settings_tab = 4;
         state.connections.hold();
         state.components = json!({"components": [

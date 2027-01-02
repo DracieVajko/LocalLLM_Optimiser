@@ -13,9 +13,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from lm_optimizer.services.temp_files import temp_folder
 
 INSPECT_SCRIPT = r'''
 import json
@@ -181,7 +182,7 @@ def inspect_blend(blend_path: Path, *, timeout_s: float = 120.0) -> BlendStats:
     if not blend_path.exists() or blend_path.stat().st_size == 0:
         return BlendStats(error="scene.blend missing")
 
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    with temp_folder("inspect") as tmp:
         script = Path(tmp) / "inspect.py"
         script.write_text(INSPECT_SCRIPT, encoding="utf-8")
         env = dict(os.environ)
